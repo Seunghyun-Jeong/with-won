@@ -4,6 +4,7 @@ import static com.withwon.integration.ai.TestFiles.KIM_WOORI;
 import static com.withwon.integration.ai.TestFiles.KIM_WOORI_KNOWN;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import com.withwon.integration.ai.dto.ChatMessage;
 import com.withwon.integration.ai.dto.EvidenceFragment;
 import com.withwon.integration.ai.dto.MaskInput;
 import com.withwon.integration.ai.dto.MaskLabel;
@@ -68,6 +69,17 @@ public final class KimWooriCase {
     }
 
     /**
+     * 카톡 대화(07_카톡대화.txt)를 메시지마다 한 조각으로 넣는다. 가림에는 SELF, OTHER를 주고 LLM 입력 조각의 speaker는 null이다(ChatMessage 머리 주석).
+     * 녹화 시험(tagRecorded 등)의 입력에는 넣지 않는다. 타임라인 재생 시험이 입력이 같음을 확인한다.
+     */
+    KimWooriCase addKakao() throws IOException {
+        Path file = KIM_WOORI.resolve("07_카톡대화.txt");
+        assumeTrue(Files.exists(file), "김우리 카톡 대화가 없어 건너뜀: " + file);
+        List<ChatMessage> messages = new KakaoReadService().read(Files.readAllBytes(file));
+        return addMasked("카톡대화", messages.stream().map(m -> new MaskInput(m.speaker(), m.text())).toList());
+    }
+
+    /**
      * 태깅 시험이 같이 쓰는 녹화 답: 필수 서류 4개와 신청서 글 칸을 넣고, 11-26 진짜 Claude 호출이 찾은 태그 5개(링크, 앱 설치, 주민번호 뒷자리,
      * OTP, 300만원 직접 이체. 950만원은 직접 이체로 안 붙임)를 가짜 LLM으로 돌려주어 TaggingService를 돌린다.
      */
@@ -111,8 +123,11 @@ public final class KimWooriCase {
     }
 
     private KimWooriCase addTexts(String document, List<String> texts) {
-        MaskResult masked = new MaskService().maskForLlm(texts.stream().map(t -> new MaskInput(null, t)).toList(),
-                KIM_WOORI_KNOWN, labels);
+        return addMasked(document, texts.stream().map(t -> new MaskInput(null, t)).toList());
+    }
+
+    private KimWooriCase addMasked(String document, List<MaskInput> inputs) {
+        MaskResult masked = new MaskService().maskForLlm(inputs, KIM_WOORI_KNOWN, labels);
         labels = masked.labels();
         masked.texts().forEach(t -> fragments.add(new EvidenceFragment(fragments.size() + 1L, document, null, null, t)));
         return this;
