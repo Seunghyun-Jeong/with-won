@@ -7,7 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
-// 근거와 요약 문장 속 금액 표현을 원 단위로 읽는다. 표현은 김우리 서류(신청서, 확인원, 이체내역)에 실제로 나온 꼴이다.
+// 근거와 요약 문장 속 금액 표현을 원 단위로 읽는다. 표현은 김우리 서류(신청서, 확인원, 이체내역)에 실제로 나온 형식이다.
 class AmountNormalizerTest {
 
     @ParameterizedTest
@@ -27,7 +27,7 @@ class AmountNormalizerTest {
     }
 
     @Test
-    void 글_속_금액을_나온_순서대로_모두_찾고_부호는_뗀다() {
+    void 텍스트_속_금액을_나온_순서대로_모두_찾고_부호는_뗀다() {
         assertThat(AmountNormalizer.find("금 12,500,000원 (3,000,000원, 9,500,000원 2회 이체) 피해, 잔액 -4,800원"))
                 .containsExactly(new Amount("12,500,000원", 12_500_000), new Amount("3,000,000원", 3_000_000),
                         new Amount("9,500,000원", 9_500_000), new Amount("4,800원", 4_800));
@@ -39,7 +39,7 @@ class AmountNormalizerTest {
     }
 
     @Test
-    void 숫자와_원_사이를_띄운_것은_원으로_시작하는_낱말이라_금액이_아니다() {
+    void 숫자와_원_사이를_띄운_것은_원으로_시작하는_단어라_금액이_아니다() {
         assertThat(AmountNormalizer.find("15:10 원격제어 앱을 깔았고 서류 2 원본을 냈다")).isEmpty();
     }
 

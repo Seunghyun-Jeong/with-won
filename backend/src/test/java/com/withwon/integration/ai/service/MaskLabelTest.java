@@ -10,7 +10,7 @@ import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-// 이름표 전환. 글은 김우리 서류(CLOVA OCR)와 통화녹음(CLOVA Speech)에서 실제로 읽힌 모양 그대로다(build/ocr-kim-woori, build/speech-kim-woori, 11-25).
+// 가명 라벨 전환. 텍스트는 김우리 서류(CLOVA OCR)와 통화녹음(CLOVA Speech)에서 실제로 인식된 형식 그대로다(build/ocr-kim-woori, build/speech-kim-woori, 11-25).
 class MaskLabelTest {
 
     private final MaskService service = new MaskService();
@@ -29,7 +29,7 @@ class MaskLabelTest {
     }
 
     @Test
-    void 아는_사람과_번호와_주소는_역할_이름표로_바꾼다() {
+    void 아는_사람과_번호와_주소는_역할_가명_라벨로_바꾼다() {
         assertThat(lines(
                 "김우리",
                 "010-2847-5931",
@@ -63,7 +63,7 @@ class MaskLabelTest {
     }
 
     @Test
-    void 주소_낱말과_지점_이름에서_뽑은_지역은_같은_이름표로_바꾸고_시도는_남긴다() {
+    void 주소_단어와_지점_이름에서_뽑은_지역은_같은_가명_라벨로_바꾸고_시도는_남긴다() {
         assertThat(lines("왕십리지점", "서울 성동구 행당동 한빛아파트 앞", "왕십리로 123"))
                 .containsExactly("[지역2]지점", "서울 [지역1]구 [지역3]동 [지역4]아파트 앞", "[지역2]로 123");
     }
@@ -83,17 +83,17 @@ class MaskLabelTest {
 
         assertThat(masked.get(0)).isEqualTo("저는 서울중앙지방검찰청 청장 범죄 수사의 팀 [인물1] 수사관입니다. 지금 통화 가능 하십니까?");
         assertThat(masked.get(1)).isEqualTo("[피해자] 아까 전관 [인물1] 수사관입니다. 보안 점검 앱은 설치하셨습니까?");
-        // 잘못 읽힌 계좌번호는 아는 계좌와 대조되지 않아 번호 가림이 되돌리지 않는 라벨로 가린다.
+        // 잘못 읽힌 계좌번호는 아는 계좌와 대조되지 않아 번호 마스킹이 되돌리지 않는 라벨로 마스킹한다.
         assertThat(masked.get(2)).startsWith("우선 300만 원을").contains("예금주 [인물2] 계좌로").doesNotContain("33");
     }
 
     @Test
-    void 고유식별정보는_지금처럼_되돌리지_않는_라벨로_가린다() {
+    void 고유식별정보는_지금처럼_되돌리지_않는_라벨로_마스킹한다() {
         assertThat(lines("900512-2123456").get(0)).doesNotContainPattern("\\d");
     }
 
     @Test
-    void 아는_값의_이름표는_글에_없어도_순서대로_먼저_매겨_대응표로_돌려준다() {
+    void 아는_값의_가명_라벨은_텍스트에_없어도_순서대로_먼저_매겨_매핑_테이블로_반환한다() {
         List<MaskLabel> labels = lines(List.of(), "신한은행 110-472-836150").labels();
 
         assertThat(labels).extracting(MaskLabel::label).containsExactly(
@@ -108,7 +108,7 @@ class MaskLabelTest {
     }
 
     @Test
-    void 이미_매긴_이름표는_그대로_쓰고_새_값은_끝_번호로_붙인다() {
+    void 이미_매긴_가명_라벨은_그대로_쓰고_새_값은_다음_번호로_붙인다() {
         List<MaskLabel> before = lines(List.of(), "070-4512-3387").labels();
 
         MaskResult after = lines(before, "02-3480-2000", "070-4512-3387");

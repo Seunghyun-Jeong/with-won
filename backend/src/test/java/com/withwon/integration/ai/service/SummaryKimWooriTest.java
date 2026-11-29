@@ -8,13 +8,13 @@ import com.withwon.integration.ai.dto.SummaryResult;
 import java.io.IOException;
 import org.junit.jupiter.api.Test;
 
-// 김우리 서류를 실제 흐름대로 가린 글(KimWooriCase)로 요약의 금액 대조를 본다. 가림이 금액을 온전히 남겨야 대조가 된다.
+// 김우리 서류를 실제 흐름대로 마스킹된 텍스트(KimWooriCase)로 요약의 금액 검증을 본다. 마스킹이 금액을 온전히 남겨야 대조가 된다.
 class SummaryKimWooriTest {
 
     private final KimWooriCase kim = new KimWooriCase();
 
     @Test
-    void 김우리_서류의_금액을_단위가_달라도_대조하고_근거에_없는_합계는_확인_필요로_내린다() throws IOException {
+    void 김우리_서류의_금액을_단위가_달라도_대조하고_근거에_없는_합계는_NEEDS_CHECK로_내린다() throws IOException {
         kim.add("피해구제신청서", "01_피해구제신청서_전자.pdf.txt")
                 .add("사건사고사실확인원", "02_사건사고사실확인원.pdf.txt")
                 .add("이체내역캡처", "06_이체내역캡처.png.txt");

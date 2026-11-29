@@ -18,22 +18,22 @@ import java.util.Objects;
 import tools.jackson.databind.JsonNode;
 
 /**
- * 가린 근거 조각에서 서류마다 보완이 필요할 수 있는 이유를 근거와 함께 찾는다(직원-24 AI 서류 확인 요약, finding DOC_CHECK, 11-28).
- * 이유마다 요약, 태깅과 같은 규칙으로 근거를 대조한다(직원-9).
+ * 마스킹된 근거 fragment에서 서류마다 보완이 필요할 수 있는 이유를 근거와 함께 찾는다(직원-24 AI 서류 확인 요약, finding DOC_CHECK, 11-28).
+ * 이유마다 요약, 태깅과 같은 규칙으로 근거를 검증한다(직원-9).
  *
  * <p>LLM은 이유만 쓴다. '갖춤'과 '보완 필요'는 코드가 정하고(DocCheck.needsSupplement) 최종 판단과 보완 요청은 담당 직원이 한다(직원-30).
- * '갖춤'은 인용할 근거가 없어 대조할 수 없으므로 LLM에게 묻지 않는다(태깅의 notFound와 같은 원리).
+ * '갖춤'은 인용할 근거가 없어 검증할 수 없으므로 LLM에 요청하지 않는다(태깅의 notFound와 같은 원리).
  *
  * <p>이 작업이 보지 않는 것:
- * 필수 서류가 있는지는 규칙(백엔드 한 곳)이 본다. 읽기 실패(흐린 사진, 글자 0개)는 읽기 단계가 '읽을 수 없음'으로 낸다(직원-8).
- * LLM은 가린 글만 보고 신분증은 받지 않으므로, 글로 보이는 깨진 곳만 짚을 수 있다.
+ * 필수 서류가 있는지는 규칙(백엔드 한 곳)이 본다. OCR 실패(흐린 사진, 글자 0개)는 OCR 단계가 '읽을 수 없음'으로 낸다(직원-8).
+ * LLM은 마스킹된 텍스트만 보고 신분증은 받지 않으므로, 텍스트로 보이는 깨진 곳만 짚을 수 있다.
  * 송금 금액, 시각, 받은 계좌가 서류끼리 다른 것은 거래 기록 대조(직원-27)가 규칙으로 하므로 빼라고 지시한다.
- * 서류끼리 다른 값과 읽기 어려운 글은 요약의 확인 필요(summary-v2)에서 빼 이 작업 한 곳에서만 나온다.
+ * 서류끼리 다른 값과 읽기 어려운 글은 요약의 확인 필요 항목(summary-v2)에서 빼 이 작업 한 곳에서만 나온다.
  *
- * <p>서류 전체를 한 호출에 준다. 불일치는 두 서류를 함께 봐야 보이고, 서류별로 부르면 같은 사건 글을 나눠 여러 번 보낸다.
+ * <p>서류 전체를 한 호출에 준다. 불일치는 두 서류를 함께 봐야 보이고, 서류별로 호출하면 같은 사건 텍스트를 나눠 여러 번 보낸다.
  * 대상 서류(finding.document_id)는 하나라 LLM이 보완을 요청할 서류를 입력의 서류 이름으로 고르게 한다.
- * 목록 밖 이름은 형식 오류로 다시 묻고(Claude는 스키마 enum이 먼저 막음), 확인된 근거에 대상 서류의 조각이 없으면
- * 엉뚱한 서류에 붙었을 수 있어 확인 필요로 내린다.
+ * 목록 밖 이름은 형식 오류로 재요청하고(Claude는 스키마 enum이 먼저 막음), 확인된 근거에 대상 서류의 fragment가 없으면
+ * 엉뚱한 서류에 붙었을 수 있어 NEEDS_CHECK로 내린다.
  */
 public class DocCheckService {
 
@@ -74,7 +74,7 @@ public class DocCheckService {
         return new DocCheckResult(checks, null, run.calls());
     }
 
-    /** 확인된 근거에 대상 서류의 조각이 없으면 VERIFIED를 확인 필요로 내린다 */
+    /** 확인된 근거에 대상 서류의 fragment가 없으면 VERIFIED를 NEEDS_CHECK로 내린다 */
     private static FindingText onTarget(FindingText f, String document, Map<Long, String> documentOf) {
         boolean cited = f.evidence().stream().filter(Evidence::verified)
                 .anyMatch(e -> Objects.equals(documentOf.get(e.fragmentId()), document));

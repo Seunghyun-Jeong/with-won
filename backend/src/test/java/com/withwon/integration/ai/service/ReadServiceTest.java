@@ -23,7 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import tools.jackson.databind.json.JsonMapper;
 
-// CLOVA 호출만 가짜로 바꾸고, PDF 판별과 응답 해석은 진짜 코드로 돈다.
+// CLOVA 호출만 mock으로 바꾸고, PDF 판별과 응답 파싱은 진짜 코드로 돈다.
 class ReadServiceTest {
 
     private final ClovaOcrClient ocr = mock(ClovaOcrClient.class);
@@ -36,7 +36,7 @@ class ReadServiceTest {
     }
 
     @Test
-    void 전자_PDF는_OCR을_부르지_않고_PDFBox로_읽는다() throws IOException {
+    void 전자_PDF는_OCR을_호출하지_않고_PDFBox로_추출한다() throws IOException {
         List<ReadLine> lines = service.read(TestFiles.pdf("Hello World"));
 
         assertThat(lines).extracting(ReadLine::text).containsExactly("Hello World");
@@ -59,7 +59,7 @@ class ReadServiceTest {
 
         verify(ocr, times(2)).recognize(sent.capture(), anyString());
         assertThat(sent.getAllValues()).extracting(ReadServiceTest::pageCount).containsExactly(10, 2);
-        // 가짜 응답은 매번 pageIndex 0이므로 두 번째 묶음의 줄은 11쪽이 된다.
+        // mock 응답은 매번 pageIndex 0이므로 두 번째 묶음의 줄은 11쪽이 된다.
         assertThat(lines).extracting(ReadLine::page).containsExactly(1, 1, 11, 11);
     }
 

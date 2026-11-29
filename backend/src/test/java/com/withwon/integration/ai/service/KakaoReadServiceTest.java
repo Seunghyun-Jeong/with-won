@@ -23,7 +23,7 @@ class KakaoReadServiceTest {
     }
 
     @Test
-    void 헤더와_날짜_구분선은_조각이_안_되고_메시지는_자기_줄의_시각을_갖는다() {
+    void 헤더와_날짜_구분선은_fragment가_안_되고_메시지는_자기_줄의_시각을_갖는다() {
         List<ChatMessage> messages = read("""
                 김민준 님과 카카오톡 대화
                 저장한 날짜 : 2026년 11월 19일 오전 10:02
@@ -43,7 +43,7 @@ class KakaoReadServiceTest {
     }
 
     @Test
-    void 여러_줄_메시지가_한_조각으로_묶인다() {
+    void 여러_줄_메시지가_한_fragment로_묶인다() {
         List<ChatMessage> messages = read("""
                 김민준 님과 카카오톡 대화
                 저장한 날짜 : 2026년 11월 19일 오전 10:02
@@ -72,7 +72,7 @@ class KakaoReadServiceTest {
     }
 
     @Test
-    void 김우리_카톡_파일에서_정답의_계좌와_예금주를_찾는다() throws IOException {
+    void 김우리_카톡_파일에서_ground_truth의_계좌와_예금주를_찾는다() throws IOException {
         List<ChatMessage> messages = service.read(kimWoori("07_카톡대화.txt"));
         JsonNode first = kimWooriAnswer().get("사기거래").get(0);
 
@@ -88,7 +88,7 @@ class KakaoReadServiceTest {
     }
 
     @Test
-    void 김우리_카톡_가림은_계좌와_이름을_바꾸고_날짜와_시각은_남긴다() throws IOException {
+    void 김우리_카톡_마스킹은_계좌와_이름을_바꾸고_날짜와_시각은_남긴다() throws IOException {
         List<EvidenceFragment> fragments = new KimWooriCase().addKakao().fragments;
         JsonNode first = kimWooriAnswer().get("사기거래").get(0);
 

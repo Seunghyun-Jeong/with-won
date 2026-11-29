@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
 /**
- * CLOVA OCR General(V2)에 파일 하나를 보내고 응답 JSON을 그대로 돌려준다. 해석은 ClovaOcrParser가 한다.
+ * CLOVA OCR General(V2)에 파일 하나를 보내고 응답 JSON을 그대로 반환한다. 파싱은 ClovaOcrParser가 한다.
  * 원본 사진은 인식 엔진(CLOVA)까지만 가고 LLM에는 가지 않는다(CLAUDE.md 규칙).
  */
 @Component

@@ -10,13 +10,13 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import org.junit.jupiter.api.Test;
 
-// 김우리 사건을 가명처리한 글(KimWooriCase)로 가짜 LLM 답을 검증하고 실제 값으로 잇는다.
+// 김우리 사건을 가명처리한 텍스트(KimWooriCase)로 fake LLM 응답을 검증하고 실제 값으로 연결한다.
 class TimelineKimWooriTest {
 
     private final KimWooriCase kim = new KimWooriCase();
 
     @Test
-    void 김우리_사건을_가명처리한_글로_타임라인을_만들고_실제_값으로_잇는다() throws IOException {
+    void 김우리_사건을_가명처리한_텍스트로_타임라인을_만들고_실제_값으로_연결한다() throws IOException {
         kim.add("피해구제신청서", "01_피해구제신청서_전자.pdf.txt")
                 .add("문자캡처", "05_문자캡처.png.txt")
                 .add("이체내역캡처", "06_이체내역캡처.png.txt");
@@ -72,7 +72,7 @@ class TimelineKimWooriTest {
 
         TimelineResult result = new TimelineService(llm).build(kim.fragments, kim.labels, 2026);
 
-        // 피해자가 직접 쓴 글 속 계좌, 예금주, 휴대폰 번호도 서류와 같은 이름표로 바뀐다.
+        // 피해자가 직접 쓴 텍스트 속 계좌, 예금주, 휴대폰 번호도 서류와 같은 가명 라벨로 바뀐다.
         assertThat(llm.inputs.getFirst()).doesNotContain("김우리", "박민수", "이정호", "482901", "110-472", "010-2847")
                 .contains("[예금주1]", "[예금주2]");
         assertThat(result.events()).allMatch(e -> e.status() == EvidenceStatus.VERIFIED);

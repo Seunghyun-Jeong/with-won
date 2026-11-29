@@ -22,10 +22,10 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 진짜 CLOVA Speech로 김우리 통화 녹음(두 통화, 깨끗한 음질과 전화 음질)을 읽어 정답 대본과 견준다.
+ * 진짜 CLOVA Speech로 김우리 통화 녹음(두 통화, 깨끗한 음질과 전화 음질)을 STT로 인식해 ground truth 대본과 견준다.
  * 실행: backend/.env에 SPEECH_API_URL, SPEECH_API_KEY를 채우고 ./gradlew clovaTest --tests '*KimWooriSpeechRun'
- * (--tests 없이 돌리면 OCR 시험도 같이 돈다). 한 번에 호출 4번, 녹음 약 4.8분을 쓴다(Free는 월 20분).
- * 결과: build/speech-kim-woori/<녹음>.txt(화자, 시작, 끝, 글)와 summary.txt.
+ * (--tests 없이 돌리면 OCR 테스트도 같이 돈다). 한 번에 호출 4번, 녹음 약 4.8분을 쓴다(Free는 월 20분).
+ * 결과: build/speech-kim-woori/<녹음>.txt(화자, 시작, 끝, 텍스트)와 summary.txt.
  */
 @Tag("clova")
 class KimWooriSpeechRun {
@@ -33,13 +33,13 @@ class KimWooriSpeechRun {
     private static final Path OUT = Path.of("build/speech-kim-woori");
     private static final Pattern SCRIPT_LINE = Pattern.compile("\\[(\\d+):(\\d+\\.\\d+)] (.+?): (.+)");
 
-    /** 정답 대본 한 줄. end는 다음 줄 시작(마지막 줄은 통화 길이). */
+    /** ground truth 대본 한 줄. end는 다음 줄 시작(마지막 줄은 통화 길이). */
     private record Expected(String role, int startMs, int endMs, String text) {
     }
 
     @Test
-    void 김우리_통화_녹음을_모두_읽는다() throws Exception {
-        assumeTrue(Files.isDirectory(TestFiles.KIM_WOORI), "김우리 시험 서류가 없어 건너뜀");
+    void 김우리_통화_녹음을_모두_STT로_처리한다() throws Exception {
+        assumeTrue(Files.isDirectory(TestFiles.KIM_WOORI), "김우리 테스트 서류가 없어 건너뜀");
         Properties env = TestFiles.env();
         var service = new SpeechReadService(
                 new ClovaSpeechClient(env.getProperty("SPEECH_API_URL", ""), env.getProperty("SPEECH_API_KEY", "")),
