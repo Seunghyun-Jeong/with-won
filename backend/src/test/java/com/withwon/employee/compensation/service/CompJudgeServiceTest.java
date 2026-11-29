@@ -7,6 +7,7 @@ import static com.withwon.employee.compensation.service.CompJudgeService.Status.
 import static com.withwon.employee.compensation.service.CompJudgeService.Status.NEEDS_CHECK;
 import static com.withwon.employee.compensation.service.CompJudgeService.Status.NOT_APPLIES;
 import static com.withwon.integration.ai.TestFiles.COMP_ITEMS;
+import static com.withwon.integration.ai.service.KimWooriCase.kimAnswers;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -18,7 +19,6 @@ import com.withwon.employee.compensation.service.CompJudgeService.Status;
 import com.withwon.employee.compensation.service.CompJudgeService.WarningRecord;
 import com.withwon.domain.transaction.CounterpartyType;
 import com.withwon.domain.transaction.TransactionChannel;
-import com.withwon.integration.ai.TestFiles;
 import com.withwon.integration.ai.dto.CheckItem;
 import com.withwon.integration.ai.dto.Evidence;
 import com.withwon.integration.ai.dto.EvidenceStatus;
@@ -30,11 +30,9 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
-import tools.jackson.databind.json.JsonMapper;
 
 // 자율배상 판정(직원-35, 36의 check_result). 규칙은 시트 "자율배상 점검 항목" 탭 머리말이고 LLM을 쓰지 않는다.
 class CompJudgeServiceTest {
@@ -316,12 +314,5 @@ class CompJudgeServiceTest {
 
     private static List<CaseTx> kimTxs() {
         return List.of(tx(1, "482901-01-336417", "3000000", NONE), tx(2, "110-472-836150", "9500000", REMOTE_OR_NEW_DEVICE));
-    }
-
-    private static Map<String, String> kimAnswers() throws IOException {
-        Map<String, String> answers = new HashMap<>();
-        JsonMapper.shared().readTree(TestFiles.kimWoori("08_자율배상신청서.json")).get("answers")
-                .properties().forEach(e -> answers.put(e.getKey(), e.getValue().asString()));
-        return answers;
     }
 }

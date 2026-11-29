@@ -35,4 +35,9 @@ final class FakeLlm implements LlmClient {
         }
         return new LlmReply(answer, "fake-1");
     }
+
+    /** 답의 근거 한 건(evidence 항목) JSON. */
+    static String ev(long fragmentId, String quote) {
+        return "{\"fragmentId\": " + fragmentId + ", \"quote\": \"" + quote + "\"}";
+    }
 }

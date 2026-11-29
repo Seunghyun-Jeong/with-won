@@ -2,6 +2,8 @@ package com.withwon.integration.ai.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import static com.withwon.integration.ai.TestFiles.KIM_WOORI_KNOWN;
+
 import com.withwon.integration.ai.dto.MaskInput;
 import com.withwon.integration.ai.dto.MaskKnown;
 import java.util.Arrays;
@@ -11,9 +13,7 @@ import org.junit.jupiter.api.Test;
 // 글은 김우리 서류(CLOVA OCR)와 통화녹음2(CLOVA Speech)에서 실제로 읽힌 모양 그대로다(build/ocr-kim-woori, build/speech-kim-woori, 11-25).
 class MaskServiceTest {
 
-    private static final MaskKnown KIM_WOORI = new MaskKnown(
-            List.of("900512-2123456"),
-            List.of("1002-384-729105", "482901-01-336417", "110-472-836150"));
+    private static final MaskKnown KIM_WOORI = KIM_WOORI_KNOWN.maskKnown();
 
     private final MaskService service = new MaskService();
 
