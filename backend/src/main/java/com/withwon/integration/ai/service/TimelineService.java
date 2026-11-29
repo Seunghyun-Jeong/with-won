@@ -3,7 +3,7 @@ package com.withwon.integration.ai.service;
 import com.withwon.integration.ai.client.LlmClient;
 import com.withwon.integration.ai.dto.Evidence;
 import com.withwon.integration.ai.dto.EvidenceFragment;
-import com.withwon.integration.ai.dto.EvidenceStatus;
+import com.withwon.integration.ai.dto.FindingText;
 import com.withwon.integration.ai.dto.MaskLabel;
 import com.withwon.integration.ai.dto.TimelineEvent;
 import com.withwon.integration.ai.dto.TimelineResult;
@@ -18,7 +18,7 @@ import tools.jackson.databind.JsonNode;
 /**
  * 가린 근거 조각으로 사건 타임라인을 만든다(직원-6, 직원-9, 11-26).
  * LLM은 문맥을 읽어 사건 항목을 고르고 근거 조각 ID와 인용문, 근거에 적힌 날짜와 시각 표현을 옮긴다.
- * 누가 사기범인지도 LLM이 문맥으로 본다. 코드는 근거 대조(EvidenceVerifier), 이름표 잇기(LabelLinker),
+ * 누가 사기범인지도 LLM이 문맥으로 본다. 코드는 근거 대조와 금액 대조(EvidenceVerifier), 이름표 잇기(LabelLinker),
  * 시각 정규화(TimeNormalizer)와 정렬을 하고, 확정은 담당자가 한다(직원-19).
  *
  * <p>입력 모양, 형식 오류 재시도, 거절 처리는 요약과 같이 쓰는 LlmTask에 있다.
@@ -91,15 +91,13 @@ public class TimelineService {
     private static List<TimelineEvent> toEvents(LlmTask.Run run, int caseYear) {
         List<TimelineEvent> events = new ArrayList<>();
         for (JsonNode e : run.answer().path("events").valueStream().toList()) {
-            List<Evidence> evidence = run.evidence(e);
-            String what = e.path("what").stringValue();
-            List<String> unknown = run.linker().unknown(what);
-            EvidenceStatus status = EvidenceVerifier.status(evidence, !unknown.isEmpty());
-            String dateText = shownIn(e.path("dateText"), evidence, run.verifier());
-            String timeText = shownIn(e.path("timeText"), evidence, run.verifier());
+            FindingText what = run.check(e, "what");
+            String dateText = shownIn(e.path("dateText"), what.evidence(), run.verifier());
+            String timeText = shownIn(e.path("timeText"), what.evidence(), run.verifier());
             LocalDate date = dateText == null ? null : TimeNormalizer.date(dateText, caseYear);
             LocalTime time = timeText == null ? null : TimeNormalizer.time(timeText);
-            events.add(new TimelineEvent(what, run.linker().display(what), date, time, status, evidence, unknown));
+            events.add(new TimelineEvent(what.text(), what.displayText(), date, time, what.status(), what.evidence(),
+                    what.unknownLabels(), what.unverifiedAmounts()));
         }
         return sorted(events);
     }

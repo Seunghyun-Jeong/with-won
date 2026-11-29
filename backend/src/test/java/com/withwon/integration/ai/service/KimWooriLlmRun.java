@@ -87,7 +87,8 @@ class KimWooriLlmRun {
             for (TimelineEvent e : result.events()) {
                 sb.append("\n[").append(e.status()).append("] ").append(e.date()).append(' ').append(e.time())
                         .append(' ').append(e.displayWhat())
-                        .append(e.unknownLabels().isEmpty() ? "" : " 모르는 이름표 " + e.unknownLabels());
+                        .append(e.unknownLabels().isEmpty() ? "" : " 모르는 이름표 " + e.unknownLabels())
+                        .append(e.unverifiedAmounts().isEmpty() ? "" : " 근거에 없는 금액 " + e.unverifiedAmounts());
                 appendEvidence(sb, e.evidence());
             }
         }
