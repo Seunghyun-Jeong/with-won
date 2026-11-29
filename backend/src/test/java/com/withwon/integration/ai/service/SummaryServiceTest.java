@@ -1,5 +1,6 @@
 package com.withwon.integration.ai.service;
 
+import static com.withwon.integration.ai.service.FakeLlm.ev;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.withwon.integration.ai.dto.EvidenceFragment;
@@ -42,10 +43,6 @@ class SummaryServiceTest {
 
     private static String item(String text, String... evidence) {
         return "{\"text\": \"" + text + "\", \"evidence\": [" + String.join(",", evidence) + "]}";
-    }
-
-    private static String ev(long fragmentId, String quote) {
-        return "{\"fragmentId\": " + fragmentId + ", \"quote\": \"" + quote + "\"}";
     }
 
     private SummaryResult run(FakeLlm llm) {

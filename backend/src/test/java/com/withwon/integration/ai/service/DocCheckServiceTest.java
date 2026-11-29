@@ -1,5 +1,6 @@
 package com.withwon.integration.ai.service;
 
+import static com.withwon.integration.ai.service.FakeLlm.ev;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
@@ -37,10 +38,6 @@ class DocCheckServiceTest {
 
     private static String issue(String document, String text, String... evidence) {
         return "{\"document\": \"" + document + "\", \"text\": \"" + text + "\", \"evidence\": [" + String.join(",", evidence) + "]}";
-    }
-
-    private static String ev(long fragmentId, String quote) {
-        return "{\"fragmentId\": " + fragmentId + ", \"quote\": \"" + quote + "\"}";
     }
 
     private DocCheckResult run(String... issues) {

@@ -1,5 +1,6 @@
 package com.withwon.integration.ai.service;
 
+import static com.withwon.integration.ai.service.FakeLlm.ev;
 import static com.withwon.integration.ai.TestFiles.TAG_ITEMS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
@@ -44,10 +45,6 @@ class TaggingServiceTest {
 
     private static String tag(String code, String text, String... evidence) {
         return "{\"itemCode\": \"" + code + "\", \"text\": \"" + text + "\", \"evidence\": [" + String.join(",", evidence) + "]}";
-    }
-
-    private static String ev(long fragmentId, String quote) {
-        return "{\"fragmentId\": " + fragmentId + ", \"quote\": \"" + quote + "\"}";
     }
 
     private static List<String> codesExcept(String... found) {

@@ -14,7 +14,9 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -33,6 +35,14 @@ public final class KimWooriCase {
     public List<MaskLabel> labels = List.of();
     /** tagRecorded가 쓴 가짜 LLM. 보낸 글을 시험이 본다. */
     FakeLlm llm;
+
+    /** 앱에서 쓴 자율배상 신청서(08_자율배상신청서.json)의 문항 답. 점검 항목 코드가 키다. */
+    public static Map<String, String> kimAnswers() throws IOException {
+        Map<String, String> answers = new HashMap<>();
+        JsonMapper.shared().readTree(TestFiles.kimWoori("08_자율배상신청서.json")).get("answers")
+                .properties().forEach(e -> answers.put(e.getKey(), e.getValue().asString()));
+        return answers;
+    }
 
     /** 서류 하나를 조각으로 나눠 가리고, 대응표를 이어 받는다(보완 서류처럼 서류마다 maskForLlm). */
     KimWooriCase add(String document, String fileName) throws IOException {
