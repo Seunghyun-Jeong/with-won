@@ -68,7 +68,7 @@ final class LlmTask {
         }
 
         /**
-         * 답 항목 하나의 글 칸(textField)과 근거를 대조해 finding 한 건으로 만든다. 요약과 태깅이 같이 쓴다.
+         * 답 항목 하나의 글 칸(textField)과 근거를 대조해 finding 한 건으로 만든다. 요약, 태깅, 타임라인이 같이 쓴다.
          * 잇지 못한 이름표나 근거에 없는 금액이 있으면 근거가 모두 맞아도 확인 필요다.
          */
         FindingText check(JsonNode item, String textField) {

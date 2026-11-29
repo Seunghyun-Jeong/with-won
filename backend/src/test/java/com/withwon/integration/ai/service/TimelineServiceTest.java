@@ -86,6 +86,32 @@ class TimelineServiceTest {
         assertThat(e.time()).isEqualTo(LocalTime.of(14, 32));
         assertThat(e.evidence()).allMatch(Evidence::verified);
         assertThat(e.unknownLabels()).isEmpty();
+        assertThat(e.unverifiedAmounts()).isEmpty();
+    }
+
+    @Test
+    void 사건_항목의_금액이_근거에_없으면_확인_필요이고_그_금액_표현을_남긴다() {
+        TimelineEvent e = only(event("[예금주1]에게 950만원을 이체함", ev(6, "[예금주1]") + "," + ev(7, "-3,000,000원")));
+
+        assertThat(e.status()).isEqualTo(EvidenceStatus.NEEDS_CHECK);
+        assertThat(e.unverifiedAmounts()).containsExactly("950만원");
+        assertThat(e.evidence()).allMatch(Evidence::verified);
+    }
+
+    @Test
+    void 단위가_달라도_같은_금액이면_맞다() {
+        TimelineEvent e = only(event("[예금주1]에게 300만원을 이체함", ev(6, "[예금주1]") + "," + ev(7, "-3,000,000원")));
+
+        assertThat(e.status()).isEqualTo(EvidenceStatus.VERIFIED);
+        assertThat(e.unverifiedAmounts()).isEmpty();
+    }
+
+    @Test
+    void 금액이_없는_사건_항목은_금액_때문에_내려가지_않는다() {
+        TimelineEvent e = only(event("[인물1]이 전화함", ev(8, "수사관입니다")));
+
+        assertThat(e.status()).isEqualTo(EvidenceStatus.VERIFIED);
+        assertThat(e.unverifiedAmounts()).isEmpty();
     }
 
     @Test
