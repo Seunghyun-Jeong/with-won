@@ -13,10 +13,10 @@ import com.withwon.integration.ai.dto.MaskLabel;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-// 서류 점검 요약(직원-24, finding DOC_CHECK). 근거 대조와 이름표 잇기는 요약, 태깅과 같은 LlmTask.Run.check다.
+// 서류 점검 요약(직원-24, finding DOC_CHECK). 근거 검증과 라벨 매핑은 요약, 태깅과 같은 LlmTask.Run.check다.
 class DocCheckServiceTest {
 
-    // 가린 뒤의 글이다. 6번은 가림에 실패해 masked_text가 null인 조각.
+    // 마스킹된 텍스트다. 6번은 마스킹에 실패해 masked_text가 null인 fragment.
     private static final List<EvidenceFragment> FRAGMENTS = List.of(
             new EvidenceFragment(1, "피해구제신청서", null, null, "성 명 [피해자]"),
             new EvidenceFragment(2, "피해구제신청서", null, null, "피해 발생일 2026. 11. 18."),
@@ -72,7 +72,7 @@ class DocCheckServiceTest {
     }
 
     @Test
-    void 근거에_대상_서류의_조각이_없으면_확인_필요다() {
+    void 근거에_대상_서류의_fragment가_없으면_NEEDS_CHECK다() {
         DocCheckResult result = run(issue("문자캡처", "피해 발생일이 다르다", ev(2, "2026. 11. 18."), ev(4, "2026. 11. 16.")));
 
         FindingText wrongTarget = result.documents().getLast().issues().getFirst();
@@ -81,7 +81,7 @@ class DocCheckServiceTest {
     }
 
     @Test
-    void 입력에_없는_서류_이름은_형식_오류로_다시_묻고_세_번_틀리면_실패한다() {
+    void 입력에_없는_서류_이름은_형식_오류로_재요청하고_세_번_틀리면_실패한다() {
         String bad = answer(issue("신분증", "사진이 흐리다", ev(1, "성 명")));
         FakeLlm llm = new FakeLlm(bad, bad, bad);
 
@@ -95,7 +95,7 @@ class DocCheckServiceTest {
     }
 
     @Test
-    void 형식_오류를_고쳐_답하면_그_답을_쓴다() {
+    void 형식_오류를_고쳐_응답하면_그_응답을_쓴다() {
         FakeLlm llm = new FakeLlm("{\"issues\": [{\"document\": \"피해구제신청서\"}]}", answer(DATE));
 
         DocCheckResult result = new DocCheckService(llm).check(FRAGMENTS, LABELS);
@@ -107,7 +107,7 @@ class DocCheckServiceTest {
     }
 
     @Test
-    void 거절하면_다시_묻지_않고_실패한다() {
+    void 거절하면_재요청하지_않고_실패한다() {
         DocCheckResult result = new DocCheckService(new FakeLlm(FakeLlm.REFUSE)).check(FRAGMENTS, LABELS);
 
         assertThat(result.failReason()).startsWith("LLM 거절");

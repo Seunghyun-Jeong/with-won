@@ -8,7 +8,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 
-/** 진짜 LLM 대신 정해 둔 답을 차례로 돌려주고 받은 글과 스키마를 남긴다. 답이 REFUSE면 거절한다. LLM 작업 시험이 같이 쓴다. */
+/** 진짜 LLM 대신 정해 둔 응답을 차례로 반환하고 받은 텍스트와 스키마를 남긴다. 응답이 REFUSE면 거절한다. LLM 작업 테스트가 같이 쓴다. */
 final class FakeLlm implements LlmClient {
 
     static final String REFUSE = "REFUSE";
@@ -36,7 +36,7 @@ final class FakeLlm implements LlmClient {
         return new LlmReply(answer, "fake-1");
     }
 
-    /** 답의 근거 한 건(evidence 항목) JSON. */
+    /** 응답의 근거 한 건(evidence 항목) JSON. */
     static String ev(long fragmentId, String quote) {
         return "{\"fragmentId\": " + fragmentId + ", \"quote\": \"" + quote + "\"}";
     }

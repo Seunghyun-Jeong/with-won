@@ -16,7 +16,7 @@ class PdfTextExtractorTest {
     private final PdfTextExtractor extractor = new PdfTextExtractor();
 
     @Test
-    void 글자_층이_있는_PDF는_쪽마다_줄을_뽑는다() throws IOException {
+    void 텍스트_레이어가_있는_PDF는_쪽마다_줄을_뽑는다() throws IOException {
         List<ReadLine> lines = extractor.extract(TestFiles.pdf("Hello World", "Second page")).orElseThrow();
 
         assertThat(lines).extracting(ReadLine::page, ReadLine::text)
@@ -29,33 +29,33 @@ class PdfTextExtractorTest {
     void bbox는_쪽_크기에_대한_비율이다() throws IOException {
         Bbox bbox = extractor.extract(TestFiles.pdf("Hello World")).orElseThrow().get(0).bbox();
 
-        // 글은 왼쪽 72pt, 아래에서 700pt(위에서 92pt)에 썼고 쪽은 612x792pt다.
+        // 텍스트는 왼쪽 72pt, 아래에서 700pt(위에서 92pt)에 썼고 쪽은 612x792pt다.
         assertThat(bbox.x()).isCloseTo(72.0 / 612, within(1e-3));
         assertThat(bbox.y() + bbox.h()).isCloseTo(92.0 / 792, within(5e-3));
         assertThat(bbox.w()).isBetween(0.05, 0.5);
     }
 
     @Test
-    void 같은_높이라도_글자_크기보다_넓게_떨어진_글은_다른_줄이다() throws IOException {
+    void 같은_높이라도_글자_크기보다_넓게_떨어진_텍스트는_다른_줄이다() throws IOException {
         List<ReadLine> lines = extractor.extract(TestFiles.pdfRow("Name", "Kim Woori")).orElseThrow();
 
         assertThat(lines).extracting(ReadLine::text).containsExactly("Name", "Kim Woori");
     }
 
     @Test
-    void 띄어쓰기로_끝난_칸도_넓게_떨어진_다음_칸과_다른_줄이다() throws IOException {
+    void 띄어쓰기로_끝난_셀도_넓게_떨어진_다음_셀과_다른_줄이다() throws IOException {
         List<ReadLine> lines = extractor.extract(TestFiles.pdfRow("Name ", "Kim Woori")).orElseThrow();
 
         assertThat(lines).extracting(ReadLine::text).containsExactly("Name", "Kim Woori");
     }
 
     @Test
-    void 글자_층이_없는_쪽이_하나라도_있으면_전자_PDF가_아니다() throws IOException {
+    void 텍스트_레이어가_없는_쪽이_하나라도_있으면_전자_PDF가_아니다() throws IOException {
         assertThat(extractor.extract(TestFiles.pdf("Hello", ""))).isEmpty();
     }
 
     @Test
-    void 김우리_전자_신청서에서_피해자_정보를_읽는다() throws IOException {
+    void 김우리_전자_신청서에서_피해자_정보를_추출한다() throws IOException {
         JsonNode victim = TestFiles.kimWooriAnswer().path("피해자");
 
         String all = String.join("\n", extractor.extract(TestFiles.kimWoori("01_피해구제신청서_전자.pdf"))
@@ -66,7 +66,7 @@ class PdfTextExtractorTest {
     }
 
     @Test
-    void 김우리_전자_신청서는_표_칸마다_줄이_나뉜다() throws IOException {
+    void 김우리_전자_신청서는_표_셀마다_줄이_나뉜다() throws IOException {
         List<String> texts = extractor.extract(TestFiles.kimWoori("01_피해구제신청서_전자.pdf"))
                 .orElseThrow().stream().map(ReadLine::text).toList();
 

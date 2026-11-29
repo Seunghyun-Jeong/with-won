@@ -19,10 +19,10 @@ import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-// 타임라인 작업. 진짜 LLM 대신 정해 둔 답을 돌려주는 FakeLlm으로 코드의 검증과 잇기만 본다.
+// 타임라인 작업. 진짜 LLM 대신 정해 둔 응답을 반환하는 FakeLlm으로 코드의 검증과 라벨 매핑만 본다.
 class TimelineServiceTest {
 
-    // 가린 뒤의 글이다. 9번은 가림에 실패해 masked_text가 null인 조각.
+    // 마스킹된 텍스트다. 9번은 마스킹에 실패해 masked_text가 null인 fragment.
     private static final List<EvidenceFragment> FRAGMENTS = List.of(
             new EvidenceFragment(1, "문자캡처", null, null, "2026년 11월 18일 (수)"),
             new EvidenceFragment(2, "문자캡처", null, null, "[서울중앙지검] [피해자]님 사건 관련 보안점검 앱을 설치하십시오."),
@@ -64,7 +64,7 @@ class TimelineServiceTest {
     }
 
     @Test
-    void 입력은_서류별로_묶고_조각_ID를_붙이며_가림_실패_조각은_보내지_않는다() {
+    void 입력은_서류별로_묶고_fragment_ID를_붙이며_마스킹_실패_fragment는_보내지_않는다() {
         FakeLlm llm = new FakeLlm(answer());
 
         run(llm);
@@ -76,7 +76,7 @@ class TimelineServiceTest {
     }
 
     @Test
-    void 근거가_모두_맞으면_확인됨이고_이름표는_실제_값으로_잇고_시각은_정규화한다() {
+    void 근거가_모두_맞으면_확인됨이고_가명_라벨은_실제_값으로_연결하고_시각은_정규화한다() {
         TimelineEvent e = only(TRANSFER);
 
         assertThat(e.status()).isEqualTo(EvidenceStatus.VERIFIED);
@@ -90,7 +90,7 @@ class TimelineServiceTest {
     }
 
     @Test
-    void 사건_항목의_금액이_근거에_없으면_확인_필요이고_그_금액_표현을_남긴다() {
+    void 사건_항목의_금액이_근거에_없으면_NEEDS_CHECK이고_그_금액_표현을_남긴다() {
         TimelineEvent e = only(event("[예금주1]에게 950만원을 이체함", ev(6, "[예금주1]") + "," + ev(7, "-3,000,000원")));
 
         assertThat(e.status()).isEqualTo(EvidenceStatus.NEEDS_CHECK);
@@ -115,7 +115,7 @@ class TimelineServiceTest {
     }
 
     @Test
-    void 근거_ID가_보낸_조각에_없으면_그_근거는_ID를_비우고_근거_부족이다() {
+    void 근거_ID가_보낸_fragment에_없으면_그_근거는_ID를_비우고_근거_부족이다() {
         TimelineEvent e = only(event("[인물1]이 전화함", ev(99, "수사관입니다")));
 
         assertThat(e.evidence()).containsExactly(new Evidence(null, "수사관입니다", false));
@@ -123,7 +123,7 @@ class TimelineServiceTest {
     }
 
     @Test
-    void 가림에_실패해_보내지_않은_조각의_ID도_없는_ID로_본다() {
+    void 마스킹에_실패해_보내지_않은_fragment의_ID도_없는_ID로_본다() {
         TimelineEvent e = only(event("[피해자]가 답함", ev(9, "네")));
 
         assertThat(e.evidence()).containsExactly(new Evidence(null, "네", false));
@@ -131,7 +131,7 @@ class TimelineServiceTest {
     }
 
     @Test
-    void 근거_일부만_맞으면_확인_필요다() {
+    void 근거_일부만_맞으면_NEEDS_CHECK다() {
         TimelineEvent e = only(event("[인물1]이 검사를 사칭함",
                 ev(8, "서울중앙지방검찰청") + ", " + ev(99, "검사")));
 
@@ -140,8 +140,8 @@ class TimelineServiceTest {
     }
 
     @Test
-    void 인용문이_가린_글에_없으면_확인되지_않는다() {
-        // 실제 값(박민수)으로 인용하면 LLM이 받지 않은 글이다.
+    void 인용문이_마스킹된_텍스트에_없으면_확인되지_않는다() {
+        // 실제 값(박민수)으로 인용하면 LLM이 받지 않은 텍스트다.
         TimelineEvent e = only(event("[예금주1]에게 이체함", ev(6, "박민수")));
 
         assertThat(e.evidence()).containsExactly(new Evidence(6L, "박민수", false));
@@ -149,14 +149,14 @@ class TimelineServiceTest {
     }
 
     @Test
-    void 인용문은_공백_차이를_무시하고_대조한다() {
+    void 인용문은_공백_차이를_무시하고_검증한다() {
         TimelineEvent e = only(event("앱 설치 문자", ev(3, "오후  1:56 ")));
 
         assertThat(e.status()).isEqualTo(EvidenceStatus.VERIFIED);
     }
 
     @Test
-    void 대응표에_없는_이름표는_잇지_않고_확인_필요로_내린다() {
+    void 매핑_테이블에_없는_가명_라벨은_연결하지_않고_NEEDS_CHECK로_내린다() {
         TimelineEvent e = only(event("[인물7]이 [피해자]에게 전화함", ev(8, "수사관입니다")));
 
         assertThat(e.status()).isEqualTo(EvidenceStatus.NEEDS_CHECK);
@@ -165,7 +165,7 @@ class TimelineServiceTest {
     }
 
     @Test
-    void 대응표에_있어도_보낸_글에_없던_이름표는_믿지_않는다() {
+    void 매핑_테이블에_있어도_보낸_텍스트에_없던_가명_라벨은_믿지_않는다() {
         TimelineEvent e = only(event("[받은계좌1]로 이체함", ev(7, "-3,000,000원")));
 
         assertThat(e.unknownLabels()).containsExactly("[받은계좌1]");
@@ -174,7 +174,7 @@ class TimelineServiceTest {
     }
 
     @Test
-    void 이름표가_아닌_원문의_대괄호는_그대로_둔다() {
+    void 가명_라벨이_아닌_원문의_대괄호는_그대로_둔다() {
         TimelineEvent e = only(event("[서울중앙지검] 사칭 문자로 앱 설치를 요구함",
                 ev(2, "보안점검 앱을 설치하십시오")));
 
@@ -194,7 +194,7 @@ class TimelineServiceTest {
     }
 
     @Test
-    void 날짜와_시각은_서로_다른_조각에서_올_수_있다() {
+    void 날짜와_시각은_서로_다른_fragment에서_올_수_있다() {
         TimelineEvent e = only("""
                 {"what": "앱 설치 문자를 받음", "dateText": "2026년 11월 18일", "timeText": "오후 1:56",
                  "evidence": [{"fragmentId": 1, "quote": "2026년 11월 18일"}, {"fragmentId": 2, "quote": "보안점검 앱"},
@@ -245,7 +245,7 @@ class TimelineServiceTest {
             "{\"events\": [{\"what\": \"전화\", \"evidence\": [{\"fragmentId\": \"8\", \"quote\": \"수사관\"}]}]}",
             "{\"events\": [{\"what\": \"전화\", \"evidence\": [{\"fragmentId\": 8}]}]}",
             "{\"events\": [{\"what\": \"전화\", \"timeText\": 14, \"evidence\": []}]}"})
-    void JSON_모양이_틀리면_틀린_점을_붙여_다시_묻고_세_번_틀리면_실패다(String wrong) {
+    void JSON_구조가_틀리면_틀린_점을_붙여_재요청하고_세_번_틀리면_실패다(String wrong) {
         FakeLlm llm = new FakeLlm(wrong, wrong, wrong);
 
         TimelineResult result = run(llm);
@@ -257,7 +257,7 @@ class TimelineServiceTest {
     }
 
     @Test
-    void 다시_물어_맞는_답이_오면_그_답을_쓰고_호출을_모두_남긴다() {
+    void 재요청해_맞는_응답이_오면_그_응답을_쓰고_호출을_모두_남긴다() {
         TimelineResult result = run(new FakeLlm("```json 깨진 답", answer(TRANSFER)));
 
         assertThat(result.failReason()).isNull();
@@ -271,7 +271,7 @@ class TimelineServiceTest {
     }
 
     @Test
-    void 빈_타임라인도_맞는_답이다() {
+    void 빈_타임라인도_맞는_응답이다() {
         TimelineResult result = run(new FakeLlm(answer()));
 
         assertThat(result.events()).isEmpty();
@@ -279,7 +279,7 @@ class TimelineServiceTest {
     }
 
     @Test
-    void 답_JSON_스키마를_함께_넘겨_API가_모양을_강제하게_한다() {
+    void 응답_JSON_스키마를_함께_넘겨_API가_구조를_강제하게_한다() {
         FakeLlm llm = new FakeLlm(answer());
 
         run(llm);
@@ -293,7 +293,7 @@ class TimelineServiceTest {
     }
 
     @Test
-    void LLM이_거절하면_다시_묻지_않고_거절로_실패한다() {
+    void LLM이_거절하면_재요청하지_않고_거절로_실패한다() {
         TimelineResult result = run(new FakeLlm(FakeLlm.REFUSE, answer()));
 
         assertThat(result.events()).isNull();

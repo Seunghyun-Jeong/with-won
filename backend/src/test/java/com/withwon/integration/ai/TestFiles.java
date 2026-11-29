@@ -34,13 +34,13 @@ import org.springframework.core.io.support.PropertiesLoaderUtils;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/** 테스트가 쓰는 파일: 즉석에서 만드는 PDF와 이미지, git에 없는 김우리 시험 서류. */
+/** 테스트가 쓰는 파일: 즉석에서 만드는 PDF와 이미지, git에 없는 김우리 테스트 서류. */
 public final class TestFiles {
 
-    // 저장소에는 올리지 않는 시험 서류(.git/info/exclude). 없으면 이 서류를 쓰는 테스트는 건너뛴다.
+    // 저장소에는 올리지 않는 테스트 서류(.git/info/exclude). 없으면 이 서류를 쓰는 테스트는 건너뛴다.
     public static final Path KIM_WOORI = Path.of("src/test/resources/ai/samples/김우리");
 
-    // 김우리 사건에서 이미 아는 값(신분증, 신청서, 원장). 가림과 타임라인 시험이 같이 쓴다.
+    // 김우리 사건에서 이미 아는 값(신분증, 신청서, 원장). 마스킹과 타임라인 테스트가 같이 쓴다.
     public static final CaseKnown KIM_WOORI_KNOWN = new CaseKnown(
             List.of("900512-2123456"),
             "김우리",
@@ -52,7 +52,7 @@ public final class TestFiles {
             List.of("우리은행 왕십리지점"));
 
     // 점검 항목 전체(쓰지 않는 EX_CORPORATE는 뺀 27개). 시트 "자율배상 점검 항목" 탭(주인)을 시트 순서대로 옮긴 사본이다.
-    // check_item 시드가 생기면 시드에서 읽는다. 판정 시험과 TAG_ITEMS가 이 한 벌을 쓴다.
+    // check_item 시드가 생기면 시드에서 읽는다. 판정 테스트와 TAG_ITEMS가 이 한 세트를 쓴다.
     public static final List<CheckItem> COMP_ITEMS = List.of(
             item("EX_PRIOR_RELIEF", EXCLUSION, INCIDENT, DATA, "이번 사고 전에 우리 은행에서 피해구제(환급 포함)나 배상 신청을 받은 적 있음"),
             item("FT_ID_LOST_UNREPORTED", FAULT, INCIDENT, DOC, "신분증을 잃어버리고 바로 분실신고를 하지 않음", "NO"),
@@ -83,7 +83,7 @@ public final class TestFiles {
             item("EX_POLICE_NOT_FRAUD", EXCLUSION, INCIDENT, MANUAL, "수사 결과 전자금융사고가 아님"),
             item("EX_NOT_FRAUD", EXCLUSION, INCIDENT, MANUAL, "사실관계상 전자금융사고로 보기 어려움"));
 
-    // 태깅 대상은 COMP_ITEMS에서 판정이 서류나 기록+서류인 항목이다. 태깅과 진짜 Claude 시험이 같이 쓴다.
+    // 태깅 대상은 COMP_ITEMS에서 판정이 서류나 기록+서류인 항목이다. 태깅과 진짜 Claude 테스트가 같이 쓴다.
     public static final List<CheckItem> TAG_ITEMS = COMP_ITEMS.stream()
             .filter(i -> i.judgeBy() == DOC || i.judgeBy() == DOC_RECORD).toList();
 
@@ -95,17 +95,17 @@ public final class TestFiles {
         return new CheckItem(code, kind, name, scope, judgeBy, Set.of(hitAnswers));
     }
 
-    /** 쪽마다 글 한 줄을 쓴 PDF. 빈 문자열인 쪽은 글자 층이 없는 쪽(스캔본처럼)이 된다. */
+    /** 쪽마다 텍스트 한 줄을 쓴 PDF. 빈 문자열인 쪽은 텍스트 레이어가 없는 쪽(스캔본처럼)이 된다. */
     public static byte[] pdf(String... pageTexts) throws IOException {
         return pdfPages(Arrays.stream(pageTexts).map(t -> t.isEmpty() ? List.<String>of() : List.of(t)).toList());
     }
 
-    /** 한 쪽의 같은 높이에 칸들을 200pt씩 띄워 쓴 PDF. 표의 한 행처럼. */
+    /** 한 쪽의 같은 높이에 셀들을 200pt씩 띄워 쓴 PDF. 표의 한 행처럼. */
     public static byte[] pdfRow(String... cells) throws IOException {
         return pdfPages(List.of(List.of(cells)));
     }
 
-    // 쪽마다 칸들을 왼쪽 72pt부터 200pt 간격으로, 아래에서 700pt 높이에 12pt로 쓴다.
+    // 쪽마다 셀들을 왼쪽 72pt부터 200pt 간격으로, 아래에서 700pt 높이에 12pt로 쓴다.
     private static byte[] pdfPages(List<List<String>> pages) throws IOException {
         try (var doc = new PDDocument(); var out = new ByteArrayOutputStream()) {
             for (List<String> cells : pages) {
@@ -143,7 +143,7 @@ public final class TestFiles {
 
     public static byte[] kimWoori(String fileName) throws IOException {
         Path file = KIM_WOORI.resolve(fileName);
-        assumeTrue(Files.exists(file), "김우리 시험 서류가 없어 건너뜀: " + file);
+        assumeTrue(Files.exists(file), "김우리 테스트 서류가 없어 건너뜀: " + file);
         return Files.readAllBytes(file);
     }
 

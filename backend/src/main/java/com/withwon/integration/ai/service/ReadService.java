@@ -18,14 +18,14 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.springframework.stereotype.Service;
 
 /**
- * 서류 파일 하나를 줄(fragment LINE) 목록으로 읽는다.
- * 전자 PDF는 PDFBox로 바로, 스캔 PDF와 사진은 CLOVA OCR로 읽는다.
+ * 서류 파일 하나를 OCR(전자 PDF는 텍스트 추출)로 줄(fragment LINE) 목록으로 만든다.
+ * 전자 PDF는 PDFBox로 바로 텍스트를 추출하고, 스캔 PDF와 사진은 CLOVA OCR로 처리한다.
  * 종류는 파일 이름이 아니라 앞 몇 바이트로 가린다. 피해자가 올린 파일 이름과 확장자는 틀릴 수 있다.
  */
 @Service
 public class ReadService {
 
-    // CLOVA OCR General은 PDF를 호출 한 번에 10쪽까지 읽는다(공식 문서, 2026-11-23 확인).
+    // CLOVA OCR General은 PDF를 호출 한 번에 10쪽까지 처리한다(공식 문서, 2026-11-23 확인).
     static final int OCR_PDF_PAGES_PER_CALL = 10;
 
     private static final byte[] PDF = {'%', 'P', 'D', 'F'};

@@ -10,14 +10,14 @@ import com.withwon.integration.ai.dto.FindingText;
 import java.io.IOException;
 import org.junit.jupiter.api.Test;
 
-// 김우리 필수 서류와 증빙을 실제 흐름대로 가린 글(KimWooriCase)로, 서류 점검 문제가 실제 조각 근거로 대상 서류에 붙고 지어낸 문제는 걸러지는지 본다.
+// 김우리 필수 서류와 증빙을 실제 흐름대로 마스킹된 텍스트(KimWooriCase)로, 서류 점검 문제가 실제 fragment 근거로 대상 서류에 붙고 지어낸 문제는 걸러지는지 본다.
 // 김우리 서류에는 일부러 넣은 불일치가 없고, 확인원 OCR에 뜻을 알 수 없는 줄이 하나 있다.
 class DocCheckKimWooriTest {
 
     private final KimWooriCase kim = new KimWooriCase();
 
     @Test
-    void 김우리_확인원의_깨진_글은_근거와_함께_붙고_지어낸_서명_누락은_근거_부족이다() throws IOException {
+    void 김우리_확인원의_깨진_텍스트는_근거와_함께_붙고_지어낸_서명_누락은_근거_부족이다() throws IOException {
         kim.add("피해구제신청서", "01_피해구제신청서_전자.pdf.txt")
                 .add("사건사고사실확인원", "02_사건사고사실확인원.pdf.txt")
                 .add("문자캡처", "05_문자캡처.png.txt")

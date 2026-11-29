@@ -8,7 +8,7 @@ import com.withwon.integration.ai.dto.TagResult;
 import java.io.IOException;
 import org.junit.jupiter.api.Test;
 
-// 김우리 서류와 앱에서 쓴 자율배상 신청서를 실제 흐름대로 가린 글(KimWooriCase)로, 행위 태그의 근거가 가린 글과 맞고 이름표가 실제 값으로 이어지는지 본다.
+// 김우리 서류와 앱에서 쓴 자율배상 신청서를 실제 흐름대로 마스킹된 텍스트(KimWooriCase)로, 행위 태그의 근거가 마스킹된 텍스트와 맞고 가명 라벨이 실제 값으로 연결되는지 본다.
 class TaggingKimWooriTest {
 
     private final KimWooriCase kim = new KimWooriCase();

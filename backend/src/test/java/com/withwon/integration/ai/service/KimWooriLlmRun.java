@@ -49,7 +49,7 @@ class KimWooriLlmRun {
         StringBuilder sb = new StringBuilder("실패: " + failReason + "\n");
         for (LlmCall c : calls) {
             sb.append("\n== 호출 ").append(c.provider()).append(' ').append(c.model()).append(' ').append(c.promptVersion())
-                    .append("\n-- 보낸 글\n").append(c.input()).append("\n-- 답\n").append(c.output()).append('\n');
+                    .append("\n-- 보낸 텍스트\n").append(c.input()).append("\n-- 응답\n").append(c.output()).append('\n');
         }
         return sb;
     }
@@ -68,7 +68,7 @@ class KimWooriLlmRun {
     /** 요약, 태깅, 서류 점검이 같이 쓰는 finding 한 건 출력. prefix는 상태 뒤에 붙는 항목 코드 같은 것 */
     private static void appendFinding(StringBuilder sb, String prefix, FindingText f) {
         sb.append("\n[").append(f.status()).append("] ").append(prefix).append(f.displayText())
-                .append(f.unknownLabels().isEmpty() ? "" : " 모르는 이름표 " + f.unknownLabels())
+                .append(f.unknownLabels().isEmpty() ? "" : " 모르는 가명 라벨 " + f.unknownLabels())
                 .append(f.unverifiedAmounts().isEmpty() ? "" : " 근거에 없는 금액 " + f.unverifiedAmounts());
         appendEvidence(sb, f.evidence());
     }
@@ -87,7 +87,7 @@ class KimWooriLlmRun {
             for (TimelineEvent e : result.events()) {
                 sb.append("\n[").append(e.status()).append("] ").append(e.date()).append(' ').append(e.time())
                         .append(' ').append(e.displayWhat())
-                        .append(e.unknownLabels().isEmpty() ? "" : " 모르는 이름표 " + e.unknownLabels())
+                        .append(e.unknownLabels().isEmpty() ? "" : " 모르는 가명 라벨 " + e.unknownLabels())
                         .append(e.unverifiedAmounts().isEmpty() ? "" : " 근거에 없는 금액 " + e.unverifiedAmounts());
                 appendEvidence(sb, e.evidence());
             }

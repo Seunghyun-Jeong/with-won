@@ -32,7 +32,7 @@ class LedgerMatchServiceTest {
     private static final long KIM_WOORI = 7L;
     private static final long INCIDENT = 70L;
 
-    // 원장은 초까지 있고, 은행 이름과 계좌 모양은 서류와 다르게 적혀 있다.
+    // 원장은 초까지 있고, 은행 이름과 계좌 형식은 서류와 다르게 적혀 있다.
     private static final Row TX_300 = new Row(1L, won(3_000_000), at(14, 32, 7), "국민은행", "48290101336417");
     private static final Row TX_950 = new Row(2L, won(9_500_000), at(15, 10, 41), "신한은행", "110472836150");
     private static final Row SAME_AMOUNT_OTHER = new Row(3L, won(3_000_000), at(14, 50, 0), "하나은행", "35791002468013");
@@ -54,7 +54,7 @@ class LedgerMatchServiceTest {
         Incident incident = mock(Incident.class);
         when(incident.getCustomer()).thenReturn(kim);
         when(incidents.findById(INCIDENT)).thenReturn(Optional.of(incident));
-        // 김우리 계좌 거래만 돌려준다. 다른 고객 번호로 물으면 Mockito 기본값인 빈 목록이 온다.
+        // 김우리 계좌 거래만 반환한다. 다른 고객 번호로 물으면 Mockito 기본값인 빈 목록이 온다.
         when(transactions.findOutgoingByCustomer(eq(KIM_WOORI), any(), any())).thenReturn(LEDGER);
     }
 

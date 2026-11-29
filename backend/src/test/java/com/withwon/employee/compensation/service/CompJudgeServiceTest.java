@@ -34,7 +34,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
-// 자율배상 판정(직원-35, 36의 check_result). 규칙은 시트 "자율배상 점검 항목" 탭 머리말이고 LLM을 쓰지 않는다.
+// 자율배상 판정(직원-35, 36의 check_result). 규칙은 시트 "자율배상 점검 항목" 탭 헤더이고 LLM을 쓰지 않는다.
 class CompJudgeServiceTest {
 
     private static final List<MaskLabel> LABELS = List.of(
@@ -89,7 +89,7 @@ class CompJudgeServiceTest {
     }
 
     @Test
-    void 김우리_링크_앱_개인정보_보안매체_태그는_신청서_답과_같아_해당이고_답과_다름이_아니다() throws IOException {
+    void 김우리_링크_앱_개인정보_보안매체_태그는_신청서_응답과_같아_해당이고_응답_불일치가_아니다() throws IOException {
         KimWooriCase kim = new KimWooriCase();
         List<TagItem> tags = kim.tagRecorded().tags();
         Result result = service.judge(nonData(), tags, kimAnswers(), kimTxs(), kim.labels, List.of());
@@ -106,7 +106,7 @@ class CompJudgeServiceTest {
     }
 
     @Test
-    void 김우리_직접_이체는_300만원_거래만_해당이고_950만원_원격_거래는_확인_필요다() throws IOException {
+    void 김우리_직접_이체는_300만원_거래만_해당이고_950만원_원격_거래는_NEEDS_CHECK다() throws IOException {
         KimWooriCase kim = new KimWooriCase();
         List<TagItem> tags = kim.tagRecorded().tags();
         Result result = service.judge(nonData(), tags, kimAnswers(), kimTxs(), kim.labels, List.of());
@@ -122,7 +122,7 @@ class CompJudgeServiceTest {
     }
 
     @Test
-    void 비해당_답인데_검증된_태그가_붙으면_해당이고_답과_다름이다() {
+    void 비해당_응답인데_검증된_태그가_붙으면_해당이고_응답_불일치다() {
         Line line = judgeOne("FT_GAVE_ID", List.of(verified("FT_GAVE_ID")), Map.of("FT_GAVE_ID", "NO"));
 
         assertThat(line.status()).isEqualTo(APPLIES);
@@ -130,7 +130,7 @@ class CompJudgeServiceTest {
     }
 
     @Test
-    void 태그도_답도_없는_서류_항목은_확인_필요다() {
+    void 태그도_응답도_없는_서류_항목은_NEEDS_CHECK다() {
         Line line = judgeOne("FT_GAVE_ID", List.of(), Map.of());
 
         assertThat(line.status()).isEqualTo(NEEDS_CHECK);
@@ -138,7 +138,7 @@ class CompJudgeServiceTest {
     }
 
     @Test
-    void 잠금_있음_답은_비해당_답이라_태그가_없으면_확인_필요이고_태그가_있으면_해당과_답과_다름이다() {
+    void 잠금_있음_응답은_비해당_응답이라_태그가_없으면_NEEDS_CHECK이고_태그가_있으면_해당과_응답_불일치다() {
         Map<String, String> answers = Map.of("FT_NO_LOCK", "YES");
 
         Line none = judgeOne("FT_NO_LOCK", List.of(), answers);
@@ -151,7 +151,7 @@ class CompJudgeServiceTest {
     }
 
     @Test
-    void 모름_답은_판정도_답과_다름도_바꾸지_않는다() {
+    void 모름_응답은_판정도_응답_불일치도_바꾸지_않는다() {
         Line line = judgeOne("FT_GAVE_ID", List.of(verified("FT_GAVE_ID")), Map.of("FT_GAVE_ID", "UNKNOWN"));
 
         assertThat(line.status()).isEqualTo(APPLIES);
@@ -169,7 +169,7 @@ class CompJudgeServiceTest {
     }
 
     @Test
-    void 해당_답이면_태그가_없어도_해당이고_답과_다름이_아니다() {
+    void 해당_응답이면_태그가_없어도_해당이고_응답_불일치가_아니다() {
         Line line = judgeOne("FT_GAVE_ID", List.of(), Map.of("FT_GAVE_ID", "YES"));
 
         assertThat(line.status()).isEqualTo(APPLIES);
@@ -186,7 +186,7 @@ class CompJudgeServiceTest {
     }
 
     @Test
-    void 기록이_UNKNOWN이면_직접_이체_근거가_있어도_확인_필요다() {
+    void 기록이_UNKNOWN이면_직접_이체_근거가_있어도_NEEDS_CHECK다() {
         Line line = judgeSelfOrder(UNKNOWN, true, null);
 
         assertThat(line.status()).isEqualTo(NEEDS_CHECK);
@@ -200,7 +200,7 @@ class CompJudgeServiceTest {
     }
 
     @Test
-    void 원격_기록이_있고_직접_이체_근거가_없으면_비해당이고_NO_답은_답과_다름이_아니다() {
+    void 원격_기록이_있고_직접_이체_근거가_없으면_비해당이고_NO_응답은_응답_불일치가_아니다() {
         Line line = judgeSelfOrder(REMOTE_OR_NEW_DEVICE, false, "NO");
 
         assertThat(line.status()).isEqualTo(NOT_APPLIES);
@@ -208,7 +208,7 @@ class CompJudgeServiceTest {
     }
 
     @Test
-    void 원격_기록이_있고_직접_이체_근거가_답_YES뿐이면_확인_필요이고_답과_다름이다() {
+    void 원격_기록이_있고_직접_이체_근거가_응답_YES뿐이면_NEEDS_CHECK이고_응답_불일치다() {
         Line line = judgeSelfOrder(REMOTE_OR_NEW_DEVICE, false, "YES");
 
         assertThat(line.status()).isEqualTo(NEEDS_CHECK);
@@ -216,7 +216,7 @@ class CompJudgeServiceTest {
     }
 
     @Test
-    void 담당자_항목은_답이_없으면_확인_필요이고_해당_답이면_해당이다() {
+    void 담당자_항목은_응답이_없으면_NEEDS_CHECK이고_해당_응답이면_해당이다() {
         assertThat(judgeOne("EX_LAWSUIT", List.of(), Map.of()).status()).isEqualTo(NEEDS_CHECK);
 
         Line yes = judgeOne("EX_LAWSUIT", List.of(), Map.of("EX_LAWSUIT", "YES"));
@@ -234,7 +234,7 @@ class CompJudgeServiceTest {
     }
 
     @Test
-    void 채널을_모르면_EX_FACE_EX_CARD_확인_필요다() {
+    void 채널을_모르면_EX_FACE_EX_CARD_NEEDS_CHECK다() {
         CaseTx unknown = dataTx(null, CounterpartyType.BANK, WarningRecord.NONE);
 
         assertThat(dataStatus("EX_FACE", unknown)).isEqualTo(NEEDS_CHECK);
@@ -248,14 +248,14 @@ class CompJudgeServiceTest {
     }
 
     @Test
-    void 받는_곳이_EFIN이면_EX_EFIN_해당이고_BANK는_비해당이고_모르면_확인_필요다() {
+    void 받는_곳이_EFIN이면_EX_EFIN_해당이고_BANK는_비해당이고_모르면_NEEDS_CHECK다() {
         assertThat(dataStatus("EX_EFIN", dataTx(TransactionChannel.MOBILE, CounterpartyType.EFIN, WarningRecord.NONE))).isEqualTo(APPLIES);
         assertThat(dataStatus("EX_EFIN", dataTx(TransactionChannel.MOBILE, CounterpartyType.BANK, WarningRecord.NONE))).isEqualTo(NOT_APPLIES);
         assertThat(dataStatus("EX_EFIN", dataTx(TransactionChannel.MOBILE, null, WarningRecord.NONE))).isEqualTo(NEEDS_CHECK);
     }
 
     @Test
-    void 경고에_정상_거래라고_답했으면_EX_WARNED_해당이고_경고_없음은_비해당이고_모르면_확인_필요다() {
+    void 경고에_정상_거래라고_답했으면_EX_WARNED_해당이고_경고_없음은_비해당이고_모르면_NEEDS_CHECK다() {
         assertThat(dataStatus("EX_WARNED", dataTx(TransactionChannel.MOBILE, CounterpartyType.BANK, WarningRecord.CLAIMED_NORMAL))).isEqualTo(APPLIES);
         assertThat(dataStatus("EX_WARNED", dataTx(TransactionChannel.MOBILE, CounterpartyType.BANK, WarningRecord.NONE))).isEqualTo(NOT_APPLIES);
         assertThat(dataStatus("EX_WARNED", dataTx(TransactionChannel.MOBILE, CounterpartyType.BANK, WarningRecord.UNKNOWN))).isEqualTo(NEEDS_CHECK);
@@ -263,7 +263,7 @@ class CompJudgeServiceTest {
     }
 
     @Test
-    void 다른_사건_접수일이_첫_피해_거래보다_앞서면_EX_PRIOR_RELIEF_해당이고_뒤면_비해당이고_목록이_null이면_확인_필요다() {
+    void 다른_사건_접수일이_첫_피해_거래보다_앞서면_EX_PRIOR_RELIEF_해당이고_뒤면_비해당이고_목록이_null이면_NEEDS_CHECK다() {
         List<CaseTx> txs = List.of(tx(1, "a", "1", NONE), tx(2, "b", "1", NONE));
 
         assertThat(priorStatus(List.of(T0.minusDays(30)), txs)).isEqualTo(APPLIES);
@@ -275,7 +275,7 @@ class CompJudgeServiceTest {
     }
 
     @Test
-    void 데이터_항목은_신청서_답이_있어도_답과_다름이_없고_판정도_바뀌지_않는다() {
+    void 데이터_항목은_신청서_응답이_있어도_응답_불일치가_없고_판정도_바뀌지_않는다() {
         CaseTx card = dataTx(TransactionChannel.CARD, null, WarningRecord.NONE);
         for (String answer : List.of("YES", "NO")) {
             Line line = service.judge(List.of(item("EX_CARD")), List.of(), Map.of("EX_CARD", answer), List.of(card), LABELS, List.of())
@@ -297,7 +297,7 @@ class CompJudgeServiceTest {
     }
 
     @Test
-    void 거래에_못_잇는_거래_단위_태그는_잇지_못한_태그로_나오고_어느_거래의_근거도_아니다() {
+    void 거래에_못_연결하는_거래_단위_태그는_연결하지_못한_태그로_나오고_어느_거래의_근거도_아니다() {
         TagItem noLabel = tag("EX_SELF_ORDER", EvidenceStatus.VERIFIED, "안전계좌로 직접 이체했다", "직접 이체했고");
         TagItem wrongAmount = tag("EX_SELF_ORDER", EvidenceStatus.VERIFIED, "[받은계좌1]로 700만원을 직접 이체했다", "[받은계좌1]", "700만원");
         List<CaseTx> txs = List.of(tx(1, "482901-01-336417", "3000000", NONE), tx(2, "110-472-836150", "9500000", REMOTE_OR_NEW_DEVICE));

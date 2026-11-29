@@ -19,10 +19,10 @@ import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-// 자율배상 태깅(직원-35 제외 사유 신호, 직원-36 과실 행위). 근거 대조, 이름표, 금액 규칙은 요약과 같은 LlmTask.Run.check다.
+// 자율배상 태깅(직원-35 제외 사유 신호, 직원-36 과실 행위). 근거 검증, 가명 라벨, 금액 규칙은 요약과 같은 LlmTask.Run.check다.
 class TaggingServiceTest {
 
-    // 가린 뒤의 글이다. 6번은 가림에 실패해 masked_text가 null인 조각.
+    // 마스킹된 텍스트다. 6번은 마스킹에 실패해 masked_text가 null인 fragment.
     private static final List<EvidenceFragment> FRAGMENTS = List.of(
             new EvidenceFragment(1, "피해구제신청서", null, null, "문자로 받은 링크를 눌러 보안점검 앱을 설치했습니다."),
             new EvidenceFragment(2, "피해구제신청서", null, null, "본인 확인이라며 주민등록번호 뒷자리를 물어 불러 주었습니다."),
@@ -62,7 +62,7 @@ class TaggingServiceTest {
     }
 
     @Test
-    void 입력_앞에_점검_항목을_코드와_이름으로_붙이고_서류별_줄_글을_잇는다() {
+    void 입력_앞에_점검_항목을_코드와_이름으로_붙이고_서류별_텍스트를_이어_붙인다() {
         FakeLlm llm = new FakeLlm(answer(APP));
 
         run(llm);
@@ -76,7 +76,7 @@ class TaggingServiceTest {
     }
 
     @Test
-    void 찾은_행위를_근거와_함께_받고_이름표를_잇고_점검_항목의_종류를_붙인다() {
+    void 찾은_행위를_근거와_함께_받고_가명_라벨을_연결하고_점검_항목의_종류를_붙인다() {
         TagResult result = run(
                 tag("EX_SELF_ORDER", "[피해자]가 [받은계좌1]로 300만원을 직접 이체했다", ev(3, "300만원을 [받은계좌1]로 직접 이체했고")),
                 tag("FT_GAVE_SECURITY", "[피해자]가 OTP 번호를 불러 주었다", ev(3, "OTP 번호도 불러 주었습니다")));
@@ -132,7 +132,7 @@ class TaggingServiceTest {
     }
 
     @Test
-    void 태그_문장의_금액이_확인된_근거에_없으면_확인_필요로_내린다() {
+    void 태그_문장의_금액이_확인된_근거에_없으면_NEEDS_CHECK로_내린다() {
         FindingText f = run(tag("EX_SELF_ORDER", "[피해자]가 모두 1,250만원을 직접 이체했다",
                 ev(4, "-3,000,000원"), ev(5, "-9,500,000원"))).tags().getFirst().finding();
 
@@ -141,7 +141,7 @@ class TaggingServiceTest {
     }
 
     @Test
-    void 넘긴_점검_항목에_없는_코드는_형식_오류로_다시_묻는다() {
+    void 넘긴_점검_항목에_없는_코드는_형식_오류로_재요청한다() {
         FakeLlm llm = new FakeLlm(answer(tag("EX_LAWSUIT", "은행과 소송 중이다", ev(1, "앱을 설치"))), answer(APP));
 
         TagResult result = run(llm);
@@ -159,7 +159,7 @@ class TaggingServiceTest {
             "{\"tags\": [{\"itemCode\": \"EX_LAWSUIT\", \"text\": \"소송 중\", \"evidence\": []}]}",
             "{\"tags\": [{\"itemCode\": 4, \"text\": \"잠금 없음\", \"evidence\": []}]}",
             "{\"tags\": [{\"itemCode\": \"FT_NO_LOCK\", \"text\": \"잠금 없음\", \"evidence\": [{\"quote\": \"잠금\"}]}]}"})
-    void JSON_모양이_틀리면_세_번_묻고_실패다(String wrong) {
+    void JSON_구조가_틀리면_세_번_요청하고_실패다(String wrong) {
         TagResult result = run(new FakeLlm(wrong, wrong, wrong));
 
         assertThat(result.tags()).isNull();
@@ -169,7 +169,7 @@ class TaggingServiceTest {
     }
 
     @Test
-    void 답_JSON_스키마의_항목_코드를_넘긴_점검_항목으로_묶어_API가_강제하게_한다() {
+    void 응답_JSON_스키마의_항목_코드를_넘긴_점검_항목으로_묶어_API가_강제하게_한다() {
         FakeLlm llm = new FakeLlm(answer(APP));
 
         run(llm);

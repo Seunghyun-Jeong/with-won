@@ -8,7 +8,7 @@ import com.anthropic.models.beta.messages.BetaMessage;
 import com.withwon.integration.ai.dto.LlmReply;
 import org.junit.jupiter.api.Test;
 
-// Claude 응답을 우리 답으로 바꾸는 부분. 응답은 Messages API가 돌려주는 JSON 모양 그대로 SDK로 읽는다(네트워크 없음).
+// Claude 응답을 우리 응답으로 바꾸는 부분. 응답은 Messages API가 반환하는 JSON 구조 그대로 SDK로 읽는다(네트워크 없음).
 class ClaudeLlmClientTest {
 
     private static BetaMessage message(String json) throws Exception {
@@ -16,7 +16,7 @@ class ClaudeLlmClientTest {
     }
 
     @Test
-    void 글_블록을_이어_붙이고_실제로_답한_모델을_돌려준다() throws Exception {
+    void 텍스트_블록을_이어_붙이고_실제로_응답한_모델을_반환한다() throws Exception {
         BetaMessage m = message("""
                 {"id": "msg_1", "type": "message", "role": "assistant", "model": "claude-sonnet-5",
                  "content": [{"type": "thinking", "thinking": "", "signature": "x"},

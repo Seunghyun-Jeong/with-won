@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 
 /**
- * 카카오톡 대화 내보내기 파일(UTF-8) 하나를 메시지 목록으로 돌려준다.
+ * 카카오톡 대화 내보내기 파일(UTF-8) 하나를 메시지 목록으로 반환한다.
  * 안드로이드 내보내기 형식만 지원한다. PC와 iOS 형식("[이름] [오후 1:53] 본문" 등)은 지원하지 않고 메시지 줄이 없으면 오류로 낸다.
  * 발신자가 제목의 상대 이름과 같으면 OTHER, 아니면 SELF다. 단체방(상대가 여럿)은 다루지 않는다.
  */

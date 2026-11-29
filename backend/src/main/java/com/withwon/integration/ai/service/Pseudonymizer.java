@@ -15,21 +15,21 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
- * 번호 가림이 남긴 사람, 전화번호, 계좌번호, 메일, 주소와 지역을 사건의 역할 이름표로 바꾼다(직원-7, 11-26).
- * 이름표는 사건마다 새로 매기고 사건을 넘어 같은 사람을 가리키지 않는다. 대응표는 은행 안에만 두고 LLM에는 이름표만 간다.
+ * 번호 마스킹이 남긴 사람, 전화번호, 계좌번호, 메일, 주소와 지역을 사건의 역할 가명 라벨로 바꾼다(직원-7, 11-26).
+ * 가명 라벨은 사건마다 새로 매기고 사건을 넘어 같은 사람을 가리키지 않는다. 매핑 테이블은 은행 안에만 두고 LLM에는 가명 라벨만 간다.
  *
- * <p>번호 가림(MaskService.mask) 뒤에 돈다. 먼저 돌면 비밀 범위에서 [계좌1]의 숫자가 다시 가려지고,
- * 번호 가림의 "전화번호 형식과 아는 계좌는 남긴다"는 판정도 바뀐다. 번호 가림이 되돌리지 않는 라벨로 가린 것은 건드리지 않는다.
+ * <p>번호 마스킹(MaskService.mask) 뒤에 돈다. 먼저 돌면 비밀 범위에서 [계좌1]의 숫자가 다시 마스킹되고,
+ * 번호 마스킹의 "전화번호 형식과 아는 계좌는 남긴다"는 판정도 바뀐다. 번호 마스킹이 되돌리지 않는 라벨로 마스킹한 것은 건드리지 않는다.
  *
- * <p>번호 순서: 아는 값을 글에 나오지 않아도 먼저 매긴다(피해자, 원장 시각순 받은 계좌와 예금주, 주소 낱말, 지점).
- * 그래서 [받은계좌2]는 언제나 두 번째 피해 송금을 받은 계좌다. 글에서 새로 찾은 값은 조각 순서대로 끝 번호를 붙이고,
+ * <p>번호 순서: 아는 값을 텍스트에 나오지 않아도 먼저 매긴다(피해자, 원장 시각순 받은 계좌와 예금주, 주소 단어, 지점).
+ * 그래서 [받은계좌2]는 언제나 두 번째 피해 송금을 받은 계좌다. 텍스트에서 새로 찾은 값은 fragment 순서대로 다음 번호를 붙이고,
  * 한 번 매긴 번호는 보완 서류가 와도 바꾸지 않는다. 역할을 코드가 모르는 이름은 [인물n]이고 누가 사기범인지는 LLM이 문맥으로 본다.
  *
- * <p>못 가리는 것(최선까지만): 직함이나 "예금주", "저는 ~입니다" 없이 나온 모르는 이름, 두 글자나 네 글자 이름,
+ * <p>마스킹하지 못하는 것(최선까지만): 직함이나 "예금주", "저는 ~입니다" 없이 나온 모르는 이름, 두 글자나 네 글자 이름,
  * 기관처럼 청, 국, 팀, 실, 단, 처, 부, 과, 원으로 끝나는 이름(이정원), STT가 다르게 적은 이름("김우리 씨"→"이 씨"),
- * 풀어 쓴 사정("왕십리역 앞 카페"의 역 이름처럼 주소와 지점에 없는 지명), 글자로 읽은 전화번호(번호 가림이 되돌리지 않고 가림).
+ * 풀어 쓴 사정("왕십리역 앞 카페"의 역 이름처럼 주소와 지점에 없는 지명), 글자로 읽은 전화번호(번호 마스킹이 되돌리지 않고 마스킹함).
  * 성을 뺀 이름은 씨, 님, 고객이 붙을 때만 바꾼다(김우리의 "우리"는 우리은행과 겹친다).
- * 괜히 가리는 것: 직함 앞의 세 글자 낱말("금융팀 과장"은 막지만 "보안관 팀장" 같은 것), 지역 낱말이 든 다른 낱말.
+ * 괜히 마스킹하는 것: 직함 앞의 세 글자 단어("금융팀 과장"은 막지만 "보안관 팀장" 같은 것), 지역 단어가 든 다른 단어.
  */
 final class Pseudonymizer {
 
@@ -50,7 +50,7 @@ final class Pseudonymizer {
     private final List<MaskLabel> labels = new ArrayList<>();
     private final Map<String, MaskLabel> byKey = new HashMap<>();
 
-    /** 찾은 자리. label이 있으면 대응표에 이미 있는 값이고, 없으면 kind와 value로 새로 매긴다. */
+    /** 찾은 자리. label이 있으면 매핑 테이블에 이미 있는 값이고, 없으면 kind와 value로 새로 매긴다. */
     private record Hit(int start, int end, MaskLabel label, Kind kind, String value) {
     }
 
@@ -72,7 +72,7 @@ final class Pseudonymizer {
         return List.copyOf(labels);
     }
 
-    /** 이름표로 바꾼 글. 바꾼 글에서 또 바꿀 것이 보이거나 오류가 나면 null(LLM에 보내지 않음). */
+    /** 가명 라벨로 바꾼 텍스트. 바꾼 텍스트에서 또 바꿀 것이 보이거나 오류가 나면 null(LLM에 보내지 않음). */
     String apply(String text) {
         try {
             String out = replace(text);
@@ -93,7 +93,7 @@ final class Pseudonymizer {
         return out.append(text.substring(last)).toString();
     }
 
-    /** 겹치지 않는 자리를 앞에서부터. 같은 곳에서 시작하면 긴 것, 길이도 같으면 대응표에 있는 것이 이긴다. */
+    /** 겹치지 않는 자리를 앞에서부터. 같은 곳에서 시작하면 긴 것, 길이도 같으면 매핑 테이블에 있는 것이 이긴다. */
     private List<Hit> hits(String text) {
         List<Hit> all = new ArrayList<>();
         for (MaskLabel label : labels) {
@@ -133,7 +133,7 @@ final class Pseudonymizer {
         return kept;
     }
 
-    /** 대응표의 값이 글에 나올 수 있는 모양. 번호는 숫자 사이의 하이픈과 띄어쓰기를 허용한다. */
+    /** 매핑 테이블의 값이 텍스트에 나올 수 있는 형식. 번호는 숫자 사이의 하이픈과 띄어쓰기를 허용한다. */
     private static List<Pattern> patterns(MaskLabel label) {
         String value = label.value();
         return switch (label.kind()) {
@@ -150,8 +150,8 @@ final class Pseudonymizer {
     }
 
     /**
-     * 주소를 낱말로 나눠 시, 구, 동 같은 꼬리를 뗀다("왕십리로"→"왕십리"). 시·도(첫 낱말)는 사람을 알아보는 힘이 약하고
-     * 사칭 기관 이름("서울중앙지방검찰청")과 겹쳐 남긴다. 숫자가 든 낱말(번지, 동호수)은 낱말로 쓰면 다른 숫자까지 바꿔 뺀다.
+     * 주소를 단어로 나눠 시, 구, 동 같은 꼬리를 뗀다("왕십리로"→"왕십리"). 시·도(첫 단어)는 사람을 알아보는 힘이 약하고
+     * 사칭 기관 이름("서울중앙지방검찰청")과 겹쳐 남긴다. 숫자가 든 단어(번지, 동호수)는 단어로 쓰면 다른 숫자까지 바꿔 뺀다.
      * 지점은 은행 이름을 빼고 "지점"을 뗀다("우리은행 왕십리지점"→"왕십리").
      */
     private static List<String> regionWords(CaseKnown known) {
@@ -193,7 +193,7 @@ final class Pseudonymizer {
             case PERSON -> "인물";
             case PHONE -> "전화";
             case EMAIL -> "메일";
-            default -> throw new IllegalStateException("글에서 새로 찾지 않는 종류: " + kind);
+            default -> throw new IllegalStateException("텍스트에서 새로 찾지 않는 종류: " + kind);
         };
         MaskLabel label = new MaskLabel(nextLabel(prefix), kind, value);
         add(label);
@@ -205,7 +205,7 @@ final class Pseudonymizer {
         byKey.put(label.kind() + key(label.kind(), label.value()), label);
     }
 
-    /** 피해자 쪽 이름표는 하나뿐인 경우가 대부분이라 첫 것에 번호를 붙이지 않는다([피해자계좌], [피해자계좌2]). */
+    /** 피해자 쪽 가명 라벨은 하나뿐인 경우가 대부분이라 첫 것에 번호를 붙이지 않는다([피해자계좌], [피해자계좌2]). */
     private String nextLabel(String prefix) {
         Pattern same = Pattern.compile("\\[" + prefix + "\\d*]");
         long n = labels.stream().filter(l -> same.matcher(l.label()).matches()).count() + 1;

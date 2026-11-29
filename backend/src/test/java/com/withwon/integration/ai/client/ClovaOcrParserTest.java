@@ -19,7 +19,7 @@ class ClovaOcrParserTest {
     private final ClovaOcrParser parser = new ClovaOcrParser(new JsonMapper());
 
     @Test
-    void lineBreak가_true인_칸에서_줄이_끝나고_마지막_칸들은_한_줄이_된다() throws IOException {
+    void lineBreak가_true인_필드에서_줄이_끝나고_마지막_필드들은_한_줄이_된다() throws IOException {
         List<ReadLine> lines = parser.parsePdf(TestFiles.officialClovaExample(), 1);
 
         assertThat(lines).extracting(ReadLine::text).containsExactly("How beautiful", "this world is");
@@ -33,7 +33,7 @@ class ClovaOcrParserTest {
     }
 
     @Test
-    void PDF_bbox는_변환된_이미지_크기에_대한_비율이고_줄에_속한_칸을_모두_감싼다() throws IOException {
+    void PDF_bbox는_변환된_이미지_크기에_대한_비율이고_줄에_속한_필드를_모두_감싼다() throws IOException {
         Bbox second = parser.parsePdf(TestFiles.officialClovaExample(), 1).get(1).bbox();
 
         assertThat(second.x()).isCloseTo(2314.6516 / 1224, within(1e-9));

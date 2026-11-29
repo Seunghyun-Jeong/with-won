@@ -16,10 +16,10 @@ import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-// 사건 요약 작업(직원-16). 근거 대조와 이름표 잇기는 타임라인과 같은 규칙이고, 문장 속 금액 대조가 더해진다.
+// 사건 요약 작업(직원-16). 근거 검증과 라벨 매핑은 타임라인과 같은 규칙이고, 문장 속 금액 검증이 더해진다.
 class SummaryServiceTest {
 
-    // 가린 뒤의 글이다. 6번은 가림에 실패해 masked_text가 null인 조각.
+    // 마스킹된 텍스트다. 6번은 마스킹에 실패해 masked_text가 null인 fragment.
     private static final List<EvidenceFragment> FRAGMENTS = List.of(
             new EvidenceFragment(1, "피해구제신청서", null, null,
                     "2026년 11월 18일 오후 1시 50분경 서울중앙지방검찰청 수사관이라는 사람에게서 전화를 받았습니다."),
@@ -56,7 +56,7 @@ class SummaryServiceTest {
     }
 
     @Test
-    void 입력은_타임라인과_같은_서류별_줄_글이고_가림_실패_조각은_보내지_않는다() {
+    void 입력은_타임라인과_같은_서류별_텍스트이고_마스킹_실패_fragment는_보내지_않는다() {
         FakeLlm llm = new FakeLlm(answer(List.of(CALL), List.of()));
 
         run(llm);
@@ -66,7 +66,7 @@ class SummaryServiceTest {
     }
 
     @Test
-    void 요약_문장과_확인_필요_항목을_근거와_함께_받고_이름표를_실제_값으로_잇는다() {
+    void 요약_문장과_확인_필요_항목을_근거와_함께_받고_가명_라벨을_실제_값으로_연결한다() {
         SummaryResult result = run(
                 List.of(CALL, item("[피해자]가 [받은계좌1]로 300만원을 이체했다", ev(2, "300만원을 [받은계좌1]로 이체했고"))),
                 List.of(item("이체내역의 [예금주1] 계좌가 신청서의 [받은계좌1]과 같은지 확인", ev(5, "[예금주1]"),
@@ -96,7 +96,7 @@ class SummaryServiceTest {
     }
 
     @Test
-    void 대응표로_잇지_못한_이름표가_있으면_확인_필요다() {
+    void 매핑_테이블로_매핑하지_못한_가명_라벨이_있으면_NEEDS_CHECK다() {
         FindingText s = run(List.of(item("[받은계좌2]로도 이체했다", ev(2, "[받은계좌1]로 이체했고"))), List.of())
                 .sentences().getFirst();
 
@@ -105,7 +105,7 @@ class SummaryServiceTest {
     }
 
     @Test
-    void 문장의_금액이_확인된_근거에_없으면_확인_필요로_내리고_그_금액을_남긴다() {
+    void 문장의_금액이_확인된_근거에_없으면_NEEDS_CHECK로_내리고_그_금액을_남긴다() {
         FindingText s = run(List.of(item("[피해자]가 두 번에 걸쳐 모두 12,500,000원을 보냈다",
                 ev(3, "-3,000,000원"), ev(4, "-9,500,000원"))), List.of()).sentences().getFirst();
 
@@ -114,7 +114,7 @@ class SummaryServiceTest {
     }
 
     @Test
-    void 금액은_단위를_맞춰_대조한다() {
+    void 금액은_단위를_맞춰_검증한다() {
         FindingText s = run(List.of(item("[피해자]가 300만원과 950만원을 보냈다",
                 ev(3, "-3,000,000원"), ev(4, "-9,500,000원"))), List.of()).sentences().getFirst();
 
@@ -140,7 +140,7 @@ class SummaryServiceTest {
     }
 
     @Test
-    void 요약_문장이_하나도_없으면_형식_오류로_다시_묻는다() {
+    void 요약_문장이_하나도_없으면_형식_오류로_재요청한다() {
         FakeLlm llm = new FakeLlm(answer(List.of(), List.of()), answer(List.of(CALL), List.of()));
 
         SummaryResult result = run(llm);
@@ -157,7 +157,7 @@ class SummaryServiceTest {
             "{\"summary\": [{\"evidence\": []}], \"checks\": []}",
             "{\"summary\": [{\"text\": \"요약\", \"evidence\": [{\"fragmentId\": 1}]}], \"checks\": []}",
             "{\"summary\": [{\"text\": \"요약\", \"evidence\": []}], \"checks\": [{\"text\": \" \", \"evidence\": []}]}"})
-    void JSON_모양이_틀리면_세_번_묻고_실패다(String wrong) {
+    void JSON_구조가_틀리면_세_번_요청하고_실패다(String wrong) {
         SummaryResult result = run(new FakeLlm(wrong, wrong, wrong));
 
         assertThat(result.sentences()).isNull();
@@ -167,7 +167,7 @@ class SummaryServiceTest {
     }
 
     @Test
-    void 답_JSON_스키마를_함께_넘겨_API가_모양을_강제하게_한다() {
+    void 응답_JSON_스키마를_함께_넘겨_API가_구조를_강제하게_한다() {
         FakeLlm llm = new FakeLlm(answer(List.of(CALL), List.of()));
 
         run(llm);

@@ -18,32 +18,32 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 
 /**
- * LLM에 보내기 직전 한 곳에서 고유식별정보와 인증번호를 가린다(직원-7). 가린 것은 되돌리지 않고, 담당자 화면은 가리지 않는다.
+ * LLM에 보내기 직전 한 곳에서 고유식별정보와 인증번호를 마스킹한다(직원-7). 마스킹한 것은 되돌리지 않고, 담당자 화면은 마스킹하지 않는다.
  *
- * <p>원칙: 놓치는 것보다 괜히 가리는 쪽을 택한다. 판정은 이 순서다.
+ * <p>원칙: 놓치는 것보다 괜히 마스킹하는 쪽을 택한다. 판정은 이 순서다.
  * <ol>
  * <li>비밀 범위를 먼저 정한다. 비밀을 묻는 말(주민번호, OTP 등)이 있는 발화 전체와 그 뒤의 발화들, 줄(서류)이면 같은 문장과 앞뒤 한 줄이다.
  *     값이 이름보다 먼저 나와도("742가 CVC예요") 범위 안이다. 답을 "앞은 482" / "뒤는 619"로 나눠 말하므로
- *     가려진 것 없이 {@value #QUIET}조각이 지나야 범위를 닫는다.</li>
+ *     마스킹된 것 없이 {@value #QUIET}fragment가 지나야 범위를 닫는다.</li>
  * <li>날짜, 시각, 금액을 온전한 표현으로 알아보고 남긴다. 비밀 범위에서는 더 좁게 본다(원이 붙은 금액, 시각, 연월일만).
  *     쉼표나 단위 한 글자만으로는 남기지 않는다("738,019", "4826만요", "1004호").
- *     비밀 이름에 바로 붙은 값("비밀번호는 5월 12일이요")과 답이 그것뿐인 발화("5월 12일이요")는 날짜 모양이어도 가린다.</li>
- * <li>남은 숫자 덩어리 가운데 비밀 범위의 것은 모두 가린다. 범위 밖에서는 7자리 이상(주민번호 뒷자리 길이),
- *     한 자리씩 읽은 4자리 이상, 대화 속에 홀로 있는 4~6자리, 한 발화에 단위 없는 숫자가 3개 이상일 때 가린다.
+ *     비밀 이름에 바로 붙은 값("비밀번호는 5월 12일이요")과 답이 그것뿐인 발화("5월 12일이요")는 날짜 형식이어도 마스킹한다.</li>
+ * <li>남은 숫자 덩어리 가운데 비밀 범위의 것은 모두 마스킹한다. 범위 밖에서는 7자리 이상(주민번호 뒷자리 길이),
+ *     한 자리씩 읽은 4자리 이상, 대화 속에 홀로 있는 4~6자리, 한 발화에 단위 없는 숫자가 3개 이상일 때 마스킹한다.
  *     전화번호 형식과 사건의 아는 계좌만 남긴다.</li>
  * </ol>
  *
  * <p>숫자 덩어리는 넓게 묶는다. CLOVA Speech는 "2 1 2 3, 4, 5 6", "7 3 8 0 1 구요"처럼 띄어 쓰고 한글 숫자를 섞고,
- * OCR은 "90|05|12"처럼 칸 구분자를 끼운다. 날짜와 금액은 2번에서 먼저 빼 두었으므로 구분자를 넓게 이어도 다치지 않는다.
+ * OCR은 "90|05|12"처럼 필드 구분자를 끼운다. 날짜와 금액은 2번에서 먼저 빼 두었으므로 구분자를 넓게 이어도 다치지 않는다.
  *
- * <p>가린 뒤 재검사에 걸리거나 가리다 오류가 나면 그 조각은 실패(null)이고 LLM에 보내지 않는다.
- * 같은 글로 다시 해도 같으므로 다시 시도하지 않는다(직원-8).
+ * <p>마스킹한 뒤 재검사에 걸리거나 마스킹하다 오류가 나면 그 fragment는 실패(null)이고 LLM에 보내지 않는다.
+ * 같은 텍스트로 다시 해도 같으므로 재시도하지 않는다(직원-8).
  *
  * <p>막지 못하는 것: 질문도 없고 단위도 없는 3자리 이하 번호, 줄(서류) 속에 홀로 있는 4~6자리 번호,
- * 물건의 위치로만 묻는 말("서명하는 데 끝에 찍힌 거"), STT가 숫자를 다른 낱말로 적은 것("사팔"→"사파"),
- * 금액 모양으로 말한 비밀값("4원, 8원", "금액 482619"). 놓친 수는 진짜 통화로 재야 안다.
- * 답을 나눠 말하다가 가려진 것 없는 발화가 {@value #QUIET}개 끼면 그 뒤의 3자리 이하 답("뒤는 619예요").
- * 괜히 가리는 것: 비밀 이름이 든 발화 안의 다른 날짜와 금액("비번 재설정은 11/26에")은 같이 가려진다.
+ * 물건의 위치로만 묻는 말("서명하는 데 끝에 찍힌 거"), STT가 숫자를 다른 단어로 적은 것("사팔"→"사파"),
+ * 금액 형식으로 말한 비밀값("4원, 8원", "금액 482619"). 놓친 수는 진짜 통화로 재야 안다.
+ * 답을 나눠 말하다가 마스킹된 것 없는 발화가 {@value #QUIET}개 끼면 그 뒤의 3자리 이하 답("뒤는 619예요").
+ * 괜히 마스킹하는 것: 비밀 이름이 든 발화 안의 다른 날짜와 금액("비번 재설정은 11/26에")은 같이 마스킹된다.
  */
 @Service
 public class MaskService {
@@ -54,12 +54,12 @@ public class MaskService {
     private static final String KD_EXCEPT_1_2 = "영공령빵삼사오육륙칠팔구";
     private static final List<String> NATIVE = List.of("하나", "둘", "셋", "넷", "다섯", "여섯", "일곱", "여덟", "아홉");
     private static final String NATIVE_ANY = "(?:" + String.join("|", NATIVE) + ")";
-    // 한글 숫자가 낱말이 아니라 숫자로 끝났다고 볼 수 있는 뒷말.
+    // 한글 숫자가 단어가 아니라 숫자로 끝났다고 볼 수 있는 뒷말.
     private static final String EDGE =
             "(?=[^가-힣]|$|이?요|입니다|이에요|예요|에(?:[^가-힣]|$)|이랑|랑(?:[^가-힣]|$)|하고|이고)";
     /*
      * 세 글자 이상 붙여 읽은 한글 숫자는 뒷말과 상관없이 숫자다("칠삼팔공일구거든요").
-     * 두 글자는 오이, 사이, 이사 같은 낱말과 겹쳐 약한 근거로만 친다(다른 숫자와 이어질 때만 숫자).
+     * 두 글자는 오이, 사이, 이사 같은 단어와 겹쳐 약한 근거로만 친다(다른 숫자와 이어질 때만 숫자).
      * 숫자 바로 뒤의 '일'은 날짜("18일")라 뒤에 숫자가 또 붙을 때만, '이'는 "6이요"의 조사가 아닐 때만 숫자로 본다.
      * 십, 백, 천을 넣어 읽은 수("천이백삼십사")는 금액일 수도 있어 비밀 범위에서만 쓴다.
      */
@@ -110,7 +110,7 @@ public class MaskService {
             "\\d[\\d,]*(?:억|천만|백만|십만|만)",
             "(?:금액|잔액|송금액|이체액|피해액)\\D{0,3}\\d+",
             "(?<!\\d)(?:19|20)\\d{2}[.\\-/](?:0?[1-9]|1[0-2])(?![\\d.\\-/])");
-    // 범위 밖에서 남기되, 발화가 그것뿐이면 질문이 안 읽힌 답일 수 있어 가린다("20261126입니다", "4826호입니다").
+    // 범위 밖에서 남기되, 발화가 그것뿐이면 질문이 인식되지 않은 답일 수 있어 마스킹한다("20261126입니다", "4826호입니다").
     private static final List<Pattern> KEEP_UNLESS_ALONE = patterns(
             "(?<![\\d/.])(?:0?[1-9]|1[0-2])[/.](?:0?[1-9]|[12]\\d|3[01])(?![\\d/.])",
             "(?<!\\d)(?:19|20)\\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\\d|3[01])(?!\\d)",
@@ -126,7 +126,7 @@ public class MaskService {
         return Arrays.stream(regexes).map(Pattern::compile).toList();
     }
 
-    /** 낱말 사이에 OCR이 끼운 띄어쓰기를 허용한다("카 드 번 호"). */
+    /** 단어 사이에 OCR이 끼운 띄어쓰기를 허용한다("카 드 번 호"). */
     private static String spaced(String... words) {
         return Arrays.stream(words)
                 .map(w -> w.chars().mapToObj(c -> String.valueOf((char) c)).collect(Collectors.joining("\\s?")))
@@ -138,7 +138,7 @@ public class MaskService {
     private static final int SPECIFIC = 2;
 
     /**
-     * rank가 높을수록 그 조각을 대표한다. SPECIFIC은 비밀 이름, GENERIC은 이름 없이 화면의 숫자나 코드를 달라는 말,
+     * rank가 높을수록 그 fragment를 대표한다. SPECIFIC은 비밀 이름, GENERIC은 이름 없이 화면의 숫자나 코드를 달라는 말,
      * LOOSE는 "번호 불러 주세요"처럼 전화번호를 묻는 것일 수도 있는 말이다. LOOSE 뒤에서만 전화번호 형식을 남긴다
      * (전화번호를 비밀번호로 쓰는 사람이 있다).
      */
@@ -182,7 +182,7 @@ public class MaskService {
         }
     }
 
-    /** 가릴 범위. strict면 전화번호 형식도 가리고 남기는 표현도 좁게 본다. */
+    /** 마스킹할 범위. strict면 전화번호 형식도 마스킹하고 남기는 표현도 좁게 본다. */
     private record Scope(String label, boolean strict) {
     }
 
@@ -191,7 +191,7 @@ public class MaskService {
     private record Token(int start, int end, String digits, Kind kind) {
     }
 
-    /** 이어진 숫자 덩어리. arabicDigits는 전화번호와 아는 계좌 대조용(뒤에 붙은 낱말 '이' 같은 한글 숫자는 뺀다). */
+    /** 이어진 숫자 덩어리. arabicDigits는 전화번호와 아는 계좌 대조용(뒤에 붙은 단어 '이' 같은 한글 숫자는 뺀다). */
     private record Run(int start, int end, String digits, String arabicDigits, int spelledDigits, int weakTokens,
             int tokens) {
     }
@@ -200,8 +200,8 @@ public class MaskService {
     }
 
     /**
-     * LLM에 보내기 직전의 한 입구. 번호를 가린 뒤 사람, 번호, 주소를 사건의 이름표로 바꾼다(Pseudonymizer).
-     * existing은 이 사건에 이미 매긴 대응표(mask_label)이고, 돌려주는 labels는 거기에 새로 매긴 것을 끝에 붙인 전체다.
+     * LLM에 보내기 직전의 단일 진입점. 번호를 마스킹한 뒤 사람, 번호, 주소를 사건의 가명 라벨로 바꾼다(Pseudonymizer).
+     * existing은 이 사건에 이미 매긴 매핑 테이블(mask_label)이고, 반환하는 labels는 거기에 새로 매긴 것을 끝에 붙인 전체다.
      */
     public MaskResult maskForLlm(List<MaskInput> fragments, CaseKnown known, List<MaskLabel> existing) {
         Pseudonymizer names = new Pseudonymizer(known, existing);
@@ -211,7 +211,7 @@ public class MaskService {
         return new MaskResult(texts, names.labels());
     }
 
-    /** 한 서류(녹음)의 조각을 순서대로 받아 같은 순서로 가린 글을 돌려준다. 가림에 실패한 조각은 null. */
+    /** 한 서류(녹음)의 fragment를 순서대로 받아 같은 순서로 마스킹된 텍스트를 반환한다. 마스킹에 실패한 fragment는 null. */
     public List<String> mask(List<MaskInput> fragments, MaskKnown known) {
         Set<String> keep = new HashSet<>();
         known.keepAccounts().forEach(a -> keep.add(a.replaceAll("\\D", "")));
@@ -260,7 +260,7 @@ public class MaskService {
                 answered = false;
                 quiet = 0;
             } else if (ask != null && speaker == null && runs(text, false, List.of(), null, at -> null).isEmpty()) {
-                // 양식의 "주민등록번호" 칸 이름, 문자 캡처의 "인증번호" 줄처럼 값이 앞뒤 줄에 있다(OCR 읽는 순서는 믿을 수 없다).
+                // 양식의 "주민등록번호" 필드 이름, 문자 캡처의 "인증번호" 줄처럼 값이 앞뒤 줄에 있다(OCR 읽는 순서는 믿을 수 없다).
                 nextLine = new Scope(ask.label(), ask.strict());
                 if (i > 0 && fragments.get(i - 1).speaker() == null) {
                     result.set(i - 1, maskAndCheck(fragments.get(i - 1).text(), false, nextLine, keep, secrets));
@@ -275,7 +275,7 @@ public class MaskService {
             List<String> secrets) {
         try {
             String masked = maskOne(original, spoken, context, keep);
-            // 가린 글을 같은 조건으로 다시 가려도 그대로여야 한다. 달라지면 가릴 것이 남았다는 뜻이다.
+            // 마스킹된 텍스트를 같은 조건으로 다시 마스킹해도 그대로여야 한다. 달라지면 마스킹할 것이 남았다는 뜻이다.
             boolean stable = masked.equals(maskOne(masked, spoken, context, keep));
             return stable && !leaks(masked, secrets, keep) ? masked : null;
         } catch (RuntimeException e) {
@@ -340,7 +340,7 @@ public class MaskService {
             return null;
         }
         int digits = run.digits().length();
-        // 두 글자 한글 숫자는 낱말일 수 있어("사이 일이") 셋 이상 이어질 때만 읽은 숫자로 친다.
+        // 두 글자 한글 숫자는 단어일 수 있어("사이 일이") 셋 이상 이어질 때만 읽은 숫자로 친다.
         boolean spelled = run.spelledDigits() >= SPELLED_DIGITS && (run.weakTokens() == 0 || run.tokens() >= 3);
         boolean aloneInTalk = spoken && !run.arabicDigits().isEmpty() && digits >= SPELLED_DIGITS;
         if (digits >= LONG_DIGITS || spelled || aloneInTalk || spoken && bareRuns >= BARE_RUNS) {
@@ -350,8 +350,8 @@ public class MaskService {
     }
 
     /**
-     * 이 위치가 속한 질문. 발화와 메시지는 조각 안 어디든(값이 이름보다 먼저 와도), 줄은 같은 문장 안에서만 본다
-     * (경위 글의 다른 문장에 있는 번호까지 가리지 않으려고). 비밀을 묻는 말이 일반 질문보다 먼저다.
+     * 이 위치가 속한 질문. 발화와 메시지는 fragment 안 어디든(값이 이름보다 먼저 와도), 줄은 같은 문장 안에서만 본다
+     * (경위 텍스트의 다른 문장에 있는 번호까지 마스킹하지 않으려고). 비밀을 묻는 말이 일반 질문보다 먼저다.
      */
     private static Found askNear(String text, boolean spoken, List<Found> asks, int at) {
         Found near = null;
@@ -365,9 +365,9 @@ public class MaskService {
         return near;
     }
 
-    /** rank가 높은 질문이 뒤에 오도록 정렬한다. 마지막 것이 그 조각을 대표한다. */
+    /** rank가 높은 질문이 뒤에 오도록 정렬한다. 마지막 것이 그 fragment를 대표한다. */
     private static List<Found> asks(String text) {
-        // 가린 자리의 표시("[주민번호]")를 질문으로 다시 읽지 않는다.
+        // 마스킹한 자리의 표시("[주민번호]")를 질문으로 다시 읽지 않는다.
         String plain = LABEL.matcher(text).replaceAll(r -> "□".repeat(r.group().length()));
         List<Found> found = new ArrayList<>();
         for (Ask ask : ASKS) {
@@ -475,7 +475,7 @@ public class MaskService {
         }
         Run run = new Run(tokens.getFirst().start(), tokens.getLast().end(), digits.toString(), arabic.toString(),
                 spelled, weak, tokens.size());
-        // 한글 숫자 하나("이 통화"의 '이')나 두 글자 낱말 둘("사이 일이")은 숫자가 아닐 수 있다.
+        // 한글 숫자 하나("이 통화"의 '이')나 두 글자 단어 둘("사이 일이")은 숫자가 아닐 수 있다.
         // 비밀 질문의 답이 그것뿐일 때("칠삼", "비밀번호는 이사 이사예요")만 숫자로 본다.
         Scope scope = scopeAt.apply(run.start());
         boolean onlyAnswer = scope != null && scope.strict()
@@ -486,7 +486,7 @@ public class MaskService {
         }
     }
 
-    /** 주어진 자리와 질문 단어, 맞장구와 조사를 뺀 나머지 글. 비어 있으면 그 발화는 그 값뿐이다. */
+    /** 주어진 자리와 질문 단어, 맞장구와 조사를 뺀 나머지 텍스트. 비어 있으면 그 발화는 그 값뿐이다. */
     private static String rest(String text, List<int[]> ranges) {
         StringBuilder rest = new StringBuilder(text);
         ranges.forEach(r -> rest.replace(r[0], r[1], " ".repeat(r[1] - r[0])));
@@ -517,7 +517,7 @@ public class MaskService {
         Matcher english = ENGLISH.matcher(text);
         while (english.find()) {
             String words = english.group().strip();
-            // 값은 재검사의 아는 주민번호 대조에만 쓰이고, 영어로 읽은 번호는 길이만 알면 가릴 수 있다.
+            // 값은 재검사의 아는 주민번호 대조에만 쓰이고, 영어로 읽은 번호는 길이만 알면 마스킹할 수 있다.
             tokens.add(new Token(english.start(), english.start() + words.length(),
                     "0".repeat(words.split("[\\s,]+").length), Kind.STRONG));
         }
@@ -551,7 +551,7 @@ public class MaskService {
     }
 
     /**
-     * 전각 숫자와 동그라미 숫자, 여러 모양의 대시와 공백(제로폭 포함), 숫자 옆의 O와 I(OCR이 0과 1을 잘못 읽은 것)를
+     * 전각 숫자와 동그라미 숫자, 여러 형식의 대시와 공백(제로폭 포함), 숫자 옆의 O와 I(OCR이 0과 1을 잘못 읽은 것)를
      * 같은 글자로 바꾼다. 글자 수가 그대로라 위치를 원문에 그대로 쓴다.
      */
     private static String normalize(String text) {
@@ -593,7 +593,7 @@ public class MaskService {
         return secrets;
     }
 
-    /** 가림 규칙과 따로 하는 재검사: 아는 주민번호, 구분자를 걷어 낸 숫자 줄이 주민번호나 카드번호 모양인지. */
+    /** 마스킹 규칙과 따로 하는 재검사: 아는 주민번호, 구분자를 걷어 낸 숫자 줄이 주민번호나 카드번호 형식인지. */
     private static boolean leaks(String masked, List<String> secrets, Set<String> keep) {
         String digits = digitsOf(masked);
         if (secrets.stream().anyMatch(digits::contains)) {
@@ -623,8 +623,8 @@ public class MaskService {
     }
 
     /**
-     * 조각 하나만 봐서는 모르는 누출. 아는 주민번호가 이웃한 조각들에 나뉜 것("뒷자리 212" / "3456")과,
-     * 숫자뿐인 줄이 이어져 합치면 주민번호나 카드번호 모양인 것, 양식 칸을 한 글자씩 읽어 한두 자리 줄이 6개 이상
+     * fragment 하나만 봐서는 모르는 누출. 아는 주민번호가 이웃한 fragment들에 나뉜 것("뒷자리 212" / "3456")과,
+     * 숫자뿐인 줄이 이어져 합치면 주민번호나 카드번호 형식인 것, 양식 필드를 한 글자씩 읽어 한두 자리 줄이 6개 이상
      * 이어진 것은 모두 실패로 돌린다. 1, 2, 3…으로 느는 표의 순번 열은 번호가 아니다.
      */
     private static void nullIfSplitSecret(List<MaskInput> fragments, List<String> result, List<String> secrets) {
