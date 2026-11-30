@@ -19,6 +19,7 @@ import com.withwon.domain.timeline.TimelineEvent;
 import com.withwon.domain.timeline.TimelineEventRepository;
 import com.withwon.global.util.Hashes;
 import com.withwon.integration.ai.dto.CaseKnown;
+import com.withwon.integration.ai.dto.CheckItems;
 import com.withwon.integration.ai.dto.EvidenceFragment;
 import com.withwon.integration.ai.client.TransientCallException;
 import com.withwon.integration.ai.dto.LlmCall;
@@ -27,8 +28,7 @@ import com.withwon.integration.ai.dto.MaskInput;
 import com.withwon.integration.ai.dto.MaskLabel;
 import com.withwon.integration.ai.dto.MaskResult;
 import com.withwon.integration.ai.dto.ReadResult;
-import com.withwon.integration.ai.dto.TimelineResult;
-import com.withwon.integration.ai.service.TimelineRows.FragmentRef;
+import com.withwon.integration.ai.service.AnalysisRows.FragmentRef;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
@@ -47,7 +47,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * AI 분석 작업 관리(직원-4). ai_jobs 테이블이 큐다. 폴러가 주기적으로 runOnce를 부르고, 테스트도 runOnce를 직접 부른다.
- * 처리 순서는 텍스트 추출(OCR, PDF 텍스트 레이어) → 마스킹(코드) → 타임라인 생성(LLM)이다. 코드 검증은 TimelineService가, 담당자 확정은 사람이 한다.
+ * 처리 순서는 텍스트 추출(OCR, PDF 텍스트 레이어) → 마스킹(코드) → 분석 작업 넷(LLM: 타임라인, 요약, 서류 점검, 태깅)이다.
+ * 코드 검증은 각 작업 서비스가, 담당자 확정은 사람이 한다.
  *
  * <p>브로커, @Async, JobRunr나 Quartz를 쓰지 않았다. 재시작 때 작업이 유실되고, 인프라가 늘고, 팀원 스키마에 테이블을 더해야 해서다.
  *
@@ -59,8 +60,13 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <p>작업은 DB 상태를 보고 만든다. PENDING이고 지원 형식(PDF, PNG, JPG)이며 READ 작업이 아직 없는 서류 버전마다 READ를 만든다.
  * 녹음, 카톡 같은 다른 형식은 작업을 만들지 않고 PENDING으로 둔다. 사건이 DRAFT인지는 보지 않는다(연동 작업에서 붙임).
- * 사건의 텍스트 추출이 모두 끝나면 서류들로 TIMELINE을 만든다. 같은 request_key의 작업이 있으면 만들지 않아, 같은 자료를 같은 프롬프트로
- * 다시 분석하지 않는다.
+ * 사건의 텍스트 추출이 모두 끝나면 서류들로 TIMELINE, SUMMARY, DOC_CHECK, TAGGING을 만든다. 같은 request_key의 작업이 있으면 만들지 않아,
+ * 같은 자료를 같은 프롬프트로 다시 분석하지 않는다.
+ *
+ * <p>분석을 종류마다 작업과 결과 행(ai_analysis_versions)으로 나눈 이유: 결과 행은 ai_job_id가 UNIQUE라 작업 하나에 묶인다. 작업을 나누면
+ * 실패와 재시도가 작업마다 따로라 직원-8 코드를 그대로 쓰고, 하나가 실패해도 이미 성공한 결과는 자기 행에 저장돼 있어 다시 부르지 않는다(비용).
+ * 프롬프트를 바꾼 작업만 fingerprint가 바뀌어 그 작업만 다시 돈다. review_status도 결과마다 따로다(타임라인 확정과 태깅 판정은 화면이 다르다).
+ * 대신 version_no는 사건 안에서 종류를 가리지 않고 늘어나는 순번이고, 종류는 analysis_data.type, 같은 서류 묶음인지는 analysis_data.evidenceVersionIds로 안다.
  *
  * <p>LLM 입력은 masked_chunks만 읽어 만든다. 원문(extracted_chunks)이 LLM 쪽 코드로 갈 길이 구조적으로 없게 한 것이다.
  *
@@ -88,13 +94,17 @@ public class AiJobService {
     private final CaseKnownReader knownReader;
     private final MaskLabelStore labelStore;
     private final TimelineService timeline;
+    private final SummaryService summary;
+    private final DocCheckService docCheck;
+    private final TaggingService tagging;
     private final TransactionTemplate tx;
     private final RetryPolicy retry;
 
     public AiJobService(AiJobRepository jobs, AiEvidenceRepository evidences, EvidenceVersionRepository versions,
             IncidentRepository incidents, AiAnalysisVersionRepository analyses, TimelineEventRepository timelineEvents,
             EvidenceStorage storage, ReadService reader, MaskService masker, CaseKnownReader knownReader,
-            MaskLabelStore labelStore, TimelineService timeline, TransactionTemplate tx,
+            MaskLabelStore labelStore, TimelineService timeline, SummaryService summary, DocCheckService docCheck,
+            TaggingService tagging, TransactionTemplate tx,
             @Value("${withwon.ai.job-queue.retry-delays}") List<Duration> retryDelays) {
         this.jobs = jobs;
         this.evidences = evidences;
@@ -108,11 +118,14 @@ public class AiJobService {
         this.knownReader = knownReader;
         this.labelStore = labelStore;
         this.timeline = timeline;
+        this.summary = summary;
+        this.docCheck = docCheck;
+        this.tagging = tagging;
         this.tx = tx;
         this.retry = new RetryPolicy(retryDelays);
     }
 
-    /** 작업을 만들고 큐가 빌 때까지 처리한다. READ가 끝나며 생긴 TIMELINE도 같은 호출에서 처리한다. */
+    /** 작업을 만들고 큐가 빌 때까지 처리한다. READ가 끝나며 생긴 분석 작업도 같은 호출에서 처리한다. */
     public void runOnce() {
         createReadJobs();
         while (runNext()) {
@@ -131,7 +144,7 @@ public class AiJobService {
     /**
      * FAILED 작업을 다시 돌린다. 처리는 다음 runOnce가 한다. 같은 행을 되살리는 것은 request_key가 같은 자료와 같은 프롬프트의 멱등 키라
      * 다시 돌리기도 같은 요청이기 때문이다. 새 행을 만들면 키에 접미사를 붙이고 중복 방지 두 곳(createReadJobs의 키 앞부분 조회,
-     * createTimelineIfReady의 existsByRequestKey)을 고쳐야 한다. 잃는 것은 앞 실패의 error_code와 시각이고 call_history는 이어 붙인다.
+     * createAnalysisJobsIfReady의 existsByRequestKey)을 고쳐야 한다. 잃는 것은 앞 실패의 error_code와 시각이고 call_history는 이어 붙인다.
      * READ는 서류가 FAILED인 채로 돌고 성공하면 completeExtraction이 DONE으로 바꾼다. 영구 실패도 막지 않는다(돌릴지는 사람이 정한다).
      */
     public void retryFailed(long jobId) {
@@ -172,7 +185,7 @@ public class AiJobService {
             if (job.getJobType() == JobType.READ) {
                 read(job);
             } else {
-                buildTimeline(job);
+                runAnalysis(job);
             }
         } catch (RuntimeException e) {
             log.error("AI 작업 {} 처리 중 예상하지 못한 오류 발생", id, e);
@@ -238,7 +251,7 @@ public class AiJobService {
                     .complete(maskingStatus, appendHistory(job.getCallHistory(), history), labelStore.resultData(newLabels),
                             LocalDateTime.now());
         });
-        createTimelineIfReady(job.getIncidentId());
+        createAnalysisJobsIfReady(job.getIncidentId());
     }
 
     private static long evidenceVersionId(AiJob job) {
@@ -253,7 +266,7 @@ public class AiJobService {
             jobs.findById(job.getId()).orElseThrow().fail(error, appendHistory(job.getCallHistory(), newHistory),
                     cause == null ? null : errorData(cause), LocalDateTime.now());
         });
-        createTimelineIfReady(job.getIncidentId());
+        createAnalysisJobsIfReady(job.getIncidentId());
     }
 
     private record ReadCall(String at, String provider, String input, int calls) {
@@ -265,14 +278,17 @@ public class AiJobService {
                 "evidence_version:" + evidenceVersionId, result.ocrCalls())));
     }
 
-    // ---- 타임라인: 사건의 마스킹된 서류들로 만든다 ----
+    // ---- 분석: 사건의 마스킹된 서류들로 네 종류를 만든다 ----
+
+    private static final List<JobType> ANALYSIS_TYPES =
+            List.of(JobType.TIMELINE, JobType.SUMMARY, JobType.DOC_CHECK, JobType.TAGGING);
 
     /**
      * 사건에 추출 대기인 서류도 추출 작업도 없을 때, 서류 파일마다 최신 버전 중 추출이 끝나고 마스킹된 줄이 하나라도 있는 것으로
-     * TIMELINE 작업을 만든다. 넣을 것이 없거나 같은 fingerprint의 작업이 이미 있으면 만들지 않는다.
+     * 분석 작업 넷을 만든다. 넣을 것이 없거나 같은 fingerprint의 작업이 이미 있으면 그 작업은 만들지 않는다.
      * 신분증을 빼는 일은 서류 종류 목록이 정해지는 연동 작업에서 한다.
      */
-    private void createTimelineIfReady(long incidentId) {
+    private void createAnalysisJobsIfReady(long incidentId) {
         tx.executeWithoutResult(status -> {
             if (evidences.existsByEvidenceFile_Incident_IdAndExtractionStatusAndMimeTypeIn(
                     incidentId, ExtractionStatus.PENDING.name(), READABLE_MIME_TYPES)
@@ -302,32 +318,50 @@ public class AiJobService {
             if (table.isEmpty()) {
                 return;
             }
-            String fingerprint = JobKeys.timelineFingerprint(TimelineService.PROMPT_VERSION, fileSha256);
-            String key = JobKeys.timelineKey(incidentId, fingerprint);
-            if (jobs.existsByRequestKey(key)) {
-                return;
+            String requestData = AnalysisRows.requestData(evidenceVersionIds, table);
+            for (JobType type : ANALYSIS_TYPES) {
+                String fingerprint = JobKeys.analysisFingerprint(type, inputVersion(type), fileSha256);
+                String key = JobKeys.analysisKey(type, incidentId, fingerprint);
+                if (!jobs.existsByRequestKey(key)) {
+                    jobs.save(new AiJob(incidentId, type, fingerprint, key, requestData, Hashes.sha256(requestData)));
+                }
             }
-            String requestData = TimelineRows.requestData(evidenceVersionIds, table);
-            jobs.save(new AiJob(incidentId, JobType.TIMELINE, fingerprint, key, requestData, Hashes.sha256(requestData)));
         });
     }
 
-    /** LLM에 보낼 입력. 번호 1..N은 이 호출에서만 쓰고(request_data의 fragments 순서), maskedTexts가 null인 줄은 table에 없다. */
-    private record TimelineInput(List<EvidenceFragment> fragments, int caseYear, MaskingStatus maskingStatus) {
+    // fingerprint에 넣는 버전. 태깅은 입력 앞에 붙는 점검 항목 목록도 넣어, 목록의 코드나 이름이 바뀌면 태깅만 다시 돈다.
+    private static String inputVersion(JobType type) {
+        return switch (type) {
+            case TIMELINE -> TimelineService.PROMPT_VERSION;
+            case SUMMARY -> SummaryService.PROMPT_VERSION;
+            case DOC_CHECK -> DocCheckService.PROMPT_VERSION;
+            case TAGGING -> TaggingService.PROMPT_VERSION + "\n" + TaggingService.itemList(CheckItems.TAG_TARGETS);
+            case READ -> throw new IllegalArgumentException("분석 작업이 아님: " + type);
+        };
     }
 
-    private TimelineInput timelineInput(AiJob job, List<Long> evidenceVersionIds, List<FragmentRef> table) {
+    /**
+     * LLM에 보낼 입력. 번호 1..N은 이 호출에서만 쓰고(request_data의 fragments 순서), maskedTexts가 null인 줄은 table에 없다.
+     * versionIdByDocument는 LLM에 보낸 서류 이름 -> 서류 버전 번호로, 서류 점검 결과를 서류 버전에 붙일 때 쓴다.
+     */
+    private record AnalysisInput(List<EvidenceFragment> fragments, int caseYear, MaskingStatus maskingStatus,
+            Map<String, Long> versionIdByDocument) {
+    }
+
+    private AnalysisInput analysisInput(AiJob job, List<Long> evidenceVersionIds, List<FragmentRef> table) {
         Map<Long, EvidenceVersion> byId = new LinkedHashMap<>();
         versions.findAllById(evidenceVersionIds).forEach(v -> byId.put(v.getId(), v));
         // 서류 이름은 서류 종류로 만든다. 파일 이름(original_name)에는 실명이 들어 있을 수 있어 LLM에 보내지 않는다.
-        List<String> names = TimelineRows.documentNames(evidenceVersionIds.stream()
+        List<String> names = AnalysisRows.documentNames(evidenceVersionIds.stream()
                 .map(id -> byId.get(id).getEvidenceFile().getDocumentType()).toList());
         Map<Long, String> nameById = new LinkedHashMap<>();
+        Map<String, Long> versionIdByDocument = new LinkedHashMap<>();
         Map<Long, List<String>> textsById = new LinkedHashMap<>();
         boolean dropped = false;
         for (int i = 0; i < evidenceVersionIds.size(); i++) {
             long id = evidenceVersionIds.get(i);
             nameById.put(id, names.get(i));
+            versionIdByDocument.put(names.get(i), id);
             List<String> texts = ChunkJson.maskedTexts(byId.get(id).getMaskedChunks());
             textsById.put(id, texts);
             dropped |= texts.contains(null);
@@ -339,28 +373,80 @@ public class AiJobService {
                     textsById.get(ref.evidenceVersionId()).get(ref.seq() - 1)));
         }
         int caseYear = incidents.findById(job.getIncidentId()).orElseThrow().getCreatedAt().getYear();
-        return new TimelineInput(fragments, caseYear, dropped ? MaskingStatus.PARTIAL : MaskingStatus.DONE);
+        return new AnalysisInput(fragments, caseYear, dropped ? MaskingStatus.PARTIAL : MaskingStatus.DONE,
+                versionIdByDocument);
     }
 
-    private void buildTimeline(AiJob job) {
-        List<Long> evidenceVersionIds = TimelineRows.evidenceVersionIds(job.getRequestData());
-        List<FragmentRef> table = TimelineRows.fragmentTable(job.getRequestData());
-        TimelineInput input = tx.execute(status -> timelineInput(job, evidenceVersionIds, table));
+    /**
+     * 종류마다 다른 결과 dto에서 실패 처리와 저장이 한 벌로 쓰는 것만 모은 것이다. 실패하면 failure가 있고 analysisData는 null,
+     * 성공하면 failure가 null이고 analysisData(ai_analysis_versions.analysis_data)와 타임라인 항목(TIMELINE만, 나머지는 빈 목록)이 있다.
+     */
+    private record Outcome(LlmFailure failure, List<LlmCall> calls, String analysisData,
+            List<com.withwon.integration.ai.dto.TimelineEvent> events) {
+
+        static Outcome failed(LlmFailure failure, List<LlmCall> calls) {
+            return new Outcome(failure, calls, null, List.of());
+        }
+
+        static Outcome succeeded(List<LlmCall> calls, String analysisData) {
+            return new Outcome(null, calls, analysisData, List.of());
+        }
+    }
+
+    private static String model(List<LlmCall> calls) {
+        return calls.getLast().model();
+    }
+
+    private Outcome analyze(JobType type, AnalysisInput input, List<Long> ids, List<FragmentRef> table,
+            List<MaskLabel> labels) {
+        switch (type) {
+            case TIMELINE -> {
+                var r = timeline.build(input.fragments(), labels, input.caseYear());
+                return r.failure() != null ? Outcome.failed(r.failure(), r.calls())
+                        : new Outcome(null, r.calls(),
+                                AnalysisRows.timelineData(TimelineService.PROMPT_VERSION, model(r.calls()), ids), r.events());
+            }
+            case SUMMARY -> {
+                var r = summary.summarize(input.fragments(), labels);
+                return r.failure() != null ? Outcome.failed(r.failure(), r.calls())
+                        : Outcome.succeeded(r.calls(), AnalysisRows.summaryData(SummaryService.PROMPT_VERSION,
+                                model(r.calls()), ids, r, table));
+            }
+            case DOC_CHECK -> {
+                var r = docCheck.check(input.fragments(), labels);
+                return r.failure() != null ? Outcome.failed(r.failure(), r.calls())
+                        : Outcome.succeeded(r.calls(), AnalysisRows.docCheckData(DocCheckService.PROMPT_VERSION,
+                                model(r.calls()), ids, r, table, input.versionIdByDocument()));
+            }
+            case TAGGING -> {
+                var r = tagging.tag(CheckItems.TAG_TARGETS, input.fragments(), labels);
+                return r.failure() != null ? Outcome.failed(r.failure(), r.calls())
+                        : Outcome.succeeded(r.calls(), AnalysisRows.taggingData(TaggingService.PROMPT_VERSION,
+                                model(r.calls()), ids, CheckItems.TAG_TARGETS, r, table));
+            }
+            default -> throw new IllegalArgumentException("분석 작업이 아님: " + type);
+        }
+    }
+
+    private void runAnalysis(AiJob job) {
+        List<Long> evidenceVersionIds = AnalysisRows.evidenceVersionIds(job.getRequestData());
+        List<FragmentRef> table = AnalysisRows.fragmentTable(job.getRequestData());
+        AnalysisInput input = tx.execute(status -> analysisInput(job, evidenceVersionIds, table));
         List<MaskLabel> labels = labelStore.labels(job.getIncidentId());
 
-        TimelineResult result = timeline.build(input.fragments(), labels, input.caseYear());
-        String history = llmHistory(result.calls());
-        LlmFailure failure = result.failure();
+        Outcome outcome = analyze(job.getJobType(), input, evidenceVersionIds, table, labels);
+        String history = llmHistory(outcome.calls());
+        LlmFailure failure = outcome.failure();
         if (failure != null) {
-            // 결과가 JobError를 직접 담으면 요약, 태깅 결과까지 ai_jobs 저장 코드를 알게 되어 여기서 매핑한다.
+            // 결과가 JobError를 직접 담으면 결과 dto가 ai_jobs 저장 코드를 알게 되어 여기서 매핑한다.
             JobError error = switch (failure.kind()) {
                 case FORMAT -> JobError.LLM_FORMAT;
                 case REFUSED -> JobError.LLM_REFUSED;
                 case CALL_ERROR -> JobError.LLM_ERROR;
             };
             if (failure.retryable() && retry.canRetry(job.getRetryCount())) {
-                log.warn("타임라인 작업 {} LLM 일시적 실패, 다시 시도 {}회째 대기: {}", job.getId(), job.getRetryCount() + 1,
-                        failure.message());
+                log.warn("{} 작업 {} LLM 일시적 실패, 다시 시도 {}회째 대기: {}", job.getJobType(), job.getId(),
+                        job.getRetryCount() + 1, failure.message());
                 retryLater(job, error, history, errorData(failure.message()));
             } else {
                 failJob(job, error, history, errorData(failure.message()));
@@ -368,23 +454,16 @@ public class AiJobService {
             return;
         }
 
-        String model = result.calls().getLast().model();
         tx.executeWithoutResult(status -> {
             Incident incident = incidents.findById(job.getIncidentId()).orElseThrow();
-            Map<String, Object> analysisData = new LinkedHashMap<>();
-            analysisData.put("type", JobType.TIMELINE.name());
-            analysisData.put("promptVersion", TimelineService.PROMPT_VERSION);
-            analysisData.put("model", model);
-            analysisData.put("evidenceVersionIds", evidenceVersionIds);
             AiAnalysisVersion analysis = analyses.save(new AiAnalysisVersion(job.getIncidentId(), job.getId(),
-                    analyses.maxVersionNo(job.getIncidentId()) + 1, incident.getVersion(),
-                    JSON.writeValueAsString(analysisData)));
+                    analyses.maxVersionNo(job.getIncidentId()) + 1, incident.getVersion(), outcome.analysisData()));
             // timeline_events에 정렬 컬럼이 없어 TimelineService가 정렬한 순서대로 넣고 id 순으로 읽는다.
-            for (var event : result.events()) {
+            for (var event : outcome.events()) {
                 timelineEvents.save(new TimelineEvent(job.getIncidentId(), analysis.getId(),
-                        TimelineRows.occurredAt(event.date(), event.time()),
-                        TimelineRows.precision(event.date(), event.time()), event.displayWhat(),
-                        TimelineRows.evidenceData(event, table)));
+                        AnalysisRows.occurredAt(event.date(), event.time()),
+                        AnalysisRows.precision(event.date(), event.time()), event.displayWhat(),
+                        AnalysisRows.evidenceData(event, table)));
             }
             jobs.findById(job.getId()).orElseThrow().complete(input.maskingStatus(),
                     appendHistory(job.getCallHistory(), history), null, LocalDateTime.now());

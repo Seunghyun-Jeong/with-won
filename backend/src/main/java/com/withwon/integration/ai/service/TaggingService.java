@@ -16,6 +16,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -36,6 +37,7 @@ import tools.jackson.databind.JsonNode;
  * 넘긴 목록에 없는 코드는 버리지 않고 형식 오류로 재요청한다. 버리면 조용히 사라지고, 목록에 없는 코드는 목록을 잘못 읽었다는 신호라 응답 전체를 믿기 어렵다.
  * Claude는 스키마의 enum으로 API가 먼저 막는다.
  */
+@Service
 public class TaggingService {
 
     public static final String PROMPT_VERSION = "tagging-v1";
@@ -78,7 +80,8 @@ public class TaggingService {
         return new TagResult(tags, codes.stream().filter(c -> !found.contains(c)).toList(), null, run.calls());
     }
 
-    private static String itemList(List<CheckItem> items) {
+    /** AiJobService가 작업 fingerprint에도 넣어, 점검 항목 목록이 바뀌면 태깅만 다시 돈다. */
+    static String itemList(List<CheckItem> items) {
         return items.stream().map(i -> "- " + i.code() + ": " + i.name() + "\n").collect(joining("", "## 점검 항목\n", "\n"));
     }
 

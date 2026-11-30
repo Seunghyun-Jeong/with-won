@@ -7,6 +7,7 @@ import com.withwon.integration.ai.dto.FindingText;
 import com.withwon.integration.ai.dto.SummaryResult;
 import java.util.ArrayList;
 import java.util.List;
+import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -26,6 +27,7 @@ import tools.jackson.databind.JsonNode;
  * <p>요약 문장이 하나도 없는 응답은 형식 오류로 본다. 빈 요약 카드보다 '분석 실패'로 보여 담당자가 원본으로 보게 하는 편이 낫다.
  * 확인 필요 항목은 없을 수 있다. 문장 수(3~5개)는 프롬프트로만 정하고 코드가 막지 않는다.
  */
+@Service
 public class SummaryService {
 
     public static final String PROMPT_VERSION = "summary-v2";

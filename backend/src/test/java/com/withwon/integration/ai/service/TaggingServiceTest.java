@@ -1,7 +1,7 @@
 package com.withwon.integration.ai.service;
 
 import static com.withwon.integration.ai.service.FakeLlm.ev;
-import static com.withwon.integration.ai.TestFiles.TAG_ITEMS;
+import static com.withwon.integration.ai.dto.CheckItems.TAG_TARGETS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
@@ -49,11 +49,11 @@ class TaggingServiceTest {
     }
 
     private static List<String> codesExcept(String... found) {
-        return TAG_ITEMS.stream().map(CheckItem::code).filter(c -> !List.of(found).contains(c)).toList();
+        return TAG_TARGETS.stream().map(CheckItem::code).filter(c -> !List.of(found).contains(c)).toList();
     }
 
     private TagResult run(FakeLlm llm) {
-        return new TaggingService(llm).tag(TAG_ITEMS, FRAGMENTS, LABELS);
+        return new TaggingService(llm).tag(TAG_TARGETS, FRAGMENTS, LABELS);
     }
 
     private TagResult run(String... tags) {

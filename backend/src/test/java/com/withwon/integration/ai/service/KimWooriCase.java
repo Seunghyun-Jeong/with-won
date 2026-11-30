@@ -5,6 +5,7 @@ import static com.withwon.integration.ai.TestFiles.KIM_WOORI_KNOWN;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import com.withwon.integration.ai.dto.ChatMessage;
+import com.withwon.integration.ai.dto.CheckItems;
 import com.withwon.integration.ai.dto.EvidenceFragment;
 import com.withwon.integration.ai.dto.MaskInput;
 import com.withwon.integration.ai.dto.MaskLabel;
@@ -107,7 +108,7 @@ public final class KimWooriCase {
                   {"itemCode": "FT_SMISHING_LINK", "text": "[피해자]가 문자의 링크를 눌러 보안점검 앱을 내려받았다",
                    "evidence": [{"fragmentId": %5$d, "quote": "문자의 링크를 눌러 보안점검 앱을 내려받았습니다"}]}]}"""
                 .formatted(account, transfer, rrn, app, link));
-        return new TaggingService(llm).tag(TestFiles.TAG_ITEMS, fragments, labels);
+        return new TaggingService(llm).tag(CheckItems.TAG_TARGETS, fragments, labels);
     }
 
     /** 서류에서 마스킹된 텍스트가 maskedText와 같은 nth번째 fragment의 ID. fake LLM 응답에 실제 fragment ID를 넣을 때 쓴다. */

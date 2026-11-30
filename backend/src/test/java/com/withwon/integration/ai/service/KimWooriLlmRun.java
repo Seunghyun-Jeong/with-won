@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import com.withwon.integration.ai.TestFiles;
 import com.withwon.integration.ai.client.ClaudeLlmClient;
+import com.withwon.integration.ai.dto.CheckItems;
 import com.withwon.integration.ai.dto.DocCheck;
 import com.withwon.integration.ai.dto.DocCheckResult;
 import com.withwon.integration.ai.dto.Evidence;
@@ -121,7 +122,7 @@ class KimWooriLlmRun {
     void 김우리_자율배상_태깅을_진짜_Claude로_만든다() throws Exception {
         KimWooriCase kim = kimWoori();
 
-        TagResult result = new TaggingService(new ClaudeLlmClient(key())).tag(TestFiles.TAG_ITEMS, kim.fragments, kim.labels);
+        TagResult result = new TaggingService(new ClaudeLlmClient(key())).tag(CheckItems.TAG_TARGETS, kim.fragments, kim.labels);
 
         StringBuilder sb = calls(result.failure(), result.calls());
         if (result.tags() != null) {
