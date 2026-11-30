@@ -5,6 +5,8 @@ import com.withwon.domain.ai.AiAnalysisVersion;
 import com.withwon.domain.ai.AiAnalysisVersionRepository;
 import com.withwon.domain.ai.AiEvidenceRepository;
 import com.withwon.domain.ai.AiJob;
+import com.withwon.domain.ai.AiJobNotFoundException;
+import com.withwon.domain.ai.AiJobNotRetryableException;
 import com.withwon.domain.ai.AiJobRepository;
 import com.withwon.domain.ai.ExtractionStatus;
 import com.withwon.domain.ai.JobError;
@@ -146,12 +148,30 @@ public class AiJobService {
      * 다시 돌리기도 같은 요청이기 때문이다. 새 행을 만들면 키에 접미사를 붙이고 중복 방지 두 곳(createReadJobs의 키 앞부분 조회,
      * createAnalysisJobsIfReady의 existsByRequestKey)을 고쳐야 한다. 잃는 것은 앞 실패의 error_code와 시각이고 call_history는 이어 붙인다.
      * READ는 서류가 FAILED인 채로 돌고 성공하면 completeExtraction이 DONE으로 바꾼다. 영구 실패도 막지 않는다(돌릴지는 사람이 정한다).
+     *
+     * <p>더 최근 작업이 있으면 재시도하지 않는다. 화면에 쓰이지 않을 결과에 LLM, CLOVA 비용만 들기 때문이다. 분석 작업은 같은 사건, 같은 종류에
+     * id가 더 큰 작업이 있을 때, READ는 그 서류 버전이 파일의 최신 버전이 아닐 때다. 큐 규칙이라 어느 호출자든 같은 검사를 받게 여기 둔다.
      */
     public void retryFailed(long jobId) {
+        AiJob job = jobs.findById(jobId).orElseThrow(() -> new AiJobNotFoundException(jobId));
+        if (job.getStatus() != JobStatus.FAILED) {
+            throw new AiJobNotRetryableException("AI 작업 " + jobId + "이 FAILED가 아님: " + job.getStatus());
+        }
+        if (superseded(job)) {
+            throw new AiJobNotRetryableException("AI 작업 " + jobId + "보다 최근 작업이 있어 재시도할 수 없음");
+        }
         Integer requeued = tx.execute(status -> jobs.requeueFailed(jobId));
         if (requeued == null || requeued != 1) {
-            throw new IllegalStateException("FAILED 상태인 AI 작업 " + jobId + "이 없어 다시 돌릴 수 없음");
+            throw new AiJobNotRetryableException("AI 작업 " + jobId + "의 상태가 그 사이 바뀌어 재시도할 수 없음");
         }
+    }
+
+    private boolean superseded(AiJob job) {
+        if (job.getJobType() == JobType.READ) {
+            return evidences.findLatestVersions(job.getIncidentId()).stream()
+                    .noneMatch(v -> JobKeys.readKey(v.getId()).equals(job.getRequestKey()));
+        }
+        return jobs.existsByIncidentIdAndJobTypeAndIdGreaterThan(job.getIncidentId(), job.getJobType(), job.getId());
     }
 
     private void createReadJobs() {
@@ -280,9 +300,6 @@ public class AiJobService {
 
     // ---- 분석: 사건의 마스킹된 서류들로 네 종류를 만든다 ----
 
-    private static final List<JobType> ANALYSIS_TYPES =
-            List.of(JobType.TIMELINE, JobType.SUMMARY, JobType.DOC_CHECK, JobType.TAGGING);
-
     /**
      * 사건에 추출 대기인 서류도 추출 작업도 없을 때, 서류 파일마다 최신 버전 중 추출이 끝나고 마스킹된 줄이 하나라도 있는 것으로
      * 분석 작업 넷을 만든다. 넣을 것이 없거나 같은 fingerprint의 작업이 이미 있으면 그 작업은 만들지 않는다.
@@ -319,7 +336,7 @@ public class AiJobService {
                 return;
             }
             String requestData = AnalysisRows.requestData(evidenceVersionIds, table);
-            for (JobType type : ANALYSIS_TYPES) {
+            for (JobType type : JobType.ANALYSIS_TYPES) {
                 String fingerprint = JobKeys.analysisFingerprint(type, inputVersion(type), fileSha256);
                 String key = JobKeys.analysisKey(type, incidentId, fingerprint);
                 if (!jobs.existsByRequestKey(key)) {

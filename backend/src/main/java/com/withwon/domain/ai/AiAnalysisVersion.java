@@ -64,11 +64,19 @@ public class AiAnalysisVersion {
         return id;
     }
 
+    public Long getAiJobId() {
+        return aiJobId;
+    }
+
     public int getVersionNo() {
         return versionNo;
     }
 
     public String getAnalysisData() {
         return analysisData;
+    }
+
+    public LocalDateTime getCreatedAt() {
+        return createdAt;
     }
 }
