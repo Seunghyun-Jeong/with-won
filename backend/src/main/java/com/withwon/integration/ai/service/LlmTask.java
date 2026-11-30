@@ -21,15 +21,15 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 마스킹된 근거 fragment로 LLM 작업 하나를 호출하는 공용 흐름이다. 타임라인, 요약, 태깅이 같이 쓰고 작업마다 프롬프트, 응답 구조, 형식 검사만 다르다.
+ * 마스킹된 근거 fragment로 LLM 작업 하나를 호출하는 공용 흐름이다. 타임라인, 요약, 태깅, 서류 점검이 같이 쓰고 작업마다 프롬프트, 응답 구조, 형식 검사만 다르다.
  *
  * <p>입력은 서류별로 묶은 텍스트다. 녹음은 발화가 수백 개라 fragment마다 JSON 객체로 보내면 같은 키가 반복돼 토큰이 몇 배로 는다.
  * fragment ID는 fragment.id 그대로 "#숫자"로 붙여 가명 라벨의 대괄호와 헷갈리지 않게 했다. 마스킹에 실패한 fragment(maskedText null)는 보내지 않는다.
  *
  * <p>실패는 두 층이다. 응답 전체의 JSON 구조가 틀리면 틀린 점을 붙여 {@value #FORMAT_RETRIES}번까지 재요청하고, 그래도 틀리면
- * 실패로 반환한다(직원-8, ai_job.fail_kind=FORMAT). 구조는 맞는데 항목의 근거나 가명 라벨이 틀리면 작업이 그 항목만 표시하고 남긴다
- * (직원-9 "근거 없음으로 표시"). LLM이 거절하면 같은 텍스트로 재요청해도 같으므로 바로 실패로 반환한다.
- * 시간 초과 같은 일시적 실패의 재시도는 작업 큐(직원-4)가 맡는다.
+ * 실패로 반환한다(직원-8, ai_jobs.error_code=LLM_FORMAT). 구조는 맞는데 항목의 근거나 가명 라벨이 틀리면 작업이 그 항목만 표시하고 남긴다
+ * (직원-9 "근거 없음으로 표시"). LLM이 거절하면 같은 텍스트로 재요청해도 같으므로 바로 실패로 반환한다(LLM_REFUSED).
+ * 시간 초과 같은 일시적 실패의 재시도는 직원-8이 맡는다.
  *
  * <p>응답 구조는 schema로 LLM에 같이 넘겨 Claude처럼 API가 강제할 수 있으면 강제하게 한다. 프롬프트에도 같은 구조를 적어 두는 것은
  * 강제가 없는 LLM을 위해서다(structured outputs는 모든 필드가 required여야 해서 없을 수 있는 필드는 null을 허용한다).
@@ -55,6 +55,11 @@ final class LlmTask {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
+    /** 스키마의 enum 배열. 서류 이름처럼 팀원이 정한 문자열이 따옴표를 가져도 JSON이 깨지지 않게 이스케이프한다. */
+    static String jsonArray(List<String> values) {
+        return JSON.writeValueAsString(values);
+    }
+
     /**
      * 작업 한 번의 결과. answer는 형식 검사를 통과한 응답이고, 실패하면 null이고 failReason이 있다.
      * verifier와 linker는 이번에 실제로 보낸 마스킹된 텍스트와 매핑 테이블로 만든 것이라 응답의 항목을 검증할 때 쓴다.
@@ -69,7 +74,7 @@ final class LlmTask {
         }
 
         /**
-         * 응답 항목 하나의 텍스트 필드(textField)와 근거를 검증해 finding 한 건으로 만든다. 요약, 태깅, 타임라인이 같이 쓴다.
+         * 응답 항목 하나의 텍스트 필드(textField)와 근거를 검증해 finding 한 건으로 만든다. 요약, 태깅, 서류 점검, 타임라인이 같이 쓴다.
          * 매핑하지 못한 가명 라벨이나 근거에 없는 금액이 있으면 근거가 모두 맞아도 NEEDS_CHECK다.
          */
         FindingText check(JsonNode item, String textField) {

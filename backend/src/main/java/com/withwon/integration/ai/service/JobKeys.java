@@ -1,5 +1,6 @@
 package com.withwon.integration.ai.service;
 
+import com.withwon.domain.ai.JobType;
 import com.withwon.global.util.Hashes;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -13,9 +14,14 @@ final class JobKeys {
     private JobKeys() {
     }
 
+    /** AiEvidenceRepository.findPendingWithoutReadJob 쿼리도 이 앞부분으로 READ 작업을 찾는다. */
+    static final String READ_KEY_PREFIX = JobType.READ.name() + ":";
+
+    private static final String TIMELINE_KEY_PREFIX = JobType.TIMELINE.name() + ":";
+
     /** 추출 작업(READ)은 서류 버전마다 하나다. */
     static String readKey(long evidenceVersionId) {
-        return "READ:" + evidenceVersionId;
+        return READ_KEY_PREFIX + evidenceVersionId;
     }
 
     /** fileSha256은 evidence_versions.sha256이다. 같은 파일이면 같은 fingerprint다. */
@@ -35,6 +41,6 @@ final class JobKeys {
 
     /** request_key는 100자 안이어야 한다(TIMELINE: + 사건 번호 + : + fingerprint 64자). */
     static String timelineKey(long incidentId, String fingerprint) {
-        return "TIMELINE:" + incidentId + ":" + fingerprint;
+        return TIMELINE_KEY_PREFIX + incidentId + ":" + fingerprint;
     }
 }

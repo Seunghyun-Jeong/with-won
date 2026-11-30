@@ -11,12 +11,13 @@ import java.util.List;
 /** AI 작업이 서류 버전을 찾는 조회들. 서류 쪽 리포지토리는 팀원 파일이라 AI 작업이 쓰는 쿼리만 여기에 둔다. */
 public interface AiEvidenceRepository extends Repository<EvidenceVersion, Long> {
 
-    /** 추출 대기(PENDING)인 지원 형식 서류 버전 가운데 READ 작업이 아직 없는 것(request_key READ:{id}) */
+    /** 추출 대기(PENDING)인 지원 형식 서류 버전 가운데 READ 작업이 아직 없는 것(request_key {readKeyPrefix}{id}) */
     @Query("select v.id from EvidenceVersion v where v.extractionStatus = :extractionStatus and v.mimeType in :mimeTypes "
-            + "and not exists (select 1 from AiJob j where j.requestKey = concat('READ:', cast(v.id as string))) "
+            + "and not exists (select 1 from AiJob j where j.requestKey = concat(:readKeyPrefix, cast(v.id as string))) "
             + "order by v.id")
     List<Long> findPendingWithoutReadJob(@Param("extractionStatus") String extractionStatus,
-            @Param("mimeTypes") Collection<String> mimeTypes);
+            @Param("mimeTypes") Collection<String> mimeTypes,
+            @Param("readKeyPrefix") String readKeyPrefix);
 
     boolean existsByEvidenceFile_Incident_IdAndExtractionStatusAndMimeTypeIn(
             Long incidentId, String extractionStatus, Collection<String> mimeTypes);

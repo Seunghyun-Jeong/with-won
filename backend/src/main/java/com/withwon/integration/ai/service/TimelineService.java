@@ -22,7 +22,7 @@ import tools.jackson.databind.JsonNode;
  * 누가 사기범인지도 LLM이 문맥으로 본다. 코드는 근거 검증과 금액 검증(EvidenceVerifier), 라벨 매핑(LabelLinker),
  * 시각 정규화(TimeNormalizer)와 정렬을 하고, 확정은 담당자가 한다(직원-19).
  *
- * <p>입력 구조, 형식 오류 재시도, 거절 처리는 요약과 같이 쓰는 LlmTask에 있다.
+ * <p>입력 구조, 형식 오류 재시도, 거절 처리는 다른 LLM 작업과 같이 쓰는 LlmTask에 있다.
  *
  * <p>경위 텍스트는 첫 문장에만 날짜를 쓰고 뒤 문장은 시각만 쓰는 일이 많다(김우리 자율배상 신청서에서 11개 중 4개 항목이 날짜 없음, 11-26).
  * 앞 문장의 날짜를 쓰게 하되 코드가 채우지 않고 LLM이 날짜가 적힌 fragment를 근거로 대게 했다(timeline-v3). 그래야 다른 날의 날짜가

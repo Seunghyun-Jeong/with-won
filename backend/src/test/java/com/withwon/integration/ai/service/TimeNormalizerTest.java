@@ -55,4 +55,10 @@ class TimeNormalizerTest {
     void 오전_오후가_모호하거나_읽을_수_없으면_null이다(String text) {
         assertThat(TimeNormalizer.time(text)).isNull();
     }
+
+    @ParameterizedTest
+    @CsvSource({"12,false,0", "12,true,12", "1,true,13", "1,false,1", "11,true,23"})
+    void 오전_오후_12시간제를_24시간제로_바꾼다(int hour, boolean pm, int expected) {
+        assertThat(TimeNormalizer.hour24(hour, pm)).isEqualTo(expected);
+    }
 }

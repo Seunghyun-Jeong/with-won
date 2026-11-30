@@ -28,8 +28,8 @@ public class ClovaOcrParser {
         var lines = new ArrayList<ReadLine>();
         for (JsonNode image : successfulImages(response)) {
             JsonNode info = image.path("convertedImageInfo");
-            lines.addAll(toLines(image, firstPage + info.path("pageIndex").asInt(),
-                    info.path("width").asDouble(), info.path("height").asDouble()));
+            lines.addAll(toLines(image, firstPage + info.path("pageIndex").intValue(),
+                    info.path("width").doubleValue(), info.path("height").doubleValue()));
         }
         return lines;
     }
@@ -76,12 +76,12 @@ public class ClovaOcrParser {
             if (!text.isEmpty()) {
                 text.append(' ');
             }
-            text.append(word.path("inferText").asString());
+            text.append(word.path("inferText").stringValue());
             for (JsonNode v : word.path("boundingPoly").path("vertices")) {
-                minX = Math.min(minX, v.path("x").asDouble());
-                minY = Math.min(minY, v.path("y").asDouble());
-                maxX = Math.max(maxX, v.path("x").asDouble());
-                maxY = Math.max(maxY, v.path("y").asDouble());
+                minX = Math.min(minX, v.path("x").doubleValue());
+                minY = Math.min(minY, v.path("y").doubleValue());
+                maxX = Math.max(maxX, v.path("x").doubleValue());
+                maxY = Math.max(maxY, v.path("y").doubleValue());
             }
         }
         return new ReadLine(page, Bbox.ofCorners(minX, minY, maxX, maxY, pageWidth, pageHeight), text.toString());
