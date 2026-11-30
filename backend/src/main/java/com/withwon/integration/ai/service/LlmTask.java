@@ -9,6 +9,7 @@ import com.withwon.integration.ai.dto.FindingText;
 import com.withwon.integration.ai.dto.LlmCall;
 import com.withwon.integration.ai.dto.LlmReply;
 import com.withwon.integration.ai.dto.MaskLabel;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -113,14 +114,15 @@ final class LlmTask {
         List<String> errors = List.of();
         for (int attempt = 0; attempt <= FORMAT_RETRIES; attempt++) {
             LlmReply reply;
+            Instant at = Instant.now();
             try {
                 reply = llm.complete(system, user, schema);
             } catch (LlmRefusedException e) {
-                calls.add(new LlmCall(llm.provider(), null, promptVersion, user, null));
+                calls.add(new LlmCall(at, llm.provider(), null, promptVersion, user, null));
                 return new Run(null, "LLM 거절: " + e.getMessage(), calls, verifier, linker);
             }
             String output = reply.text();
-            calls.add(new LlmCall(llm.provider(), reply.model(), promptVersion, user, output));
+            calls.add(new LlmCall(at, llm.provider(), reply.model(), promptVersion, user, output));
             JsonNode root = parse(output);
             errors = root == null ? List.of("JSON으로 읽을 수 없음") : shapeErrors.apply(root);
             if (errors.isEmpty()) {

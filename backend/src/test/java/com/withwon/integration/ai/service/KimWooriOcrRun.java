@@ -44,7 +44,7 @@ class KimWooriOcrRun {
 
         var summary = new ArrayList<String>();
         for (Path file : documents()) {
-            List<ReadLine> lines = service.read(Files.readAllBytes(file));
+            List<ReadLine> lines = service.read(Files.readAllBytes(file)).lines();
             String all = String.join("\n", lines.stream().map(ReadLine::text).toList());
             Files.write(OUT.resolve(file.getFileName() + ".txt"), lines.stream().map(KimWooriOcrRun::format).toList());
 

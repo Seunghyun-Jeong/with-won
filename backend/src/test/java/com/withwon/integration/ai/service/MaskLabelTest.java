@@ -93,7 +93,7 @@ class MaskLabelTest {
     }
 
     @Test
-    void 아는_값의_가명_라벨은_텍스트에_없어도_순서대로_먼저_매겨_매핑_테이블로_반환한다() {
+    void 보유_정보의_가명_라벨은_텍스트에_없어도_순서대로_먼저_매겨_매핑_테이블로_반환한다() {
         List<MaskLabel> labels = lines(List.of(), "신한은행 110-472-836150").labels();
 
         assertThat(labels).extracting(MaskLabel::label).containsExactly(

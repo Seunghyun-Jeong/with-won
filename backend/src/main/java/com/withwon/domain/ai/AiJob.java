@@ -1,0 +1,157 @@
+package com.withwon.domain.ai;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+
+import java.time.LocalDateTime;
+
+/**
+ * AI 분석 작업 한 건이자 큐의 항목 하나(직원-4). 폴러가 QUEUED를 차례로 가져와 처리한다.
+ * requested_by, requested_customer_id는 사람이 요청하지 않고 시스템이 만든 작업이라 비워 둔다. retry_count는 일시적 실패 재시도(직원-8)가 쓴다.
+ */
+@Entity
+@Table(name = "ai_jobs")
+public class AiJob {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = "incident_id", nullable = false)
+    private Long incidentId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "job_type", nullable = false, length = 32)
+    private JobType jobType;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 24)
+    private JobStatus status;
+
+    @Column(name = "input_fingerprint", nullable = false, length = 64)
+    private String inputFingerprint;
+
+    @Column(name = "request_key", nullable = false, unique = true, length = 100)
+    private String requestKey;
+
+    @Column(name = "request_data", columnDefinition = "json")
+    private String requestData;
+
+    @Column(name = "call_history", columnDefinition = "json")
+    private String callHistory;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "masking_status", nullable = false, length = 24)
+    private MaskingStatus maskingStatus;
+
+    @Column(name = "retry_count", nullable = false)
+    private int retryCount;
+
+    @Column(name = "error_code", length = 60)
+    private String errorCode;
+
+    @Column(name = "started_at")
+    private LocalDateTime startedAt;
+
+    @Column(name = "finished_at")
+    private LocalDateTime finishedAt;
+
+    @Column(name = "created_at", nullable = false, updatable = false, insertable = false)
+    private LocalDateTime createdAt;
+
+    @Column(name = "request_hash", nullable = false, length = 64)
+    private String requestHash;
+
+    @Column(name = "format_retry_count", nullable = false)
+    private int formatRetryCount;
+
+    @Column(name = "result_data", columnDefinition = "json")
+    private String resultData;
+
+    protected AiJob() {
+    }
+
+    public AiJob(Long incidentId, JobType jobType, String inputFingerprint, String requestKey,
+                 String requestData, String requestHash) {
+        this.incidentId = incidentId;
+        this.jobType = jobType;
+        this.status = JobStatus.QUEUED;
+        this.inputFingerprint = inputFingerprint;
+        this.requestKey = requestKey;
+        this.requestData = requestData;
+        this.requestHash = requestHash;
+        this.maskingStatus = MaskingStatus.PENDING;
+    }
+
+    /** 일을 끝내 DONE으로 바꾼다. resultData는 없으면 null. */
+    public void complete(MaskingStatus maskingStatus, String callHistory, String resultData, LocalDateTime now) {
+        this.status = JobStatus.DONE;
+        this.maskingStatus = maskingStatus;
+        this.callHistory = callHistory;
+        this.resultData = resultData;
+        this.finishedAt = now;
+    }
+
+    /** 실패로 끝낸다. callHistory와 resultData는 없으면 null. */
+    public void fail(JobError error, String callHistory, String resultData, LocalDateTime now) {
+        this.status = JobStatus.FAILED;
+        this.errorCode = error.name();
+        this.callHistory = callHistory;
+        this.resultData = resultData;
+        this.finishedAt = now;
+    }
+
+    public Long getId() {
+        return id;
+    }
+
+    public Long getIncidentId() {
+        return incidentId;
+    }
+
+    public JobType getJobType() {
+        return jobType;
+    }
+
+    public JobStatus getStatus() {
+        return status;
+    }
+
+    public String getInputFingerprint() {
+        return inputFingerprint;
+    }
+
+    public String getRequestKey() {
+        return requestKey;
+    }
+
+    public String getRequestData() {
+        return requestData;
+    }
+
+    public String getCallHistory() {
+        return callHistory;
+    }
+
+    public MaskingStatus getMaskingStatus() {
+        return maskingStatus;
+    }
+
+    public int getRetryCount() {
+        return retryCount;
+    }
+
+    public String getErrorCode() {
+        return errorCode;
+    }
+
+    public String getResultData() {
+        return resultData;
+    }
+}

@@ -40,7 +40,7 @@ public final class TestFiles {
     // 저장소에는 올리지 않는 테스트 서류(.git/info/exclude). 없으면 이 서류를 쓰는 테스트는 건너뛴다.
     public static final Path KIM_WOORI = Path.of("src/test/resources/ai/samples/김우리");
 
-    // 김우리 사건에서 이미 아는 값(신분증, 신청서, 원장). 마스킹과 타임라인 테스트가 같이 쓴다.
+    // 김우리 사건의 보유 정보(신분증, 신청서, 원장). 마스킹과 타임라인 테스트가 같이 쓴다.
     public static final CaseKnown KIM_WOORI_KNOWN = new CaseKnown(
             List.of("900512-2123456"),
             "김우리",
