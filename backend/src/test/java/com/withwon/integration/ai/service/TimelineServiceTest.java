@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.withwon.integration.ai.dto.Evidence;
 import com.withwon.integration.ai.dto.EvidenceFragment;
 import com.withwon.integration.ai.dto.EvidenceStatus;
+import com.withwon.integration.ai.dto.LlmFailure;
 import com.withwon.integration.ai.dto.MaskLabel;
 import com.withwon.integration.ai.dto.MaskLabel.Kind;
 import com.withwon.integration.ai.dto.TimelineEvent;
@@ -59,7 +60,7 @@ class TimelineServiceTest {
 
     private TimelineEvent only(String... events) {
         TimelineResult result = run(new FakeLlm(answer(events)));
-        assertThat(result.failReason()).isNull();
+        assertThat(result.failure()).isNull();
         return result.events().getFirst();
     }
 
@@ -251,7 +252,7 @@ class TimelineServiceTest {
         TimelineResult result = run(llm);
 
         assertThat(result.events()).isNull();
-        assertThat(result.failReason()).isNotBlank();
+        assertThat(result.failure().kind()).isEqualTo(LlmFailure.Kind.FORMAT);
         assertThat(result.calls()).hasSize(3);
         assertThat(llm.inputs.get(1)).startsWith(llm.inputs.getFirst()).contains("형식 오류");
     }
@@ -260,7 +261,7 @@ class TimelineServiceTest {
     void 재요청해_맞는_응답이_오면_그_응답을_쓰고_호출을_모두_남긴다() {
         TimelineResult result = run(new FakeLlm("```json 깨진 답", answer(TRANSFER)));
 
-        assertThat(result.failReason()).isNull();
+        assertThat(result.failure()).isNull();
         assertThat(result.events()).hasSize(1);
         assertThat(result.calls()).hasSize(2).allSatisfy(c -> {
             assertThat(c.provider()).isEqualTo("FAKE");
@@ -297,7 +298,8 @@ class TimelineServiceTest {
         TimelineResult result = run(new FakeLlm(FakeLlm.REFUSE, answer()));
 
         assertThat(result.events()).isNull();
-        assertThat(result.failReason()).isEqualTo("LLM 거절: cyber");
+        assertThat(result.failure().kind()).isEqualTo(LlmFailure.Kind.REFUSED);
+        assertThat(result.failure().message()).isEqualTo("LLM 거절: cyber");
         assertThat(result.calls()).singleElement().satisfies(c -> assertThat(c.output()).isNull());
     }
 }

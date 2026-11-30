@@ -60,7 +60,7 @@ public class SummaryService {
     public SummaryResult summarize(List<EvidenceFragment> fragments, List<MaskLabel> labels) {
         LlmTask.Run run = task.run(fragments, labels);
         if (run.answer() == null) {
-            return new SummaryResult(null, null, run.failReason(), run.calls());
+            return new SummaryResult(null, null, run.failure(), run.calls());
         }
         return new SummaryResult(items(run, "summary"), items(run, "checks"), null, run.calls());
     }

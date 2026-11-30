@@ -9,6 +9,7 @@ import com.withwon.integration.ai.dto.DocCheckResult;
 import com.withwon.integration.ai.dto.EvidenceFragment;
 import com.withwon.integration.ai.dto.EvidenceStatus;
 import com.withwon.integration.ai.dto.FindingText;
+import com.withwon.integration.ai.dto.LlmFailure;
 import com.withwon.integration.ai.dto.MaskLabel;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -44,7 +45,7 @@ class DocCheckServiceTest {
 
     private DocCheckResult run(String... issues) {
         DocCheckResult result = new DocCheckService(new FakeLlm(answer(issues))).check(FRAGMENTS, LABELS);
-        assertThat(result.failReason()).isNull();
+        assertThat(result.failure()).isNull();
         return result;
     }
 
@@ -90,7 +91,8 @@ class DocCheckServiceTest {
         DocCheckResult result = new DocCheckService(llm).check(FRAGMENTS, LABELS);
 
         assertThat(result.documents()).isNull();
-        assertThat(result.failReason()).startsWith("형식 오류").contains("issues[0].document");
+        assertThat(result.failure().kind()).isEqualTo(LlmFailure.Kind.FORMAT);
+        assertThat(result.failure().message()).startsWith("형식 오류").contains("issues[0].document");
         assertThat(result.calls()).hasSize(3)
                 .allSatisfy(c -> assertThat(c.promptVersion()).isEqualTo(DocCheckService.PROMPT_VERSION));
         assertThat(llm.schemas.getFirst()).contains("\"enum\": [\"피해구제신청서\",\"사건사고사실확인원\",\"문자캡처\"]");
@@ -102,7 +104,7 @@ class DocCheckServiceTest {
 
         DocCheckResult result = new DocCheckService(llm).check(FRAGMENTS, LABELS);
 
-        assertThat(result.failReason()).isNull();
+        assertThat(result.failure()).isNull();
         assertThat(result.calls()).hasSize(2);
         assertThat(llm.inputs.getLast()).contains("## 지난 답의 형식 오류", "issues[0].text");
         assertThat(result.documents().getFirst().needsSupplement()).isTrue();
@@ -112,7 +114,8 @@ class DocCheckServiceTest {
     void 거절하면_재요청하지_않고_실패한다() {
         DocCheckResult result = new DocCheckService(new FakeLlm(FakeLlm.REFUSE)).check(FRAGMENTS, LABELS);
 
-        assertThat(result.failReason()).startsWith("LLM 거절");
+        assertThat(result.failure().kind()).isEqualTo(LlmFailure.Kind.REFUSED);
+        assertThat(result.failure().message()).startsWith("LLM 거절");
         assertThat(result.calls()).hasSize(1);
     }
 

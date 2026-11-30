@@ -13,7 +13,7 @@ import java.time.LocalDateTime;
 
 /**
  * AI 분석 작업 한 건이자 큐의 항목 하나(직원-4). 폴러가 QUEUED를 차례로 가져와 처리한다.
- * requested_by, requested_customer_id는 사람이 요청하지 않고 시스템이 만든 작업이라 비워 둔다. retry_count는 일시적 실패 재시도(직원-8)가 쓴다.
+ * requested_by, requested_customer_id는 사람이 요청하지 않고 시스템이 만든 작업이라 비워 둔다. retry_count는 일시적 실패로 다시 대기가 된 횟수(직원-8)이고, 사람이 FAILED를 다시 돌리면 0으로 돌아간다.
  */
 @Entity
 @Table(name = "ai_jobs")
@@ -93,6 +93,20 @@ public class AiJob {
     public void complete(MaskingStatus maskingStatus, String callHistory, String resultData, LocalDateTime now) {
         this.status = JobStatus.DONE;
         this.maskingStatus = maskingStatus;
+        this.errorCode = null;
+        this.callHistory = callHistory;
+        this.resultData = resultData;
+        this.finishedAt = now;
+    }
+
+    /**
+     * 일시적 실패라 다시 대기로 돌린다. ai_jobs에 다음 시도 시각 컬럼이 없어(팀원 V1) finished_at(이 시도가 끝난 시각)부터
+     * RetryPolicy 간격을 센다. 컬럼을 더하는 건 팀원과 정할 일이다. error는 이번 시도의 실패 이유다.
+     */
+    public void retryLater(JobError error, String callHistory, String resultData, LocalDateTime now) {
+        this.status = JobStatus.QUEUED;
+        this.retryCount++;
+        this.errorCode = error.name();
         this.callHistory = callHistory;
         this.resultData = resultData;
         this.finishedAt = now;
@@ -149,6 +163,10 @@ public class AiJob {
 
     public String getErrorCode() {
         return errorCode;
+    }
+
+    public LocalDateTime getFinishedAt() {
+        return finishedAt;
     }
 
     public String getResultData() {

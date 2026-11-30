@@ -63,7 +63,7 @@ public class TaggingService {
         LlmTask.Run run = new LlmTask(llm, SYSTEM, schema(codes), PROMPT_VERSION, root -> shapeErrors(root, codes))
                 .run(itemList(items), fragments, labels);
         if (run.answer() == null) {
-            return new TagResult(null, null, run.failReason(), run.calls());
+            return new TagResult(null, null, run.failure(), run.calls());
         }
         Map<String, CheckItem.Kind> kinds = items.stream().collect(toMap(CheckItem::code, CheckItem::kind));
         List<TagItem> tags = run.answer().path("tags").valueStream()

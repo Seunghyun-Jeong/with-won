@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.withwon.integration.ai.dto.EvidenceFragment;
 import com.withwon.integration.ai.dto.EvidenceStatus;
+import com.withwon.integration.ai.dto.LlmFailure;
 import com.withwon.integration.ai.dto.MaskLabel;
 import com.withwon.integration.ai.dto.MaskLabel.Kind;
 import com.withwon.integration.ai.dto.FindingText;
@@ -51,7 +52,7 @@ class SummaryServiceTest {
 
     private SummaryResult run(List<String> summary, List<String> checks) {
         SummaryResult result = run(new FakeLlm(answer(summary, checks)));
-        assertThat(result.failReason()).isNull();
+        assertThat(result.failure()).isNull();
         return result;
     }
 
@@ -145,7 +146,7 @@ class SummaryServiceTest {
 
         SummaryResult result = run(llm);
 
-        assertThat(result.failReason()).isNull();
+        assertThat(result.failure()).isNull();
         assertThat(result.sentences()).hasSize(1);
         assertThat(result.calls()).hasSize(2);
         assertThat(llm.inputs.get(1)).contains("형식 오류");
@@ -162,7 +163,8 @@ class SummaryServiceTest {
 
         assertThat(result.sentences()).isNull();
         assertThat(result.checks()).isNull();
-        assertThat(result.failReason()).startsWith("형식 오류");
+        assertThat(result.failure().kind()).isEqualTo(LlmFailure.Kind.FORMAT);
+        assertThat(result.failure().message()).startsWith("형식 오류");
         assertThat(result.calls()).hasSize(3);
     }
 
