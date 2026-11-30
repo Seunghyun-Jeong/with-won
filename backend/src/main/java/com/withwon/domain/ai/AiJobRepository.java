@@ -17,6 +17,12 @@ public interface AiJobRepository extends JpaRepository<AiJob, Long> {
 
     boolean existsByIncidentIdAndJobTypeAndStatusIn(Long incidentId, JobType jobType, Collection<JobStatus> statuses);
 
+    List<AiJob> findAllByIncidentIdAndJobTypeIn(Long incidentId, Collection<JobType> jobTypes);
+
+    List<AiJob> findAllByRequestKeyIn(Collection<String> requestKeys);
+
+    boolean existsByIncidentIdAndJobTypeAndIdGreaterThan(Long incidentId, JobType jobType, Long id);
+
     List<AiJob> findAllByIncidentIdAndJobTypeAndStatusOrderByIdAsc(Long incidentId, JobType jobType, JobStatus status);
 
     /** 작업을 선점한다(claim). 바뀐 행이 1이면 내가 가져간 것이다(다른 워커가 먼저 가져갔으면 0). */

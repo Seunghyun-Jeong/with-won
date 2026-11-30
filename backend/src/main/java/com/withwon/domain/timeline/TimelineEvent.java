@@ -74,4 +74,28 @@ public class TimelineEvent {
     public Long getId() {
         return id;
     }
+
+    public Long getAnalysisVersionId() {
+        return analysisVersionId;
+    }
+
+    public LocalDateTime getOccurredAt() {
+        return occurredAt;
+    }
+
+    public TimePrecision getTimePrecision() {
+        return timePrecision;
+    }
+
+    public String getDescription() {
+        return description;
+    }
+
+    public String getEvidenceData() {
+        return evidenceData;
+    }
+
+    public boolean isExcluded() {
+        return excluded;
+    }
 }
