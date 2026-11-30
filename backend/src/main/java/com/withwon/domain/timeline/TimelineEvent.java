@@ -2,6 +2,8 @@ package com.withwon.domain.timeline;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -18,11 +20,7 @@ import java.time.LocalDateTime;
 @Table(name = "timeline_events")
 public class TimelineEvent {
 
-    // time_precision, source_type 값은 팀원과 정할 값이다.
-    // 시각 정밀도: 날짜와 시각을 알면 MINUTE, 날짜만 알면 DAY(그날 00:00), 날짜를 모르면 UNKNOWN(occurred_at이 null).
-    public static final String PRECISION_MINUTE = "MINUTE";
-    public static final String PRECISION_DAY = "DAY";
-    public static final String PRECISION_UNKNOWN = "UNKNOWN";
+    // source_type 값은 팀원과 정할 값이다.
     public static final String SOURCE_AI = "AI";
 
     @Id
@@ -38,8 +36,9 @@ public class TimelineEvent {
     @Column(name = "occurred_at")
     private LocalDateTime occurredAt;
 
+    @Enumerated(EnumType.STRING)
     @Column(name = "time_precision", nullable = false, length = 24)
-    private String timePrecision;
+    private TimePrecision timePrecision;
 
     @Column(name = "source_type", nullable = false, length = 24)
     private String sourceType;
@@ -60,7 +59,7 @@ public class TimelineEvent {
     }
 
     /** AI가 만든 항목. 제외(excluded)는 담당자가 정하므로 false로 시작한다. */
-    public TimelineEvent(Long incidentId, Long analysisVersionId, LocalDateTime occurredAt, String timePrecision,
+    public TimelineEvent(Long incidentId, Long analysisVersionId, LocalDateTime occurredAt, TimePrecision timePrecision,
                          String description, String evidenceData) {
         this.incidentId = incidentId;
         this.analysisVersionId = analysisVersionId;

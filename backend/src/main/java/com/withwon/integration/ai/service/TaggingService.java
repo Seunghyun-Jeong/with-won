@@ -88,7 +88,7 @@ public class TaggingService {
                  "properties": {"tags": {"type": "array", "items": {
                    "type": "object", "additionalProperties": false, "required": ["itemCode", "text", "evidence"],
                    "properties": {"itemCode": {"type": "string", "enum": %s}, "text": {"type": "string"}, "evidence": %s}}}}}"""
-                .formatted(codes.stream().map(c -> "\"" + c + "\"").collect(joining(", ", "[", "]")), LlmTask.EVIDENCE_SCHEMA);
+                .formatted(LlmTask.jsonArray(codes), LlmTask.EVIDENCE_SCHEMA);
     }
 
     private static List<String> shapeErrors(JsonNode root, List<String> codes) {

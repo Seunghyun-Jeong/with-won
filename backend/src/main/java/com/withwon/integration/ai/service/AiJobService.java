@@ -119,7 +119,8 @@ public class AiJobService {
 
     private void createReadJobs() {
         tx.executeWithoutResult(status -> {
-            for (long id : evidences.findPendingWithoutReadJob(ExtractionStatus.PENDING.name(), READABLE_MIME_TYPES)) {
+            for (long id : evidences.findPendingWithoutReadJob(ExtractionStatus.PENDING.name(), READABLE_MIME_TYPES,
+                    JobKeys.READ_KEY_PREFIX)) {
                 EvidenceVersion version = versions.findById(id).orElseThrow();
                 String requestData = JSON.writeValueAsString(Map.of("evidenceVersionId", id));
                 jobs.save(new AiJob(version.getEvidenceFile().getIncident().getId(), JobType.READ,
@@ -332,7 +333,7 @@ public class AiJobService {
         tx.executeWithoutResult(status -> {
             Incident incident = incidents.findById(job.getIncidentId()).orElseThrow();
             Map<String, Object> analysisData = new LinkedHashMap<>();
-            analysisData.put("type", "TIMELINE");
+            analysisData.put("type", JobType.TIMELINE.name());
             analysisData.put("promptVersion", TimelineService.PROMPT_VERSION);
             analysisData.put("model", model);
             analysisData.put("evidenceVersionIds", evidenceVersionIds);

@@ -1,6 +1,6 @@
 package com.withwon.integration.ai.service;
 
-import com.withwon.domain.timeline.TimelineEvent;
+import com.withwon.domain.timeline.TimePrecision;
 import com.withwon.integration.ai.dto.Evidence;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -35,11 +35,11 @@ final class TimelineRows {
     private TimelineRows() {
     }
 
-    static String precision(LocalDate date, LocalTime time) {
+    static TimePrecision precision(LocalDate date, LocalTime time) {
         if (date == null) {
-            return TimelineEvent.PRECISION_UNKNOWN;
+            return TimePrecision.UNKNOWN;
         }
-        return time == null ? TimelineEvent.PRECISION_DAY : TimelineEvent.PRECISION_MINUTE;
+        return time == null ? TimePrecision.DAY : TimePrecision.MINUTE;
     }
 
     /** 날짜만 알면 그날 0시, 날짜를 모르면 null이다(시각만 아는 것은 evidenceData의 time에 남긴다). */

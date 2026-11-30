@@ -12,6 +12,8 @@ import com.withwon.integration.ai.dto.FindingText;
 import com.withwon.integration.ai.dto.MaskLabel;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 // 서류 점검 요약(직원-24, finding DOC_CHECK). 근거 검증과 라벨 매핑은 요약, 태깅과 같은 LlmTask.Run.check다.
 class DocCheckServiceTest {
@@ -91,7 +93,7 @@ class DocCheckServiceTest {
         assertThat(result.failReason()).startsWith("형식 오류").contains("issues[0].document");
         assertThat(result.calls()).hasSize(3)
                 .allSatisfy(c -> assertThat(c.promptVersion()).isEqualTo(DocCheckService.PROMPT_VERSION));
-        assertThat(llm.schemas.getFirst()).contains("\"enum\": [\"피해구제신청서\", \"사건사고사실확인원\", \"문자캡처\"]");
+        assertThat(llm.schemas.getFirst()).contains("\"enum\": [\"피해구제신청서\",\"사건사고사실확인원\",\"문자캡처\"]");
     }
 
     @Test
@@ -112,5 +114,17 @@ class DocCheckServiceTest {
 
         assertThat(result.failReason()).startsWith("LLM 거절");
         assertThat(result.calls()).hasSize(1);
+    }
+
+    @Test
+    void 서류_이름에_큰따옴표가_있어도_응답_JSON_스키마가_깨지지_않고_이름이_그대로_들어간다() {
+        String name = "신청서 \"사본\"\\1";
+        FakeLlm llm = new FakeLlm(answer());
+
+        new DocCheckService(llm).check(List.of(new EvidenceFragment(1, name, null, null, "성 명 [피해자]")), LABELS);
+
+        JsonNode schema = JsonMapper.builder().build().readTree(llm.schemas.getFirst());
+        assertThat(schema.at("/properties/issues/items/properties/document/enum").valueStream()
+                .map(JsonNode::stringValue).toList()).containsExactly(name);
     }
 }

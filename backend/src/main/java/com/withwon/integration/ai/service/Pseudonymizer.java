@@ -1,5 +1,6 @@
 package com.withwon.integration.ai.service;
 
+import com.withwon.global.util.AccountNumbers;
 import com.withwon.integration.ai.dto.CaseKnown;
 import com.withwon.integration.ai.dto.CaseKnown.Payee;
 import com.withwon.integration.ai.dto.MaskLabel;
@@ -215,7 +216,7 @@ final class Pseudonymizer {
 
     private static String key(Kind kind, String value) {
         return switch (kind) {
-            case ACCOUNT -> value.replaceAll("\\D", "");
+            case ACCOUNT -> AccountNumbers.digits(value);
             case PHONE -> {
                 String digits = value.replaceAll("\\D", "");
                 yield digits.startsWith("82") ? "0" + digits.substring(digits.startsWith("820") ? 3 : 2) : digits;

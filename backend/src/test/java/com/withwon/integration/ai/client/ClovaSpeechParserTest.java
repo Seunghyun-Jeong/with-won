@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.exc.JsonNodeException;
 import tools.jackson.databind.json.JsonMapper;
 
 // 응답 예시는 NAVER Cloud 공식 문서 "로컬 파일 인식"의 sync JSON 응답 예시다.
@@ -29,5 +30,12 @@ class ClovaSpeechParserTest {
         assertThatThrownBy(() -> parser.parse(failed))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("ERROR_AUDIO_CONVERSION");
+    }
+
+    @Test
+    void segment에_start가_없으면_0으로_읽지_않고_예외를_던진다() {
+        String noStart = "{\"result\":\"COMPLETED\",\"segments\":[{\"end\":100,\"text\":\"안녕\",\"speaker\":{\"name\":\"A\"}}]}";
+
+        assertThatThrownBy(() -> parser.parse(noStart)).isInstanceOf(JsonNodeException.class);
     }
 }

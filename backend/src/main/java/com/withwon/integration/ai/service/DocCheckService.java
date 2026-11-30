@@ -1,6 +1,5 @@
 package com.withwon.integration.ai.service;
 
-import static java.util.stream.Collectors.joining;
 import static java.util.stream.Collectors.toMap;
 
 import com.withwon.integration.ai.client.LlmClient;
@@ -91,7 +90,7 @@ public class DocCheckService {
                  "properties": {"issues": {"type": "array", "items": {
                    "type": "object", "additionalProperties": false, "required": ["document", "text", "evidence"],
                    "properties": {"document": {"type": "string", "enum": %s}, "text": {"type": "string"}, "evidence": %s}}}}}"""
-                .formatted(documents.stream().map(d -> "\"" + d + "\"").collect(joining(", ", "[", "]")), LlmTask.EVIDENCE_SCHEMA);
+                .formatted(LlmTask.jsonArray(documents), LlmTask.EVIDENCE_SCHEMA);
     }
 
     private static List<String> shapeErrors(JsonNode root, List<String> documents) {

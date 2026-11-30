@@ -2,6 +2,7 @@ package com.withwon.integration.ai.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.withwon.domain.timeline.TimePrecision;
 import com.withwon.integration.ai.dto.Evidence;
 import com.withwon.integration.ai.dto.EvidenceStatus;
 import com.withwon.integration.ai.dto.TimelineEvent;
@@ -22,21 +23,21 @@ class TimelineRowsTest {
 
     @Test
     void 날짜와_시각이_있으면_분_단위다() {
-        assertThat(TimelineRows.precision(DAY, TIME)).isEqualTo("MINUTE");
+        assertThat(TimelineRows.precision(DAY, TIME)).isEqualTo(TimePrecision.MINUTE);
         assertThat(TimelineRows.occurredAt(DAY, TIME)).isEqualTo(LocalDateTime.of(2026, 11, 18, 14, 32));
     }
 
     @Test
     void 날짜만_있으면_그날_0시의_일_단위다() {
-        assertThat(TimelineRows.precision(DAY, null)).isEqualTo("DAY");
+        assertThat(TimelineRows.precision(DAY, null)).isEqualTo(TimePrecision.DAY);
         assertThat(TimelineRows.occurredAt(DAY, null)).isEqualTo(LocalDateTime.of(2026, 11, 18, 0, 0));
     }
 
     @Test
     void 날짜가_없으면_시각이_있어도_시각_불명이다() {
-        assertThat(TimelineRows.precision(null, TIME)).isEqualTo("UNKNOWN");
+        assertThat(TimelineRows.precision(null, TIME)).isEqualTo(TimePrecision.UNKNOWN);
         assertThat(TimelineRows.occurredAt(null, TIME)).isNull();
-        assertThat(TimelineRows.precision(null, null)).isEqualTo("UNKNOWN");
+        assertThat(TimelineRows.precision(null, null)).isEqualTo(TimePrecision.UNKNOWN);
         assertThat(TimelineRows.occurredAt(null, null)).isNull();
     }
 

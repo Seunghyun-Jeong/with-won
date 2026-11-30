@@ -1,5 +1,6 @@
 package com.withwon.integration.ai.service;
 
+import com.withwon.global.util.AccountNumbers;
 import com.withwon.integration.ai.dto.CaseKnown;
 import com.withwon.integration.ai.dto.MaskInput;
 import com.withwon.integration.ai.dto.MaskKnown;
@@ -214,7 +215,7 @@ public class MaskService {
     /** 한 서류(녹음)의 fragment를 순서대로 받아 같은 순서로 마스킹된 텍스트를 반환한다. 마스킹에 실패한 fragment는 null. */
     public List<String> mask(List<MaskInput> fragments, MaskKnown known) {
         Set<String> keep = new HashSet<>();
-        known.keepAccounts().forEach(a -> keep.add(a.replaceAll("\\D", "")));
+        known.keepAccounts().forEach(a -> keep.add(AccountNumbers.digits(a)));
         List<String> secrets = secrets(known.rrns());
 
         List<String> result = new ArrayList<>();

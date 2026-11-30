@@ -29,10 +29,10 @@ public class ClovaSpeechParser {
         var utterances = new ArrayList<Utterance>();
         for (JsonNode segment : root.path("segments")) {
             utterances.add(new Utterance(
-                    segment.path("speaker").path("name").asString(),
-                    segment.path("start").asInt(),
-                    segment.path("end").asInt(),
-                    segment.path("text").asString()));
+                    segment.path("speaker").path("name").stringValue(),
+                    segment.path("start").intValue(),
+                    segment.path("end").intValue(),
+                    segment.path("text").stringValue()));
         }
         return utterances;
     }

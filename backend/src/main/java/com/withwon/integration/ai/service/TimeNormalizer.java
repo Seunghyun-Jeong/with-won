@@ -38,6 +38,11 @@ final class TimeNormalizer {
         }
     }
 
+    /** 오전/오후 12시간제(1~12)를 24시간제로 바꾼다. 오전 12시는 0시, 오후 12시는 12시다. */
+    static int hour24(int hour, boolean pm) {
+        return hour % 12 + (pm ? 12 : 0);
+    }
+
     static LocalTime time(String text) {
         Matcher m = TIME.matcher(text.strip());
         if (!m.matches()) {
@@ -53,7 +58,7 @@ final class TimeNormalizer {
                 return null;
             }
             boolean pm = half.equals("오후") || half.equalsIgnoreCase("PM");
-            hour = hour % 12 + (pm ? 12 : 0);
+            hour = hour24(hour, pm);
         } else if (hourText.length() < 2 && hour < 13) {
             return null;
         }

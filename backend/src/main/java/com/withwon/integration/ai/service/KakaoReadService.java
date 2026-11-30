@@ -38,7 +38,7 @@ public class KakaoReadService {
         for (String line : lines.subList(1, lines.size())) {
             Matcher m = MESSAGE.matcher(line);
             if (m.matches()) {
-                int hour = Integer.parseInt(m.group(5)) % 12 + (m.group(4).equals("오후") ? 12 : 0);
+                int hour = TimeNormalizer.hour24(Integer.parseInt(m.group(5)), m.group(4).equals("오후"));
                 sentAts.add(LocalDateTime.of(Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)),
                         Integer.parseInt(m.group(3)), hour, Integer.parseInt(m.group(6))));
                 speakers.add(m.group(7).equals(other) ? "OTHER" : "SELF");

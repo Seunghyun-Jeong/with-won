@@ -10,6 +10,7 @@ import static org.assertj.core.api.Assertions.within;
 import java.io.IOException;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.exc.JsonNodeException;
 import tools.jackson.databind.json.JsonMapper;
 
 // 응답 예시는 NAVER Cloud 공식 문서 General OCR V2 응답 예시 그대로다.
@@ -57,5 +58,13 @@ class ClovaOcrParserTest {
         assertThatThrownBy(() -> parser.parsePdf(failed, 1))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("FAILURE");
+    }
+
+    @Test
+    void 꼭짓점에_x가_없으면_0으로_읽지_않고_예외를_던진다() {
+        String noX = "{\"images\":[{\"inferResult\":\"SUCCESS\",\"fields\":[{\"inferText\":\"가\",\"lineBreak\":true,"
+                + "\"boundingPoly\":{\"vertices\":[{\"y\":1.0},{\"x\":2.0,\"y\":1.0}]}}]}]}";
+
+        assertThatThrownBy(() -> parser.parseImage(noX, 100, 100)).isInstanceOf(JsonNodeException.class);
     }
 }
