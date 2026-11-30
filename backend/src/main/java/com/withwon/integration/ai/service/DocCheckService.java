@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -34,6 +35,7 @@ import tools.jackson.databind.JsonNode;
  * 목록 밖 이름은 형식 오류로 재요청하고(Claude는 스키마 enum이 먼저 막음), 확인된 근거에 대상 서류의 fragment가 없으면
  * 엉뚱한 서류에 붙었을 수 있어 NEEDS_CHECK로 내린다.
  */
+@Service
 public class DocCheckService {
 
     public static final String PROMPT_VERSION = "doc-check-v1";

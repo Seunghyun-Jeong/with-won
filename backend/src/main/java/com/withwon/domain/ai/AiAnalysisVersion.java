@@ -10,7 +10,9 @@ import jakarta.persistence.Table;
 import java.time.LocalDateTime;
 
 /**
- * AI 분석 결과 한 번(직원-4). 항목은 analysis_data에 다시 넣지 않고 timeline_events에만 둔다(두 벌이 되지 않게).
+ * AI 분석 결과 한 건(직원-4). 분석 작업(TIMELINE, SUMMARY, DOC_CHECK, TAGGING) 하나가 성공하면 행 하나를 저장한다(ai_job_id가 UNIQUE).
+ * 타임라인 항목은 analysis_data에 다시 넣지 않고 timeline_events에만 둔다(두 벌이 되지 않게). 요약, 서류 점검, 태깅 결과는 analysis_data에 둔다
+ * (별도 테이블을 만들지 않는다. 11-30 결정). version_no는 사건 안에서 종류를 가리지 않고 늘어나는 순번이고, 종류는 analysis_data.type이다.
  * 검토 컬럼(review_data, reviewed_by, reviewed_at)은 담당자 확정(직원-19)이 채우므로 여기서는 다루지 않는다.
  */
 @Entity

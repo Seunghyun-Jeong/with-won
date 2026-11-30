@@ -6,7 +6,7 @@ import static com.withwon.employee.compensation.service.CompJudgeService.AccessR
 import static com.withwon.employee.compensation.service.CompJudgeService.Status.APPLIES;
 import static com.withwon.employee.compensation.service.CompJudgeService.Status.NEEDS_CHECK;
 import static com.withwon.employee.compensation.service.CompJudgeService.Status.NOT_APPLIES;
-import static com.withwon.integration.ai.TestFiles.COMP_ITEMS;
+import static com.withwon.integration.ai.dto.CheckItems.ALL;
 import static com.withwon.integration.ai.service.KimWooriCase.kimAnswers;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -63,7 +63,7 @@ class CompJudgeServiceTest {
     }
 
     private static CheckItem item(String code) {
-        return COMP_ITEMS.stream().filter(i -> i.code().equals(code)).findFirst().orElseThrow();
+        return ALL.stream().filter(i -> i.code().equals(code)).findFirst().orElseThrow();
     }
 
     private static TagItem tag(String code, EvidenceStatus status, String text, String... quotes) {
@@ -309,7 +309,7 @@ class CompJudgeServiceTest {
     }
 
     private static List<CheckItem> nonData() {
-        return COMP_ITEMS.stream().filter(i -> i.judgeBy() != CheckItem.JudgeBy.DATA).toList();
+        return ALL.stream().filter(i -> i.judgeBy() != CheckItem.JudgeBy.DATA).toList();
     }
 
     private static List<CaseTx> kimTxs() {
