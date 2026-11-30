@@ -13,6 +13,8 @@ import java.util.Map;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -25,6 +27,7 @@ import tools.jackson.databind.json.JsonMapper;
  * 보이스피싱 대화라 사기 수법 텍스트가 거절에 걸릴 수 있어서다. 그래서 응답한 모델을 LlmReply에 따로 담는다.
  * 시간 초과, 429, 5xx는 SDK가 2번 재시도하고, 그 뒤 실패는 예외 그대로 작업 큐(직원-4)에 넘긴다.
  */
+@Component
 public class ClaudeLlmClient implements LlmClient {
 
     static final String MODEL = "claude-sonnet-5-5";
@@ -36,7 +39,7 @@ public class ClaudeLlmClient implements LlmClient {
 
     private final AnthropicClient client;
 
-    public ClaudeLlmClient(String apiKey) {
+    public ClaudeLlmClient(@Value("${anthropic.api.key:}") String apiKey) {
         this.client = AnthropicOkHttpClient.builder().apiKey(apiKey).build();
     }
 

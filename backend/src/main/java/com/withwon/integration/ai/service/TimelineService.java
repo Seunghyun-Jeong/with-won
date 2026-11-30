@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -27,6 +28,7 @@ import tools.jackson.databind.JsonNode;
  * 앞 문장의 날짜를 쓰게 하되 코드가 채우지 않고 LLM이 날짜가 적힌 fragment를 근거로 대게 했다(timeline-v3). 그래야 다른 날의 날짜가
  * 잘못 넘어오면 근거 검증에서 걸리고, 담당자가 날짜의 출처를 눌러 볼 수 있다.
  */
+@Service
 public class TimelineService {
 
     public static final String PROMPT_VERSION = "timeline-v3";

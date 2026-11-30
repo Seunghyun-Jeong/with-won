@@ -3,6 +3,7 @@ package com.withwon.integration.ai.service;
 import com.withwon.integration.ai.client.ClovaOcrClient;
 import com.withwon.integration.ai.client.ClovaOcrParser;
 import com.withwon.integration.ai.dto.ReadLine;
+import com.withwon.integration.ai.dto.ReadResult;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -28,6 +29,8 @@ public class ReadService {
     // CLOVA OCR General은 PDF를 호출 한 번에 10쪽까지 처리한다(공식 문서, 2026-11-23 확인).
     static final int OCR_PDF_PAGES_PER_CALL = 10;
 
+    private static final String CLOVA_OCR = "CLOVA_OCR";
+
     private static final byte[] PDF = {'%', 'P', 'D', 'F'};
     private static final byte[] PNG = {(byte) 0x89, 'P', 'N', 'G'};
     private static final byte[] JPG = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF};
@@ -42,9 +45,10 @@ public class ReadService {
         this.parser = parser;
     }
 
-    public List<ReadLine> read(byte[] file) {
+    public ReadResult read(byte[] file) {
         if (startsWith(file, PDF)) {
-            return pdfText.extract(file).orElseGet(() -> ocrPdf(file));
+            return pdfText.extract(file).map(lines -> new ReadResult(lines, "PDF_TEXT", 0))
+                    .orElseGet(() -> ocrPdf(file));
         }
         if (startsWith(file, PNG)) {
             return ocrImage(file, "png");
@@ -55,30 +59,33 @@ public class ReadService {
         throw new IllegalArgumentException("PDF, PNG, JPG만 읽을 수 있음");
     }
 
-    private List<ReadLine> ocrPdf(byte[] file) {
+    private ReadResult ocrPdf(byte[] file) {
         try (var doc = Loader.loadPDF(file)) {
             var splitter = new Splitter();
             splitter.setSplitAtPage(OCR_PDF_PAGES_PER_CALL);
             var lines = new ArrayList<ReadLine>();
             int firstPage = 1;
+            int calls = 0;
             for (PDDocument chunk : splitter.split(doc)) {
                 try (chunk; var out = new ByteArrayOutputStream()) {
                     chunk.save(out);
                     lines.addAll(parser.parsePdf(ocr.recognize(out.toByteArray(), "pdf"), firstPage));
                     firstPage += chunk.getNumberOfPages();
+                    calls++;
                 }
             }
-            return lines;
+            return new ReadResult(lines, CLOVA_OCR, calls);
         } catch (IOException e) {
             throw new UncheckedIOException("PDF를 나누지 못함", e);
         }
     }
 
     // 이미지 응답에는 크기가 없고 좌표가 원본 픽셀이라, bbox 비율을 내려고 원본 크기를 읽는다.
-    private List<ReadLine> ocrImage(byte[] file, String format) {
+    private ReadResult ocrImage(byte[] file, String format) {
         try {
             BufferedImage image = ImageIO.read(new ByteArrayInputStream(file));
-            return parser.parseImage(ocr.recognize(file, format), image.getWidth(), image.getHeight());
+            return new ReadResult(parser.parseImage(ocr.recognize(file, format), image.getWidth(), image.getHeight()),
+                    CLOVA_OCR, 1);
         } catch (IOException e) {
             throw new UncheckedIOException("이미지를 읽지 못함", e);
         }

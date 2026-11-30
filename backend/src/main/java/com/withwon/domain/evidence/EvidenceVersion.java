@@ -1,5 +1,6 @@
 package com.withwon.domain.evidence;
 
+import com.withwon.domain.ai.ExtractionStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -75,6 +76,20 @@ public class EvidenceVersion {
         this.sha256 = sha256;
         this.status = status;
         this.extractionStatus = extractionStatus;
+    }
+
+    /** 텍스트 추출 완료(직원-4). 원문 fragment와 마스킹된 fragment JSON을 저장하고 PENDING에서 DONE으로 바꾼다. */
+    public void completeExtraction(String extractedChunks, String maskedChunks) {
+        this.extractionStatus = ExtractionStatus.DONE.name();
+        this.extractedChunks = extractedChunks;
+        this.maskedChunks = maskedChunks;
+        this.extractionError = null;
+    }
+
+    /** 텍스트 추출 실패(직원-4). reason은 화면에 보일 이유이고 255자 안으로 자른다. */
+    public void failExtraction(String reason) {
+        this.extractionStatus = ExtractionStatus.FAILED.name();
+        this.extractionError = reason.length() > 255 ? reason.substring(0, 255) : reason;
     }
 
     public Long getId() {

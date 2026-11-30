@@ -1,0 +1,377 @@
+package com.withwon.integration.ai.service;
+
+import com.withwon.customer.evidence.service.EvidenceStorage;
+import com.withwon.domain.ai.AiAnalysisVersion;
+import com.withwon.domain.ai.AiAnalysisVersionRepository;
+import com.withwon.domain.ai.AiEvidenceRepository;
+import com.withwon.domain.ai.AiJob;
+import com.withwon.domain.ai.AiJobRepository;
+import com.withwon.domain.ai.ExtractionStatus;
+import com.withwon.domain.ai.JobError;
+import com.withwon.domain.ai.JobStatus;
+import com.withwon.domain.ai.JobType;
+import com.withwon.domain.ai.MaskingStatus;
+import com.withwon.domain.evidence.EvidenceVersion;
+import com.withwon.domain.evidence.EvidenceVersionRepository;
+import com.withwon.domain.incident.Incident;
+import com.withwon.domain.incident.IncidentRepository;
+import com.withwon.domain.timeline.TimelineEvent;
+import com.withwon.domain.timeline.TimelineEventRepository;
+import com.withwon.global.util.Hashes;
+import com.withwon.integration.ai.dto.CaseKnown;
+import com.withwon.integration.ai.dto.EvidenceFragment;
+import com.withwon.integration.ai.dto.LlmCall;
+import com.withwon.integration.ai.dto.MaskInput;
+import com.withwon.integration.ai.dto.MaskLabel;
+import com.withwon.integration.ai.dto.MaskResult;
+import com.withwon.integration.ai.dto.ReadResult;
+import com.withwon.integration.ai.dto.TimelineResult;
+import com.withwon.integration.ai.service.TimelineRows.FragmentRef;
+import java.io.IOException;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * AI 분석 작업 관리(직원-4). ai_jobs 테이블이 큐다. 폴러가 주기적으로 runOnce를 부르고, 테스트도 runOnce를 직접 부른다.
+ * 처리 순서는 텍스트 추출(OCR, PDF 텍스트 레이어) → 마스킹(코드) → 타임라인 생성(LLM)이다. 코드 검증은 TimelineService가, 담당자 확정은 사람이 한다.
+ *
+ * <p>브로커, @Async, JobRunr나 Quartz를 쓰지 않았다. 재시작 때 작업이 유실되고, 인프라가 늘고, 팀원 스키마에 테이블을 더해야 해서다.
+ *
+ * <p>워커는 하나이고 작업을 차례로 처리한다. CLOVA OCR 권장 호출 속도(초당 1건)가 저절로 지켜지고, 같은 사건의 마스킹이 차례로 돌아
+ * 가명 라벨 번호가 꼬이지 않는다(라벨은 앞 서류가 매긴 것을 이어받는다). 워커를 늘리려면 사건 단위 락이 먼저 필요하다.
+ *
+ * <p>작업은 UPDATE ... WHERE status='QUEUED'로 선점하고 바뀐 행이 1일 때만 처리한다. OCR과 LLM 호출은 DB 트랜잭션 밖에서 하고
+ * 결과 저장만 짧은 트랜잭션으로 한다(호출이 오래 걸려도 DB 커넥션과 락을 잡고 있지 않는다).
+ *
+ * <p>작업은 DB 상태를 보고 만든다. PENDING이고 지원 형식(PDF, PNG, JPG)이며 READ 작업이 아직 없는 서류 버전마다 READ를 만든다.
+ * 녹음, 카톡 같은 다른 형식은 작업을 만들지 않고 PENDING으로 둔다. 사건이 DRAFT인지는 보지 않는다(연동 작업에서 붙임).
+ * 사건의 텍스트 추출이 모두 끝나면 서류들로 TIMELINE을 만든다. 같은 request_key의 작업이 있으면 만들지 않아, 같은 자료를 같은 프롬프트로
+ * 다시 분석하지 않는다.
+ *
+ * <p>LLM 입력은 masked_chunks만 읽어 만든다. 원문(extracted_chunks)이 LLM 쪽 코드로 갈 길이 구조적으로 없게 한 것이다.
+ * 일시적 실패 재시도는 직원-8이라 지금은 첫 실패에 FAILED로 끝낸다(retry_count는 0 그대로).
+ */
+@Service
+public class AiJobService {
+
+    private static final Logger log = LoggerFactory.getLogger(AiJobService.class);
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+    static final List<String> READABLE_MIME_TYPES = List.of("application/pdf", "image/png", "image/jpeg");
+
+    private final AiJobRepository jobs;
+    private final AiEvidenceRepository evidences;
+    private final EvidenceVersionRepository versions;
+    private final IncidentRepository incidents;
+    private final AiAnalysisVersionRepository analyses;
+    private final TimelineEventRepository timelineEvents;
+    private final EvidenceStorage storage;
+    private final ReadService reader;
+    private final MaskService masker;
+    private final CaseKnownReader knownReader;
+    private final MaskLabelStore labelStore;
+    private final TimelineService timeline;
+    private final TransactionTemplate tx;
+
+    public AiJobService(AiJobRepository jobs, AiEvidenceRepository evidences, EvidenceVersionRepository versions,
+            IncidentRepository incidents, AiAnalysisVersionRepository analyses, TimelineEventRepository timelineEvents,
+            EvidenceStorage storage, ReadService reader, MaskService masker, CaseKnownReader knownReader,
+            MaskLabelStore labelStore, TimelineService timeline, TransactionTemplate tx) {
+        this.jobs = jobs;
+        this.evidences = evidences;
+        this.versions = versions;
+        this.incidents = incidents;
+        this.analyses = analyses;
+        this.timelineEvents = timelineEvents;
+        this.storage = storage;
+        this.reader = reader;
+        this.masker = masker;
+        this.knownReader = knownReader;
+        this.labelStore = labelStore;
+        this.timeline = timeline;
+        this.tx = tx;
+    }
+
+    /** 작업을 만들고 큐가 빌 때까지 처리한다. READ가 끝나며 생긴 TIMELINE도 같은 호출에서 처리한다. */
+    public void runOnce() {
+        createReadJobs();
+        while (runNext()) {
+            // 큐가 빌 때까지 차례로
+        }
+    }
+
+    /** 워커가 하나라 시작할 때 RUNNING으로 남은 작업은 모두 중단된 것이다. QUEUED로 되돌려 다시 처리하게 한다. */
+    public void requeueRunning() {
+        Integer requeued = tx.execute(status -> jobs.requeueRunning());
+        if (requeued != null && requeued > 0) {
+            log.warn("RUNNING으로 남은 AI 작업 {}건을 다시 대기로 되돌림", requeued);
+        }
+    }
+
+    private void createReadJobs() {
+        tx.executeWithoutResult(status -> {
+            for (long id : evidences.findPendingWithoutReadJob(ExtractionStatus.PENDING.name(), READABLE_MIME_TYPES)) {
+                EvidenceVersion version = versions.findById(id).orElseThrow();
+                String requestData = JSON.writeValueAsString(Map.of("evidenceVersionId", id));
+                jobs.save(new AiJob(version.getEvidenceFile().getIncident().getId(), JobType.READ,
+                        JobKeys.readFingerprint(version.getSha256()), JobKeys.readKey(id), requestData,
+                        Hashes.sha256(requestData)));
+            }
+        });
+    }
+
+    /** 가장 오래된 대기 작업 하나를 처리한다. 처리할 작업이 없으면 false. */
+    private boolean runNext() {
+        Optional<AiJob> next = jobs.findFirstByStatusOrderByIdAsc(JobStatus.QUEUED);
+        if (next.isEmpty()) {
+            return false;
+        }
+        long id = next.get().getId();
+        Integer claimed = tx.execute(status -> jobs.claim(id, LocalDateTime.now()));
+        if (claimed == null || claimed != 1) {
+            return true;
+        }
+        AiJob job = tx.execute(status -> jobs.findById(id).orElseThrow());
+        try {
+            if (job.getJobType() == JobType.READ) {
+                read(job);
+            } else {
+                buildTimeline(job);
+            }
+        } catch (RuntimeException e) {
+            log.error("AI 작업 {} 처리 중 예상하지 못한 오류 발생", id, e);
+            if (job.getJobType() == JobType.READ) {
+                failRead(job, evidenceVersionId(job), JobError.INTERNAL_ERROR, null, e);
+            } else {
+                failJob(id, JobError.INTERNAL_ERROR, null, errorData(e));
+            }
+        }
+        return true;
+    }
+
+    // ---- 텍스트 추출: 서류 버전 하나에서 텍스트를 추출하고 마스킹해 evidence_versions에 저장한다 ----
+
+    private void read(AiJob job) {
+        long evidenceVersionId = evidenceVersionId(job);
+        // 보유 정보와 기존 라벨을 OCR보다 먼저 조회한다. 조회에 실패하면 CLOVA를 부르지 않아, 이미 부른 결과를 버리고 다시 돌 때 또 부르는 일이 없다.
+        // 보유 정보를 조회하지 못할 때 빈 값으로 넘기면 이름과 계좌가 그대로 나가므로 드러나게 실패시킨다(CaseKnownReader).
+        CaseKnown known;
+        List<MaskLabel> existing;
+        try {
+            existing = labelStore.labels(job.getIncidentId());
+            known = knownReader.read(job.getIncidentId());
+        } catch (RuntimeException e) {
+            failRead(job, evidenceVersionId, JobError.INTERNAL_ERROR, null, e);
+            return;
+        }
+        String storageKey = tx.execute(status -> versions.findById(evidenceVersionId).orElseThrow().getStorageKey());
+        ReadResult result;
+        try {
+            result = reader.read(storage.load(storageKey).getContentAsByteArray());
+        } catch (IllegalArgumentException e) {
+            failRead(job, evidenceVersionId, JobError.UNSUPPORTED_FILE, null, e);
+            return;
+        } catch (IOException | RuntimeException e) {
+            failRead(job, evidenceVersionId, JobError.READ_ERROR, null, e);
+            return;
+        }
+        String history = readHistory(evidenceVersionId, result);
+        if (result.lines().isEmpty()) {
+            failRead(job, evidenceVersionId, JobError.EMPTY_TEXT, history, null);
+            return;
+        }
+
+        MaskResult masked = masker.maskForLlm(
+                result.lines().stream().map(line -> new MaskInput(null, line.text())).toList(), known, existing);
+        List<String> maskedTexts = masked.texts();
+        List<MaskLabel> newLabels = masked.labels().subList(existing.size(), masked.labels().size());
+
+        MaskingStatus maskingStatus = ChunkJson.maskingStatus(maskedTexts);
+        tx.executeWithoutResult(status -> {
+            versions.findById(evidenceVersionId).orElseThrow()
+                    .completeExtraction(ChunkJson.extracted(result), ChunkJson.masked(maskedTexts));
+            jobs.findById(job.getId()).orElseThrow()
+                    .complete(maskingStatus, history, labelStore.resultData(newLabels), LocalDateTime.now());
+        });
+        createTimelineIfReady(job.getIncidentId());
+    }
+
+    private static long evidenceVersionId(AiJob job) {
+        return JSON.readTree(job.getRequestData()).path("evidenceVersionId").longValue();
+    }
+
+    // 어떤 이유로 실패하든 서류를 FAILED로 바꿔, 추출 대기 서류가 남아 그 사건의 타임라인을 막지 않게 한다(직원-8).
+    private void failRead(AiJob job, long evidenceVersionId, JobError error, String history, Exception cause) {
+        log.warn("서류 버전 {} 텍스트 추출 실패 {}", evidenceVersionId, error, cause);
+        tx.executeWithoutResult(status -> {
+            versions.findById(evidenceVersionId).orElseThrow().failExtraction("텍스트 추출 실패: " + error.reason());
+            jobs.findById(job.getId()).orElseThrow().fail(error, history, cause == null ? null : errorData(cause), LocalDateTime.now());
+        });
+        createTimelineIfReady(job.getIncidentId());
+    }
+
+    private record ReadCall(String at, String provider, String input, int calls) {
+    }
+
+    // 출력은 extracted_chunks에 있어서 넣지 않는다. OCR과 STT는 보낸 서류 번호만 기록한다(직원-10).
+    private static String readHistory(long evidenceVersionId, ReadResult result) {
+        return JSON.writeValueAsString(List.of(new ReadCall(Instant.now().toString(), result.reader(),
+                "evidence_version:" + evidenceVersionId, result.ocrCalls())));
+    }
+
+    // ---- 타임라인: 사건의 마스킹된 서류들로 만든다 ----
+
+    /**
+     * 사건에 추출 대기인 서류도 추출 작업도 없을 때, 서류 파일마다 최신 버전 중 추출이 끝나고 마스킹된 줄이 하나라도 있는 것으로
+     * TIMELINE 작업을 만든다. 넣을 것이 없거나 같은 fingerprint의 작업이 이미 있으면 만들지 않는다.
+     * 신분증을 빼는 일은 서류 종류 목록이 정해지는 연동 작업에서 한다.
+     */
+    private void createTimelineIfReady(long incidentId) {
+        tx.executeWithoutResult(status -> {
+            if (evidences.existsByEvidenceFile_Incident_IdAndExtractionStatusAndMimeTypeIn(
+                    incidentId, ExtractionStatus.PENDING.name(), READABLE_MIME_TYPES)
+                    || jobs.existsByIncidentIdAndJobTypeAndStatusIn(incidentId, JobType.READ,
+                            List.of(JobStatus.QUEUED, JobStatus.RUNNING))) {
+                return;
+            }
+            List<Long> evidenceVersionIds = new ArrayList<>();
+            Map<Long, String> fileSha256 = new LinkedHashMap<>();
+            List<FragmentRef> table = new ArrayList<>();
+            for (EvidenceVersion version : evidences.findLatestVersions(incidentId)) {
+                if (!ExtractionStatus.DONE.name().equals(version.getExtractionStatus())) {
+                    continue;
+                }
+                List<String> texts = ChunkJson.maskedTexts(version.getMaskedChunks());
+                int before = table.size();
+                for (int i = 0; i < texts.size(); i++) {
+                    if (texts.get(i) != null) {
+                        table.add(new FragmentRef(version.getId(), i + 1));
+                    }
+                }
+                if (table.size() > before) {
+                    evidenceVersionIds.add(version.getId());
+                    fileSha256.put(version.getId(), version.getSha256());
+                }
+            }
+            if (table.isEmpty()) {
+                return;
+            }
+            String fingerprint = JobKeys.timelineFingerprint(TimelineService.PROMPT_VERSION, fileSha256);
+            String key = JobKeys.timelineKey(incidentId, fingerprint);
+            if (jobs.existsByRequestKey(key)) {
+                return;
+            }
+            String requestData = TimelineRows.requestData(evidenceVersionIds, table);
+            jobs.save(new AiJob(incidentId, JobType.TIMELINE, fingerprint, key, requestData, Hashes.sha256(requestData)));
+        });
+    }
+
+    /** LLM에 보낼 입력. 번호 1..N은 이 호출에서만 쓰고(request_data의 fragments 순서), maskedTexts가 null인 줄은 table에 없다. */
+    private record TimelineInput(List<EvidenceFragment> fragments, int caseYear, MaskingStatus maskingStatus) {
+    }
+
+    private TimelineInput timelineInput(AiJob job, List<Long> evidenceVersionIds, List<FragmentRef> table) {
+        Map<Long, EvidenceVersion> byId = new LinkedHashMap<>();
+        versions.findAllById(evidenceVersionIds).forEach(v -> byId.put(v.getId(), v));
+        // 서류 이름은 서류 종류로 만든다. 파일 이름(original_name)에는 실명이 들어 있을 수 있어 LLM에 보내지 않는다.
+        List<String> names = TimelineRows.documentNames(evidenceVersionIds.stream()
+                .map(id -> byId.get(id).getEvidenceFile().getDocumentType()).toList());
+        Map<Long, String> nameById = new LinkedHashMap<>();
+        Map<Long, List<String>> textsById = new LinkedHashMap<>();
+        boolean dropped = false;
+        for (int i = 0; i < evidenceVersionIds.size(); i++) {
+            long id = evidenceVersionIds.get(i);
+            nameById.put(id, names.get(i));
+            List<String> texts = ChunkJson.maskedTexts(byId.get(id).getMaskedChunks());
+            textsById.put(id, texts);
+            dropped |= texts.contains(null);
+        }
+        List<EvidenceFragment> fragments = new ArrayList<>();
+        for (int i = 0; i < table.size(); i++) {
+            FragmentRef ref = table.get(i);
+            fragments.add(new EvidenceFragment(i + 1, nameById.get(ref.evidenceVersionId()), null, null,
+                    textsById.get(ref.evidenceVersionId()).get(ref.seq() - 1)));
+        }
+        int caseYear = incidents.findById(job.getIncidentId()).orElseThrow().getCreatedAt().getYear();
+        return new TimelineInput(fragments, caseYear, dropped ? MaskingStatus.PARTIAL : MaskingStatus.DONE);
+    }
+
+    private void buildTimeline(AiJob job) {
+        List<Long> evidenceVersionIds = TimelineRows.evidenceVersionIds(job.getRequestData());
+        List<FragmentRef> table = TimelineRows.fragmentTable(job.getRequestData());
+        TimelineInput input = tx.execute(status -> timelineInput(job, evidenceVersionIds, table));
+        List<MaskLabel> labels = labelStore.labels(job.getIncidentId());
+
+        TimelineResult result;
+        try {
+            result = timeline.build(input.fragments(), labels, input.caseYear());
+        } catch (RuntimeException e) {
+            log.error("타임라인 작업 {} LLM 호출 오류", job.getId(), e);
+            failJob(job.getId(), JobError.LLM_ERROR, null, errorData(e));
+            return;
+        }
+        String history = llmHistory(result.calls());
+        if (result.events() == null) {
+            // 거절은 응답이 없어 마지막 호출의 output이 null이다(LlmCall). 그 밖의 실패는 형식 오류다.
+            boolean refused = !result.calls().isEmpty() && result.calls().getLast().output() == null;
+            failJob(job.getId(), refused ? JobError.LLM_REFUSED : JobError.LLM_FORMAT, history,
+                    errorData(result.failReason()));
+            return;
+        }
+
+        String model = result.calls().getLast().model();
+        tx.executeWithoutResult(status -> {
+            Incident incident = incidents.findById(job.getIncidentId()).orElseThrow();
+            Map<String, Object> analysisData = new LinkedHashMap<>();
+            analysisData.put("type", "TIMELINE");
+            analysisData.put("promptVersion", TimelineService.PROMPT_VERSION);
+            analysisData.put("model", model);
+            analysisData.put("evidenceVersionIds", evidenceVersionIds);
+            AiAnalysisVersion analysis = analyses.save(new AiAnalysisVersion(job.getIncidentId(), job.getId(),
+                    analyses.maxVersionNo(job.getIncidentId()) + 1, incident.getVersion(),
+                    JSON.writeValueAsString(analysisData)));
+            // timeline_events에 정렬 컬럼이 없어 TimelineService가 정렬한 순서대로 넣고 id 순으로 읽는다.
+            for (var event : result.events()) {
+                timelineEvents.save(new TimelineEvent(job.getIncidentId(), analysis.getId(),
+                        TimelineRows.occurredAt(event.date(), event.time()),
+                        TimelineRows.precision(event.date(), event.time()), event.displayWhat(),
+                        TimelineRows.evidenceData(event, table)));
+            }
+            jobs.findById(job.getId()).orElseThrow().complete(input.maskingStatus(), history, null, LocalDateTime.now());
+        });
+    }
+
+    private record LlmHistoryItem(String at, String provider, String model, String promptVersion, String input,
+            String output) {
+    }
+
+    // LLM은 마스킹된 입력과 응답 원문을 기록한다(직원-10). 실패한 작업에도 남긴다.
+    private static String llmHistory(List<LlmCall> calls) {
+        return JSON.writeValueAsString(calls.stream().map(c -> new LlmHistoryItem(c.at().toString(), c.provider(),
+                c.model(), c.promptVersion(), c.input(), c.output())).toList());
+    }
+
+    // ---- 실패 저장 ----
+
+    private void failJob(long jobId, JobError errorCode, String history, String resultData) {
+        tx.executeWithoutResult(status -> jobs.findById(jobId).orElseThrow()
+                .fail(errorCode, history, resultData, LocalDateTime.now()));
+    }
+
+    private static String errorData(Exception e) {
+        return errorData(e.getClass().getSimpleName() + ": " + e.getMessage());
+    }
+
+    private static String errorData(String message) {
+        return JSON.writeValueAsString(Map.of("error", message == null ? "" : message));
+    }
+}

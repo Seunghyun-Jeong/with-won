@@ -4,6 +4,7 @@ import com.withwon.integration.ai.TestFiles;
 import com.withwon.integration.ai.client.ClovaOcrClient;
 import com.withwon.integration.ai.client.ClovaOcrParser;
 import com.withwon.integration.ai.dto.ReadLine;
+import com.withwon.integration.ai.dto.ReadResult;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
@@ -37,25 +38,31 @@ class ReadServiceTest {
 
     @Test
     void 전자_PDF는_OCR을_호출하지_않고_PDFBox로_추출한다() throws IOException {
-        List<ReadLine> lines = service.read(TestFiles.pdf("Hello World"));
+        ReadResult result = service.read(TestFiles.pdf("Hello World"));
 
-        assertThat(lines).extracting(ReadLine::text).containsExactly("Hello World");
+        assertThat(result.lines()).extracting(ReadLine::text).containsExactly("Hello World");
+        assertThat(result.reader()).isEqualTo("PDF_TEXT");
+        assertThat(result.ocrCalls()).isZero();
         verify(ocr, never()).recognize(any(), anyString());
     }
 
     @Test
     void 스캔_PDF는_OCR로_보내_줄로_바꾼다() throws IOException {
-        List<ReadLine> lines = service.read(TestFiles.blankPdf(1));
+        ReadResult result = service.read(TestFiles.blankPdf(1));
 
         verify(ocr).recognize(any(), org.mockito.ArgumentMatchers.eq("pdf"));
-        assertThat(lines).extracting(ReadLine::text).containsExactly("How beautiful", "this world is");
+        assertThat(result.reader()).isEqualTo("CLOVA_OCR");
+        assertThat(result.ocrCalls()).isEqualTo(1);
+        assertThat(result.lines()).extracting(ReadLine::text).containsExactly("How beautiful", "this world is");
     }
 
     @Test
     void 열_쪽이_넘는_스캔_PDF는_열_쪽씩_나눠_보내고_쪽_번호를_이어_매긴다() throws IOException {
         ArgumentCaptor<byte[]> sent = ArgumentCaptor.forClass(byte[].class);
 
-        List<ReadLine> lines = service.read(TestFiles.blankPdf(12));
+        ReadResult result = service.read(TestFiles.blankPdf(12));
+        List<ReadLine> lines = result.lines();
+        assertThat(result.ocrCalls()).isEqualTo(2);
 
         verify(ocr, times(2)).recognize(sent.capture(), anyString());
         assertThat(sent.getAllValues()).extracting(ReadServiceTest::pageCount).containsExactly(10, 2);
@@ -65,7 +72,10 @@ class ReadServiceTest {
 
     @Test
     void PNG는_png로_보내고_원본_크기로_비율을_낸다() throws IOException {
-        List<ReadLine> lines = service.read(TestFiles.image("png", 3000, 2000));
+        ReadResult result = service.read(TestFiles.image("png", 3000, 2000));
+        List<ReadLine> lines = result.lines();
+        assertThat(result.reader()).isEqualTo("CLOVA_OCR");
+        assertThat(result.ocrCalls()).isEqualTo(1);
 
         verify(ocr).recognize(any(), org.mockito.ArgumentMatchers.eq("png"));
         assertThat(lines.get(0).bbox().x()).isCloseTo(2713.7295 / 3000, within(1e-9));
