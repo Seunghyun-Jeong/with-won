@@ -20,7 +20,9 @@ import com.withwon.domain.timeline.TimelineEventRepository;
 import com.withwon.global.util.Hashes;
 import com.withwon.integration.ai.dto.CaseKnown;
 import com.withwon.integration.ai.dto.EvidenceFragment;
+import com.withwon.integration.ai.client.TransientCallException;
 import com.withwon.integration.ai.dto.LlmCall;
+import com.withwon.integration.ai.dto.LlmFailure;
 import com.withwon.integration.ai.dto.MaskInput;
 import com.withwon.integration.ai.dto.MaskLabel;
 import com.withwon.integration.ai.dto.MaskResult;
@@ -28,17 +30,19 @@ import com.withwon.integration.ai.dto.ReadResult;
 import com.withwon.integration.ai.dto.TimelineResult;
 import com.withwon.integration.ai.service.TimelineRows.FragmentRef;
 import java.io.IOException;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -59,7 +63,11 @@ import tools.jackson.databind.json.JsonMapper;
  * 다시 분석하지 않는다.
  *
  * <p>LLM 입력은 masked_chunks만 읽어 만든다. 원문(extracted_chunks)이 LLM 쪽 코드로 갈 길이 구조적으로 없게 한 것이다.
- * 일시적 실패 재시도는 직원-8이라 지금은 첫 실패에 FAILED로 끝낸다(retry_count는 0 그대로).
+ *
+ * <p>일시적 실패(TransientCallException: CLOVA, LLM의 시간 초과, 호출 한도 초과, 서버 오류)는 RetryPolicy 횟수까지 다시 시도한다(직원-8).
+ * 워커가 하나라 안에서 sleep하면 30초 동안 다른 사건을 못 돌므로, 작업을 QUEUED로 되돌리고 다른 작업을 먼저 처리한다. 다음 시도 시각은
+ * 컬럼이 없어 finished_at(이 시도가 끝난 시각)부터 간격을 센다. 형식 오류, 거절, 지원하지 않는 파일, 글자 0개는 다시 하지 않는다.
+ * 마스킹 실패도 다시 하지 않는다. 같은 글로 다시 해도 같은 결과다. call_history는 시도마다 이어 붙인다.
  */
 @Service
 public class AiJobService {
@@ -81,11 +89,13 @@ public class AiJobService {
     private final MaskLabelStore labelStore;
     private final TimelineService timeline;
     private final TransactionTemplate tx;
+    private final RetryPolicy retry;
 
     public AiJobService(AiJobRepository jobs, AiEvidenceRepository evidences, EvidenceVersionRepository versions,
             IncidentRepository incidents, AiAnalysisVersionRepository analyses, TimelineEventRepository timelineEvents,
             EvidenceStorage storage, ReadService reader, MaskService masker, CaseKnownReader knownReader,
-            MaskLabelStore labelStore, TimelineService timeline, TransactionTemplate tx) {
+            MaskLabelStore labelStore, TimelineService timeline, TransactionTemplate tx,
+            @Value("${withwon.ai.job-queue.retry-delays}") List<Duration> retryDelays) {
         this.jobs = jobs;
         this.evidences = evidences;
         this.versions = versions;
@@ -99,6 +109,7 @@ public class AiJobService {
         this.labelStore = labelStore;
         this.timeline = timeline;
         this.tx = tx;
+        this.retry = new RetryPolicy(retryDelays);
     }
 
     /** 작업을 만들고 큐가 빌 때까지 처리한다. READ가 끝나며 생긴 TIMELINE도 같은 호출에서 처리한다. */
@@ -117,6 +128,19 @@ public class AiJobService {
         }
     }
 
+    /**
+     * FAILED 작업을 다시 돌린다. 처리는 다음 runOnce가 한다. 같은 행을 되살리는 것은 request_key가 같은 자료와 같은 프롬프트의 멱등 키라
+     * 다시 돌리기도 같은 요청이기 때문이다. 새 행을 만들면 키에 접미사를 붙이고 중복 방지 두 곳(createReadJobs의 키 앞부분 조회,
+     * createTimelineIfReady의 existsByRequestKey)을 고쳐야 한다. 잃는 것은 앞 실패의 error_code와 시각이고 call_history는 이어 붙인다.
+     * READ는 서류가 FAILED인 채로 돌고 성공하면 completeExtraction이 DONE으로 바꾼다. 영구 실패도 막지 않는다(돌릴지는 사람이 정한다).
+     */
+    public void retryFailed(long jobId) {
+        Integer requeued = tx.execute(status -> jobs.requeueFailed(jobId));
+        if (requeued == null || requeued != 1) {
+            throw new IllegalStateException("FAILED 상태인 AI 작업 " + jobId + "이 없어 다시 돌릴 수 없음");
+        }
+    }
+
     private void createReadJobs() {
         tx.executeWithoutResult(status -> {
             for (long id : evidences.findPendingWithoutReadJob(ExtractionStatus.PENDING.name(), READABLE_MIME_TYPES,
@@ -130,13 +154,15 @@ public class AiJobService {
         });
     }
 
-    /** 가장 오래된 대기 작업 하나를 처리한다. 처리할 작업이 없으면 false. */
+    /** 대기 작업 중 시각이 된 가장 오래된 것 하나를 처리한다. 재시도 간격이 안 지난 작업은 건너뛴다. 처리할 작업이 없으면 false. */
     private boolean runNext() {
-        Optional<AiJob> next = jobs.findFirstByStatusOrderByIdAsc(JobStatus.QUEUED);
-        if (next.isEmpty()) {
+        LocalDateTime now = LocalDateTime.now();
+        AiJob next = jobs.findAllByStatusOrderByIdAsc(JobStatus.QUEUED).stream()
+                .filter(j -> retry.due(j.getRetryCount(), j.getFinishedAt(), now)).findFirst().orElse(null);
+        if (next == null) {
             return false;
         }
-        long id = next.get().getId();
+        long id = next.getId();
         Integer claimed = tx.execute(status -> jobs.claim(id, LocalDateTime.now()));
         if (claimed == null || claimed != 1) {
             return true;
@@ -153,7 +179,7 @@ public class AiJobService {
             if (job.getJobType() == JobType.READ) {
                 failRead(job, evidenceVersionId(job), JobError.INTERNAL_ERROR, null, e);
             } else {
-                failJob(id, JobError.INTERNAL_ERROR, null, errorData(e));
+                failJob(job, JobError.INTERNAL_ERROR, null, errorData(e));
             }
         }
         return true;
@@ -181,6 +207,14 @@ public class AiJobService {
         } catch (IllegalArgumentException e) {
             failRead(job, evidenceVersionId, JobError.UNSUPPORTED_FILE, null, e);
             return;
+        } catch (TransientCallException e) {
+            if (retry.canRetry(job.getRetryCount())) {
+                log.warn("서류 버전 {} 텍스트 추출 일시적 실패, 다시 시도 {}회째 대기", evidenceVersionId, job.getRetryCount() + 1, e);
+                retryLater(job, JobError.READ_ERROR, null, errorData(e));
+            } else {
+                failRead(job, evidenceVersionId, JobError.READ_ERROR, null, e);
+            }
+            return;
         } catch (IOException | RuntimeException e) {
             failRead(job, evidenceVersionId, JobError.READ_ERROR, null, e);
             return;
@@ -201,7 +235,8 @@ public class AiJobService {
             versions.findById(evidenceVersionId).orElseThrow()
                     .completeExtraction(ChunkJson.extracted(result), ChunkJson.masked(maskedTexts));
             jobs.findById(job.getId()).orElseThrow()
-                    .complete(maskingStatus, history, labelStore.resultData(newLabels), LocalDateTime.now());
+                    .complete(maskingStatus, appendHistory(job.getCallHistory(), history), labelStore.resultData(newLabels),
+                            LocalDateTime.now());
         });
         createTimelineIfReady(job.getIncidentId());
     }
@@ -211,11 +246,12 @@ public class AiJobService {
     }
 
     // 어떤 이유로 실패하든 서류를 FAILED로 바꿔, 추출 대기 서류가 남아 그 사건의 타임라인을 막지 않게 한다(직원-8).
-    private void failRead(AiJob job, long evidenceVersionId, JobError error, String history, Exception cause) {
+    private void failRead(AiJob job, long evidenceVersionId, JobError error, String newHistory, Exception cause) {
         log.warn("서류 버전 {} 텍스트 추출 실패 {}", evidenceVersionId, error, cause);
         tx.executeWithoutResult(status -> {
             versions.findById(evidenceVersionId).orElseThrow().failExtraction("텍스트 추출 실패: " + error.reason());
-            jobs.findById(job.getId()).orElseThrow().fail(error, history, cause == null ? null : errorData(cause), LocalDateTime.now());
+            jobs.findById(job.getId()).orElseThrow().fail(error, appendHistory(job.getCallHistory(), newHistory),
+                    cause == null ? null : errorData(cause), LocalDateTime.now());
         });
         createTimelineIfReady(job.getIncidentId());
     }
@@ -312,20 +348,23 @@ public class AiJobService {
         TimelineInput input = tx.execute(status -> timelineInput(job, evidenceVersionIds, table));
         List<MaskLabel> labels = labelStore.labels(job.getIncidentId());
 
-        TimelineResult result;
-        try {
-            result = timeline.build(input.fragments(), labels, input.caseYear());
-        } catch (RuntimeException e) {
-            log.error("타임라인 작업 {} LLM 호출 오류", job.getId(), e);
-            failJob(job.getId(), JobError.LLM_ERROR, null, errorData(e));
-            return;
-        }
+        TimelineResult result = timeline.build(input.fragments(), labels, input.caseYear());
         String history = llmHistory(result.calls());
-        if (result.events() == null) {
-            // 거절은 응답이 없어 마지막 호출의 output이 null이다(LlmCall). 그 밖의 실패는 형식 오류다.
-            boolean refused = !result.calls().isEmpty() && result.calls().getLast().output() == null;
-            failJob(job.getId(), refused ? JobError.LLM_REFUSED : JobError.LLM_FORMAT, history,
-                    errorData(result.failReason()));
+        LlmFailure failure = result.failure();
+        if (failure != null) {
+            // 결과가 JobError를 직접 담으면 요약, 태깅 결과까지 ai_jobs 저장 코드를 알게 되어 여기서 매핑한다.
+            JobError error = switch (failure.kind()) {
+                case FORMAT -> JobError.LLM_FORMAT;
+                case REFUSED -> JobError.LLM_REFUSED;
+                case CALL_ERROR -> JobError.LLM_ERROR;
+            };
+            if (failure.retryable() && retry.canRetry(job.getRetryCount())) {
+                log.warn("타임라인 작업 {} LLM 일시적 실패, 다시 시도 {}회째 대기: {}", job.getId(), job.getRetryCount() + 1,
+                        failure.message());
+                retryLater(job, error, history, errorData(failure.message()));
+            } else {
+                failJob(job, error, history, errorData(failure.message()));
+            }
             return;
         }
 
@@ -347,7 +386,8 @@ public class AiJobService {
                         TimelineRows.precision(event.date(), event.time()), event.displayWhat(),
                         TimelineRows.evidenceData(event, table)));
             }
-            jobs.findById(job.getId()).orElseThrow().complete(input.maskingStatus(), history, null, LocalDateTime.now());
+            jobs.findById(job.getId()).orElseThrow().complete(input.maskingStatus(),
+                    appendHistory(job.getCallHistory(), history), null, LocalDateTime.now());
         });
     }
 
@@ -363,9 +403,27 @@ public class AiJobService {
 
     // ---- 실패 저장 ----
 
-    private void failJob(long jobId, JobError errorCode, String history, String resultData) {
-        tx.executeWithoutResult(status -> jobs.findById(jobId).orElseThrow()
-                .fail(errorCode, history, resultData, LocalDateTime.now()));
+    private void failJob(AiJob job, JobError errorCode, String newHistory, String resultData) {
+        tx.executeWithoutResult(status -> jobs.findById(job.getId()).orElseThrow()
+                .fail(errorCode, appendHistory(job.getCallHistory(), newHistory), resultData, LocalDateTime.now()));
+    }
+
+    private void retryLater(AiJob job, JobError errorCode, String newHistory, String resultData) {
+        tx.executeWithoutResult(status -> jobs.findById(job.getId()).orElseThrow()
+                .retryLater(errorCode, appendHistory(job.getCallHistory(), newHistory), resultData, LocalDateTime.now()));
+    }
+
+    // 앞 시도의 기록이 어떤 경로로도 지워지지 않게 이어 붙인다. 이번 시도에 새 기록이 없으면 앞 기록을 그대로 둔다.
+    private static String appendHistory(String previous, String added) {
+        if (previous == null) {
+            return added;
+        }
+        if (added == null) {
+            return previous;
+        }
+        List<JsonNode> merged = new ArrayList<>(JSON.readTree(previous).valueStream().toList());
+        merged.addAll(JSON.readTree(added).valueStream().toList());
+        return JSON.writeValueAsString(merged);
     }
 
     private static String errorData(Exception e) {

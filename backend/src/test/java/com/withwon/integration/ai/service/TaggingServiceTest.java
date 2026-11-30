@@ -9,6 +9,7 @@ import com.withwon.integration.ai.dto.CheckItem;
 import com.withwon.integration.ai.dto.EvidenceFragment;
 import com.withwon.integration.ai.dto.EvidenceStatus;
 import com.withwon.integration.ai.dto.FindingText;
+import com.withwon.integration.ai.dto.LlmFailure;
 import com.withwon.integration.ai.dto.MaskLabel;
 import com.withwon.integration.ai.dto.TagItem;
 import com.withwon.integration.ai.dto.TagResult;
@@ -57,7 +58,7 @@ class TaggingServiceTest {
 
     private TagResult run(String... tags) {
         TagResult result = run(new FakeLlm(answer(tags)));
-        assertThat(result.failReason()).isNull();
+        assertThat(result.failure()).isNull();
         return result;
     }
 
@@ -146,7 +147,7 @@ class TaggingServiceTest {
 
         TagResult result = run(llm);
 
-        assertThat(result.failReason()).isNull();
+        assertThat(result.failure()).isNull();
         assertThat(result.tags()).extracting(TagItem::itemCode).containsExactly("FT_MALICIOUS_APP");
         assertThat(result.calls()).hasSize(2);
         assertThat(llm.inputs.get(1)).contains("형식 오류", "EX_LAWSUIT");
@@ -164,7 +165,8 @@ class TaggingServiceTest {
 
         assertThat(result.tags()).isNull();
         assertThat(result.notFound()).isNull();
-        assertThat(result.failReason()).startsWith("형식 오류");
+        assertThat(result.failure().kind()).isEqualTo(LlmFailure.Kind.FORMAT);
+        assertThat(result.failure().message()).startsWith("형식 오류");
         assertThat(result.calls()).hasSize(3);
     }
 

@@ -2,11 +2,13 @@ package com.withwon.integration.ai.service;
 
 import com.withwon.integration.ai.client.LlmClient;
 import com.withwon.integration.ai.client.LlmRefusedException;
+import com.withwon.integration.ai.client.TransientCallException;
 import com.withwon.integration.ai.dto.Evidence;
 import com.withwon.integration.ai.dto.EvidenceFragment;
 import com.withwon.integration.ai.dto.EvidenceStatus;
 import com.withwon.integration.ai.dto.FindingText;
 import com.withwon.integration.ai.dto.LlmCall;
+import com.withwon.integration.ai.dto.LlmFailure;
 import com.withwon.integration.ai.dto.LlmReply;
 import com.withwon.integration.ai.dto.MaskLabel;
 import java.time.Instant;
@@ -27,9 +29,9 @@ import tools.jackson.databind.json.JsonMapper;
  * fragment ID는 fragment.id 그대로 "#숫자"로 붙여 가명 라벨의 대괄호와 헷갈리지 않게 했다. 마스킹에 실패한 fragment(maskedText null)는 보내지 않는다.
  *
  * <p>실패는 두 층이다. 응답 전체의 JSON 구조가 틀리면 틀린 점을 붙여 {@value #FORMAT_RETRIES}번까지 재요청하고, 그래도 틀리면
- * 실패로 반환한다(직원-8, ai_jobs.error_code=LLM_FORMAT). 구조는 맞는데 항목의 근거나 가명 라벨이 틀리면 작업이 그 항목만 표시하고 남긴다
- * (직원-9 "근거 없음으로 표시"). LLM이 거절하면 같은 텍스트로 재요청해도 같으므로 바로 실패로 반환한다(LLM_REFUSED).
- * 시간 초과 같은 일시적 실패의 재시도는 직원-8이 맡는다.
+ * 실패(FORMAT)로 반환한다(직원-8). 구조는 맞는데 항목의 근거나 가명 라벨이 틀리면 작업이 그 항목만 표시하고 남긴다
+ * (직원-9 "근거 없음으로 표시"). LLM이 거절하면 같은 텍스트로 재요청해도 같으므로 바로 실패(REFUSED)로 반환한다.
+ * 호출이 예외로 끝나면 그때까지의 호출 기록과 함께 CALL_ERROR로 반환하고, 다시 할지는 작업 큐가 retryable로 정한다.
  *
  * <p>응답 구조는 schema로 LLM에 같이 넘겨 Claude처럼 API가 강제할 수 있으면 강제하게 한다. 프롬프트에도 같은 구조를 적어 두는 것은
  * 강제가 없는 LLM을 위해서다(structured outputs는 모든 필드가 required여야 해서 없을 수 있는 필드는 null을 허용한다).
@@ -61,10 +63,10 @@ final class LlmTask {
     }
 
     /**
-     * 작업 한 번의 결과. answer는 형식 검사를 통과한 응답이고, 실패하면 null이고 failReason이 있다.
+     * 작업 한 번의 결과. answer는 형식 검사를 통과한 응답이고, 실패하면 null이고 failure가 있다.
      * verifier와 linker는 이번에 실제로 보낸 마스킹된 텍스트와 매핑 테이블로 만든 것이라 응답의 항목을 검증할 때 쓴다.
      */
-    record Run(JsonNode answer, String failReason, List<LlmCall> calls, EvidenceVerifier verifier, LabelLinker linker) {
+    record Run(JsonNode answer, LlmFailure failure, List<LlmCall> calls, EvidenceVerifier verifier, LabelLinker linker) {
 
         /** 응답 항목 하나의 evidence 필드를 보낸 텍스트와 검증한다 */
         List<Evidence> evidence(JsonNode item) {
@@ -124,7 +126,13 @@ final class LlmTask {
                 reply = llm.complete(system, user, schema);
             } catch (LlmRefusedException e) {
                 calls.add(new LlmCall(at, llm.provider(), null, promptVersion, user, null));
-                return new Run(null, "LLM 거절: " + e.getMessage(), calls, verifier, linker);
+                return new Run(null, new LlmFailure(LlmFailure.Kind.REFUSED, "LLM 거절: " + e.getMessage(), false),
+                        calls, verifier, linker);
+            } catch (RuntimeException e) {
+                calls.add(new LlmCall(at, llm.provider(), null, promptVersion, user, null));
+                return new Run(null, new LlmFailure(LlmFailure.Kind.CALL_ERROR,
+                        e.getClass().getSimpleName() + ": " + e.getMessage(), e instanceof TransientCallException),
+                        calls, verifier, linker);
             }
             String output = reply.text();
             calls.add(new LlmCall(at, llm.provider(), reply.model(), promptVersion, user, output));
@@ -136,7 +144,8 @@ final class LlmTask {
             user = input + "\n\n## 지난 답의 형식 오류\n- " + String.join("\n- ", errors)
                     + "\n지시한 JSON 모양으로만 다시 답하라.";
         }
-        return new Run(null, "형식 오류: " + String.join(", ", errors), calls, verifier, linker);
+        return new Run(null, new LlmFailure(LlmFailure.Kind.FORMAT, "형식 오류: " + String.join(", ", errors), false),
+                calls, verifier, linker);
     }
 
     /** 응답 항목 하나의 텍스트 필드(textField)와 evidence 필드 구조를 보고 틀린 점을 errors에 더한다. at은 오류에 적을 위치다. */

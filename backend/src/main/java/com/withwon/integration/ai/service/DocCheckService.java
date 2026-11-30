@@ -61,7 +61,7 @@ public class DocCheckService {
         LlmTask.Run run = new LlmTask(llm, SYSTEM, schema(documents), PROMPT_VERSION, root -> shapeErrors(root, documents))
                 .run(fragments, labels);
         if (run.answer() == null) {
-            return new DocCheckResult(null, run.failReason(), run.calls());
+            return new DocCheckResult(null, run.failure(), run.calls());
         }
         Map<Long, String> documentOf = sent.stream().collect(toMap(EvidenceFragment::id, EvidenceFragment::document));
         List<JsonNode> answered = run.answer().path("issues").valueStream().toList();

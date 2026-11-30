@@ -64,7 +64,7 @@ public class TimelineService {
     public TimelineResult build(List<EvidenceFragment> fragments, List<MaskLabel> labels, int caseYear) {
         LlmTask.Run run = task.run(fragments, labels);
         if (run.answer() == null) {
-            return new TimelineResult(null, run.failReason(), run.calls());
+            return new TimelineResult(null, run.failure(), run.calls());
         }
         return new TimelineResult(toEvents(run, caseYear), null, run.calls());
     }

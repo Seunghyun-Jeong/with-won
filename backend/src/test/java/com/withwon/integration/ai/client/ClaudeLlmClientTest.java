@@ -3,7 +3,15 @@ package com.withwon.integration.ai.client;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.anthropic.core.JsonValue;
 import com.anthropic.core.ObjectMappers;
+import com.anthropic.core.http.Headers;
+import com.anthropic.errors.AnthropicIoException;
+import com.anthropic.errors.AnthropicRetryableException;
+import com.anthropic.errors.BadRequestException;
+import com.anthropic.errors.InternalServerException;
+import com.anthropic.errors.RateLimitException;
+import com.anthropic.errors.UnauthorizedException;
 import com.anthropic.models.beta.messages.BetaMessage;
 import com.withwon.integration.ai.dto.LlmReply;
 import org.junit.jupiter.api.Test;
@@ -37,5 +45,39 @@ class ClaudeLlmClientTest {
 
         assertThatThrownBy(() -> ClaudeLlmClient.reply(m)).isInstanceOf(LlmRefusedException.class)
                 .hasMessage("cyber");
+    }
+
+    @Test
+    void 호출_한도_초과는_일시적_실패로_바꾼다() {
+        RuntimeException e = RateLimitException.builder().headers(Headers.builder().build())
+                .body(JsonValue.from("rate")).build();
+
+        assertThat(ClaudeLlmClient.translate(e)).isInstanceOf(TransientCallException.class).hasCause(e);
+    }
+
+    @Test
+    void 서버_오류는_일시적_실패로_바꾼다() {
+        RuntimeException e = InternalServerException.builder().statusCode(529).headers(Headers.builder().build())
+                .body(JsonValue.from("overloaded")).build();
+
+        assertThat(ClaudeLlmClient.translate(e)).isInstanceOf(TransientCallException.class).hasCause(e);
+    }
+
+    @Test
+    void 연결_실패와_재시도_가능_오류는_일시적_실패로_바꾼다() {
+        assertThat(ClaudeLlmClient.translate(new AnthropicIoException("연결 실패"))).isInstanceOf(TransientCallException.class);
+        assertThat(ClaudeLlmClient.translate(new AnthropicRetryableException("재시도")))
+                .isInstanceOf(TransientCallException.class);
+    }
+
+    @Test
+    void 키_오류나_잘못된_요청은_다시_해도_같으므로_그대로_던진다() {
+        RuntimeException unauthorized = UnauthorizedException.builder().headers(Headers.builder().build())
+                .body(JsonValue.from("key")).build();
+        RuntimeException badRequest = BadRequestException.builder().headers(Headers.builder().build())
+                .body(JsonValue.from("bad")).build();
+
+        assertThat(ClaudeLlmClient.translate(unauthorized)).isSameAs(unauthorized);
+        assertThat(ClaudeLlmClient.translate(badRequest)).isSameAs(badRequest);
     }
 }

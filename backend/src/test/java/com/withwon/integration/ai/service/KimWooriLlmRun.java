@@ -11,6 +11,7 @@ import com.withwon.integration.ai.dto.Evidence;
 import com.withwon.integration.ai.dto.EvidenceStatus;
 import com.withwon.integration.ai.dto.FindingText;
 import com.withwon.integration.ai.dto.LlmCall;
+import com.withwon.integration.ai.dto.LlmFailure;
 import com.withwon.integration.ai.dto.SummaryResult;
 import com.withwon.integration.ai.dto.TagResult;
 import com.withwon.integration.ai.dto.TimelineEvent;
@@ -45,8 +46,8 @@ class KimWooriLlmRun {
                 .addCompForm();
     }
 
-    private static StringBuilder calls(String failReason, List<LlmCall> calls) {
-        StringBuilder sb = new StringBuilder("실패: " + failReason + "\n");
+    private static StringBuilder calls(LlmFailure failure, List<LlmCall> calls) {
+        StringBuilder sb = new StringBuilder("실패: " + (failure == null ? null : failure.message()) + "\n");
         for (LlmCall c : calls) {
             sb.append("\n== 호출 ").append(c.provider()).append(' ').append(c.model()).append(' ').append(c.promptVersion())
                     .append("\n-- 보낸 텍스트\n").append(c.input()).append("\n-- 응답\n").append(c.output()).append('\n');
@@ -79,7 +80,7 @@ class KimWooriLlmRun {
 
         TimelineResult result = new TimelineService(new ClaudeLlmClient(key())).build(kim.fragments, kim.labels, 2026);
 
-        StringBuilder sb = calls(result.failReason(), result.calls());
+        StringBuilder sb = calls(result.failure(), result.calls());
         if (result.events() != null) {
             Map<EvidenceStatus, Long> counts = result.events().stream()
                     .collect(Collectors.groupingBy(TimelineEvent::status, Collectors.counting()));
@@ -93,7 +94,7 @@ class KimWooriLlmRun {
             }
         }
         save("llm-timeline-kim-woori", sb);
-        assertThat(result.failReason()).isNull();
+        assertThat(result.failure()).isNull();
     }
 
     @Test
@@ -102,7 +103,7 @@ class KimWooriLlmRun {
 
         SummaryResult result = new SummaryService(new ClaudeLlmClient(key())).summarize(kim.fragments, kim.labels);
 
-        StringBuilder sb = calls(result.failReason(), result.calls());
+        StringBuilder sb = calls(result.failure(), result.calls());
         if (result.sentences() != null) {
             for (String kind : List.of("요약", "확인 필요")) {
                 List<FindingText> items = kind.equals("요약") ? result.sentences() : result.checks();
@@ -113,7 +114,7 @@ class KimWooriLlmRun {
             }
         }
         save("llm-summary-kim-woori", sb);
-        assertThat(result.failReason()).isNull();
+        assertThat(result.failure()).isNull();
     }
 
     @Test
@@ -122,7 +123,7 @@ class KimWooriLlmRun {
 
         TagResult result = new TaggingService(new ClaudeLlmClient(key())).tag(TestFiles.TAG_ITEMS, kim.fragments, kim.labels);
 
-        StringBuilder sb = calls(result.failReason(), result.calls());
+        StringBuilder sb = calls(result.failure(), result.calls());
         if (result.tags() != null) {
             Map<EvidenceStatus, Long> counts = result.tags().stream()
                     .collect(Collectors.groupingBy(t -> t.finding().status(), Collectors.counting()));
@@ -131,7 +132,7 @@ class KimWooriLlmRun {
             result.tags().forEach(t -> appendFinding(sb, t.itemCode() + " ", t.finding()));
         }
         save("llm-tagging-kim-woori", sb);
-        assertThat(result.failReason()).isNull();
+        assertThat(result.failure()).isNull();
     }
 
     @Test
@@ -140,7 +141,7 @@ class KimWooriLlmRun {
 
         DocCheckResult result = new DocCheckService(new ClaudeLlmClient(key())).check(kim.fragments, kim.labels);
 
-        StringBuilder sb = calls(result.failReason(), result.calls());
+        StringBuilder sb = calls(result.failure(), result.calls());
         if (result.documents() != null) {
             for (DocCheck d : result.documents()) {
                 sb.append("\n== ").append(d.document()).append(d.needsSupplement() ? " 보완 필요" : " 갖춤")
@@ -150,6 +151,6 @@ class KimWooriLlmRun {
             }
         }
         save("llm-doc-check-kim-woori", sb);
-        assertThat(result.failReason()).isNull();
+        assertThat(result.failure()).isNull();
     }
 }
