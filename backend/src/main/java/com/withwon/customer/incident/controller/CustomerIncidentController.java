@@ -127,11 +127,18 @@ public class CustomerIncidentController {
         boolean includeAll = requestedIncludes.isEmpty();
         var incident = customerIncidentService.findCustomerIncident(principal.userId(), incidentId)
                 .orElseThrow(IncidentNotFoundException::new);
-        var applications = customerIncidentService
+        var incidentApplications = customerIncidentService
                 .findCustomerApplications(principal.userId(), incidentId)
                 .stream()
                 .filter(application -> applicationId == null || applicationId.equals(application.getId()))
+                .toList();
+        var applications = incidentApplications
+                .stream()
                 .map(com.withwon.customer.intake.controller.CreatedApplicationResponse::from)
+                .toList();
+        var results = incidentApplications
+                .stream()
+                .map(CustomerIncidentResultResponse::from)
                 .toList();
         var consents = customerIncidentService.findCustomerConsents(principal.userId(), incidentId)
                 .stream()
@@ -168,7 +175,7 @@ public class CustomerIncidentController {
                 : java.util.List.<CustomerIncidentFormVersionResponse>of();
         return ResponseEntity.ok(CustomerIncidentDetailResponse.from(
                 incident, applications, consents, supplementRequests, amendmentRequests, refundResults,
-                evidenceFiles, incidentTransactions, applicationFormVersions));
+                results, evidenceFiles, incidentTransactions, applicationFormVersions));
     }
 
     private Set<String> normalizeIncludes(Set<String> include) {

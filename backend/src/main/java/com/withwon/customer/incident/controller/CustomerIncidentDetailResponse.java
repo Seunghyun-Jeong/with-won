@@ -22,6 +22,7 @@ public record CustomerIncidentDetailResponse(
         List<CustomerIncidentSupplementResponse> supplementRequests,
         List<CustomerIncidentAmendmentResponse> amendmentRequests,
         List<CustomerIncidentRefundResponse> refundResults,
+        List<CustomerIncidentResultResponse> results,
         List<CustomerIncidentEvidenceResponse> evidenceFiles,
         List<CustomerIncidentDocumentChecklistItem> documentChecklist,
         CustomerIncidentProgress progress,
@@ -43,6 +44,7 @@ public record CustomerIncidentDetailResponse(
                                                       List<CustomerIncidentSupplementResponse> supplementRequests,
                                                       List<CustomerIncidentAmendmentResponse> amendmentRequests,
                                                       List<CustomerIncidentRefundResponse> refundResults,
+                                                      List<CustomerIncidentResultResponse> results,
                                                       List<CustomerIncidentEvidenceResponse> evidenceFiles,
                                                       List<CustomerIncidentTransactionResponse> incidentTransactions,
                                                       List<CustomerIncidentFormVersionResponse> applicationFormVersions) {
@@ -87,6 +89,7 @@ public record CustomerIncidentDetailResponse(
                 supplementRequests,
                 amendmentRequests,
                 refundResults,
+                results,
                 evidenceFiles,
                 documentChecklist,
                 progress,

@@ -8,6 +8,7 @@ import com.withwon.customer.transaction.service.CustomerTransactionService;
 import com.withwon.domain.customer.Customer;
 import com.withwon.domain.evidence.EvidenceFile;
 import com.withwon.domain.evidence.EvidenceQueryService;
+import com.withwon.domain.application.Application;
 import com.withwon.domain.incident.CustomerIncidentService;
 import com.withwon.domain.incident.Incident;
 import com.withwon.domain.transaction.TransactionSearchProjection;
@@ -119,6 +120,7 @@ class CustomerIncidentControllerTest {
         assertEquals(List.of(), result.getBody().supplementRequests());
         assertEquals(List.of(), result.getBody().amendmentRequests());
         assertEquals(List.of(), result.getBody().refundResults());
+        assertEquals(List.of(), result.getBody().results());
         assertEquals(List.of(), result.getBody().evidenceFiles());
         assertEquals(5, result.getBody().documentChecklist().size());
         assertEquals(List.of("RELIEF_APPLICATION", "ID_CARD", "INCIDENT_CONFIRMATION",
@@ -214,5 +216,32 @@ class CustomerIncidentControllerTest {
         assertEquals(1, result.getBody().progress().completed());
         assertEquals(5, result.getBody().progress().total());
         assertEquals(20, result.getBody().progress().percent());
+    }
+
+    @Test
+    void exposesApplicationStatusAsCustomerResultWithoutFinancialDetails() {
+        Incident incident = mock(Incident.class);
+        Customer customer = mock(Customer.class);
+        Application application = mock(Application.class);
+        when(incident.getId()).thenReturn(10L);
+        when(incident.getCustomer()).thenReturn(customer);
+        when(application.getId()).thenReturn(101L);
+        when(application.getApplicationType()).thenReturn("RELIEF");
+        when(application.getStatus()).thenReturn("PAID");
+        when(incidentService.findCustomerIncident(7L, 10L)).thenReturn(Optional.of(incident));
+        when(incidentService.findCustomerApplications(7L, 10L)).thenReturn(List.of(application));
+        when(incidentService.findCustomerConsents(7L, 10L)).thenReturn(List.of());
+        when(incidentService.findCustomerSupplementRequests(7L, 10L)).thenReturn(List.of());
+        when(incidentService.findCustomerAmendmentRequests(7L, 10L)).thenReturn(List.of());
+        when(incidentService.findCustomerRefundResults(7L, 10L)).thenReturn(List.of());
+        when(incidentService.findCustomerIncidentTransactions(7L, 10L)).thenReturn(List.of());
+        when(incidentService.findCustomerApplicationFormVersions(7L, 10L)).thenReturn(List.of());
+        when(evidenceQueryService.findIncidentEvidenceFiles(7L, 10L)).thenReturn(List.of());
+
+        var result = controller.detail(authentication, 10L, null, null, null);
+
+        assertEquals(1, result.getBody().results().size());
+        assertEquals(101L, result.getBody().results().getFirst().applicationId());
+        assertEquals("PAID", result.getBody().results().getFirst().status());
     }
 }
