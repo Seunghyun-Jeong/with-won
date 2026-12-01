@@ -1,0 +1,70 @@
+"use client";
+
+import { useEffect, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { employeeRequest, isDemo, login, logout } from "./employee-service";
+import { prototype } from "./figma-links";
+import styles from "./page.module.css";
+
+export function LogoutButton() {
+  const router = useRouter();
+  return <button type="button" onClick={async () => {
+    try {
+      await logout();
+    } catch {
+      // The local session is cleared by logout even if the server is unreachable.
+    } finally {
+      router.replace("/login");
+    }
+  }}>로그아웃</button>;
+}
+
+export function EmployeeName() {
+  const [name, setName] = useState("");
+  useEffect(() => {
+    if (isDemo) return;
+    const controller = new AbortController();
+    employeeRequest<{ profile: { name: string } }>("auth/session", { signal: controller.signal })
+      .then(({ profile }) => setName(profile.name))
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
+  return <span>{isDemo ? "김다은 님" : name ? `${name} 님` : "직원"}</span>;
+}
+
+export function LoginForm() {
+  const router = useRouter();
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    setPending(true);
+    setFailed(false);
+    try {
+      await login(String(fields.get("loginId")).trim(), String(fields.get("password")));
+      router.replace("/");
+    } catch {
+      setFailed(true);
+      setPending(false);
+    }
+  }
+
+  return (
+    <form className={styles.loginCard} onSubmit={submit}>
+      <div className={styles.loginIntro}>
+        <h1>직원 로그인</h1>
+        <p>업무 시스템 이용을 위해 로그인해 주세요.</p>
+      </div>
+      <label>직원 ID<input name="loginId" autoComplete="username" placeholder="직원 ID를 입력하세요" required /></label>
+      <label>비밀번호<input name="password" type="password" autoComplete="current-password" placeholder="비밀번호를 입력하세요" required /></label>
+      <button type="submit" disabled={pending}>로그인</button>
+      {failed && <p role="alert">직원 ID와 비밀번호를 확인해 주세요.</p>}
+      <div className={styles.loginHelp}>
+        <a href={prototype("509:549")}>계정·비밀번호 문의</a>
+        <a href={prototype("509:549")}>헬프데스크</a>
+      </div>
+    </form>
+  );
+}

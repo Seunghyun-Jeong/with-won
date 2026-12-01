@@ -1,0 +1,54 @@
+import type { EmployeeIncidentListResponse } from "./incident-data";
+
+export const isDemo = process.env.NEXT_PUBLIC_EMPLOYEE_API_ENABLED !== "true";
+const tokenKey = "withwon.employee.accessToken";
+
+export class EmployeeApiError extends Error {
+  constructor(readonly status: number) {
+    super(`Employee API: ${status}`);
+  }
+}
+
+export async function employeeRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = sessionStorage.getItem(tokenKey);
+  const headers = new Headers(init.headers);
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  const response = await fetch(`/api/v1/${path}`, { ...init, headers });
+  if (!response.ok) throw new EmployeeApiError(response.status);
+  if (response.status === 204) return undefined as T;
+  return response.json();
+}
+
+export async function listEmployeeIncidents(filters: URLSearchParams, signal: AbortSignal) {
+  const query = new URLSearchParams(filters);
+  query.set("size", "100");
+  const loadPage = (page: number) => {
+    query.set("page", String(page));
+    return employeeRequest<EmployeeIncidentListResponse>(`employee/incidents?${query}`, { signal });
+  };
+  const first = await loadPage(0);
+  const items = [...first.content];
+  for (let page = 1; page < first.pagination.totalPages; page++) {
+    const next = await loadPage(page);
+    items.push(...next.content);
+  }
+  return { ...first, content: items };
+}
+
+export async function login(loginId: string, password: string) {
+  if (isDemo) return;
+  const { accessToken } = await employeeRequest<{ accessToken: string }>("auth/employee/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ loginId, password }),
+  });
+  sessionStorage.setItem(tokenKey, accessToken);
+}
+
+export async function logout() {
+  try {
+    if (!isDemo) await employeeRequest("auth/logout", { method: "POST" });
+  } finally {
+    sessionStorage.removeItem(tokenKey);
+  }
+}
