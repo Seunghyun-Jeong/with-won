@@ -35,7 +35,7 @@ public class CustomerSupplementResponseController {
             @Valid @RequestBody SupplementResponseRequest request) {
         AuthSessionService.SessionPrincipal principal =
                 (AuthSessionService.SessionPrincipal) authentication.getPrincipal();
-        var response = supplementResponseService.submit(
+        var response = supplementResponseService.submitWithResult(
                 principal.userId(), supplementRequestId, request, idempotencyKey);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(SupplementResponseResult.from(response));

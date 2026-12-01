@@ -36,14 +36,16 @@ class CustomerSupplementResponseControllerTest {
         when(response.getId()).thenReturn(101L);
         when(response.getSupplementRequestId()).thenReturn(55L);
         when(response.getSubmittedAt()).thenReturn(java.time.LocalDateTime.now());
-        when(service.submit(eq(7L), eq(55L), eq(new SupplementResponseRequest(
-                "message", null, null)), eq("key-1"))).thenReturn(response);
+        var submission = new CustomerSupplementResponseService.SubmissionResult(
+                response, java.util.List.of(201L), 3L);
+        when(service.submitWithResult(eq(7L), eq(55L), eq(new SupplementResponseRequest(
+                null, "message", null, 3L)), eq("key-1"))).thenReturn(submission);
 
         var result = controller.submit(authentication, 55L, "key-1",
-                new SupplementResponseRequest("message", null, null));
+                new SupplementResponseRequest(null, "message", null, 3L));
 
         assertEquals(HttpStatus.CREATED, result.getStatusCode());
-        verify(service).submit(7L, 55L,
-                new SupplementResponseRequest("message", null, null), "key-1");
+        verify(service).submitWithResult(7L, 55L,
+                new SupplementResponseRequest(null, "message", null, 3L), "key-1");
     }
 }
