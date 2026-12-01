@@ -56,6 +56,10 @@ public class SupplementRequest {
         return id;
     }
 
+    public Long getIncidentId() {
+        return incident.getId();
+    }
+
     public boolean isRefundTarget() {
         return refundTarget;
     }

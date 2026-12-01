@@ -80,6 +80,16 @@ public class CustomerSupplementResponseService {
                 LocalDateTime.now(), idempotencyKey, requestHash));
     }
 
+    @Transactional
+    public SupplementResponse submit(Long customerId, Long supplementRequestId,
+                                     SupplementResponseRequest request, String idempotencyKey) {
+        var supplementRequest = requestRepository
+                .findByIdAndIncident_Customer_Id(supplementRequestId, customerId)
+                .orElseThrow(SupplementRequestNotFoundException::new);
+        return submit(customerId, supplementRequest.getIncidentId(), supplementRequestId,
+                request, idempotencyKey);
+    }
+
     private void requireIds(Long customerId, Long incidentId, Long supplementRequestId) {
         if (customerId == null || incidentId == null || supplementRequestId == null) {
             throw new IllegalArgumentException("customerId, incidentId and supplementRequestId are required.");

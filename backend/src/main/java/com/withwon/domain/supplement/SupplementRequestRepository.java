@@ -10,4 +10,7 @@ public interface SupplementRequestRepository extends JpaRepository<SupplementReq
 
     java.util.Optional<SupplementRequest> findByIdAndIncident_IdAndIncident_Customer_Id(
             Long id, Long incidentId, Long customerId);
+
+    java.util.Optional<SupplementRequest> findByIdAndIncident_Customer_Id(
+            Long id, Long customerId);
 }
