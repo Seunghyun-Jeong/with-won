@@ -6,6 +6,7 @@ import com.withwon.customer.incident.service.CustomerIncidentDraftUpdateService;
 import com.withwon.customer.incident.service.CustomerSupplementResponseService;
 import com.withwon.customer.transaction.service.CustomerTransactionService;
 import com.withwon.domain.customer.Customer;
+import com.withwon.domain.evidence.EvidenceFile;
 import com.withwon.domain.evidence.EvidenceQueryService;
 import com.withwon.domain.incident.CustomerIncidentService;
 import com.withwon.domain.incident.Incident;
@@ -119,6 +120,14 @@ class CustomerIncidentControllerTest {
         assertEquals(List.of(), result.getBody().amendmentRequests());
         assertEquals(List.of(), result.getBody().refundResults());
         assertEquals(List.of(), result.getBody().evidenceFiles());
+        assertEquals(5, result.getBody().documentChecklist().size());
+        assertEquals(List.of("RELIEF_APPLICATION", "ID_CARD", "INCIDENT_CONFIRMATION",
+                        "TRANSFER_HISTORY", "PRIVACY_CONSENT"),
+                result.getBody().documentChecklist().stream()
+                        .map(item -> item.documentType())
+                        .toList());
+        org.junit.jupiter.api.Assertions.assertTrue(result.getBody().documentChecklist().stream()
+                .allMatch(item -> item.required() && !item.submitted()));
         assertEquals(List.of(), result.getBody().incidentTransactions());
         assertEquals(List.of(), result.getBody().applicationFormVersions());
         assertEquals(null, result.getBody().confirmedFormVersionId());
@@ -171,5 +180,33 @@ class CustomerIncidentControllerTest {
                 () -> controller.detail(authentication, 10L, null, 0L, null));
         assertThrows(IllegalArgumentException.class,
                 () -> controller.detail(authentication, 10L, null, null, 0L));
+    }
+
+    @Test
+    void marksSubmittedCustomerDocumentsInChecklist() {
+        Incident incident = mock(Incident.class);
+        Customer customer = mock(Customer.class);
+        EvidenceFile evidenceFile = mock(EvidenceFile.class);
+        when(incident.getId()).thenReturn(10L);
+        when(incident.getCustomer()).thenReturn(customer);
+        when(evidenceFile.getDocumentType()).thenReturn("ID_CARD");
+        when(evidenceQueryService.findIncidentEvidenceFiles(7L, 10L))
+                .thenReturn(List.of(evidenceFile));
+        when(incidentService.findCustomerIncident(7L, 10L)).thenReturn(Optional.of(incident));
+        when(incidentService.findCustomerApplications(7L, 10L)).thenReturn(List.of());
+        when(incidentService.findCustomerConsents(7L, 10L)).thenReturn(List.of());
+        when(incidentService.findCustomerSupplementRequests(7L, 10L)).thenReturn(List.of());
+        when(incidentService.findCustomerAmendmentRequests(7L, 10L)).thenReturn(List.of());
+        when(incidentService.findCustomerRefundResults(7L, 10L)).thenReturn(List.of());
+        when(incidentService.findCustomerIncidentTransactions(7L, 10L)).thenReturn(List.of());
+        when(incidentService.findCustomerApplicationFormVersions(7L, 10L)).thenReturn(List.of());
+
+        var result = controller.detail(authentication, 10L, null, null, null);
+
+        var idCard = result.getBody().documentChecklist().stream()
+                .filter(item -> "ID_CARD".equals(item.documentType()))
+                .findFirst()
+                .orElseThrow();
+        org.junit.jupiter.api.Assertions.assertTrue(idCard.submitted());
     }
 }
