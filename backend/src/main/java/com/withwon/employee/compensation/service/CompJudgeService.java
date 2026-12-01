@@ -154,8 +154,14 @@ public class CompJudgeService {
         AnswerSide side = side(item, answer);
         Status base = status(item.judgeBy(), !evidence.isEmpty(), access);
         Status judged = side == AnswerSide.HIT ? status(item.judgeBy(), true, access) : base;
-        boolean mismatch = (base == Status.APPLIES && side == AnswerSide.MISS) || (base == Status.NOT_APPLIES && side == AnswerSide.HIT);
+        boolean mismatch = answerMismatch(item, answer, base);
         return new Line(item.code(), tx == null ? null : tx.id(), judged, mismatch, evidence, answer, access);
+    }
+
+    /** 응답 불일치 규칙. base는 신청서 응답을 뺀 판정이고(담당자가 확정한 값도 같은 자리에 쓴다), 해당과 비해당이 응답과 서로 반대일 때만 true다. */
+    public static boolean answerMismatch(CheckItem item, String answer, Status base) {
+        AnswerSide side = side(item, answer);
+        return (base == Status.APPLIES && side == AnswerSide.MISS) || (base == Status.NOT_APPLIES && side == AnswerSide.HIT);
     }
 
     /** docEvidence는 검증된 서류 태그나 해당 응답이 있는지. MANUAL은 해당 응답만 근거다. */
