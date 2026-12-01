@@ -116,6 +116,23 @@ class CustomerIncidentControllerTest {
         var result = controller.detail(authentication, 10L);
 
         assertEquals(HttpStatus.OK, result.getStatusCode());
+        assertEquals(List.of(), result.getBody().applications());
+        assertEquals(List.of(), result.getBody().consents());
+        assertEquals(List.of(), result.getBody().supplementRequests());
+        assertEquals(List.of(), result.getBody().amendmentRequests());
+        assertEquals(List.of(), result.getBody().refundResults());
+        assertEquals(List.of(), result.getBody().evidenceFiles());
+        assertEquals(List.of(), result.getBody().incidentTransactions());
+        assertEquals(List.of(), result.getBody().applicationFormVersions());
+        assertEquals(null, result.getBody().confirmedFormVersionId());
         verify(incidentService).findCustomerIncident(7L, 10L);
+        verify(incidentService).findCustomerApplications(7L, 10L);
+        verify(incidentService).findCustomerConsents(7L, 10L);
+        verify(incidentService).findCustomerSupplementRequests(7L, 10L);
+        verify(incidentService).findCustomerAmendmentRequests(7L, 10L);
+        verify(incidentService).findCustomerRefundResults(7L, 10L);
+        verify(incidentService).findCustomerIncidentTransactions(7L, 10L);
+        verify(incidentService).findCustomerApplicationFormVersions(7L, 10L);
+        verify(evidenceQueryService).findIncidentEvidenceFiles(7L, 10L);
     }
 }
