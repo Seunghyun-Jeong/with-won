@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import styles from "./page.module.css";
+import Link from "next/link";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
@@ -20,7 +22,22 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable}`}>
-      <body>{children}</body>
+      <body>
+        <div className={styles.page}>
+        <header className={styles.appHeader}>
+        <span>우리은행 직원 시스템</span>
+        <button type="button">로그아웃</button>
+      </header>
+        <div className={styles.pageBody}>
+          <nav aria-label="주 메뉴">
+          <Link href="/" className={styles.activeNavLink}>
+            사건 목록
+          </Link>
+        </nav>
+        {children}
+        </div>
+        </div>
+        </body>
     </html>
   );
 }

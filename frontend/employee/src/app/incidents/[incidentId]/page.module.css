@@ -1,0 +1,159 @@
+
+
+.header{
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.summary{
+    display : grid;
+    grid-template-columns: repeat(4, 1fr);
+    margin-top: 24px;
+    padding: 12px 16px;
+    border: 1px solid #d9e4ef;
+    border-radius: 12px;
+    background-color: #fff;
+}
+
+.main{
+    padding: 24px 28px;
+    background-color: #f3f7fc;
+    min-height: 100vh;
+    box-sizing: border-box;
+    flex :1;
+    min-width: 0;
+}
+
+.summaryLabel{
+    font-size: 12px;
+    color: #61788b;
+}
+
+.summaryValue{
+    font-size: 16px;
+    font-weight: 700;
+    color: #1a3047;
+}
+
+.summary > div + div{
+    border-left: 1px solid #d9e4ef;
+    padding-left: 16px;
+}
+
+.content{
+    display: grid;
+    grid-template-columns: 2.6fr 1fr;
+    gap : 16px;
+    margin-top: 16px;
+    align-items: start;
+}
+
+.panel{
+    background-color: #fff;
+    border: 1px solid #d9e4ef;
+    border-radius: 12px;
+    padding: 16px;
+}
+
+.panelHeader{
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.procedureRow{
+    display : flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+
+.column{
+    display: grid;
+    gap : 16px;
+}
+
+.detailTable{
+    width: 100%;
+    margin-top: 12px;
+}
+
+.detailTable th{
+    background-color: #eef4fa;
+    text-align: left;
+    padding: 8px 12px;
+}
+
+.detailTable td{
+    padding: 12px;
+    color : #50677c;
+}
+
+.actionGrid{
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap : 8px;
+    margin-top: 12px;
+}
+
+.actionGrid > button{
+    min-height: 34px;
+    padding : 6px 8px;
+    background-color: #fff;
+    border: 1px solid #d9e4ef;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #50677c;
+}
+
+.actionGrid > .primaryAction{
+    background-color: #0067ad;
+    border-color : #0067ad;
+    color : #fff;
+}
+
+.headerActions{
+    display: flex;
+    align-items: center;
+    gap : 8px;
+    justify-content: flex-end;
+}
+
+.headerActions > a, .headerActions > button, .panelHeader > button{
+    height: 35px;
+    padding : 0 12px;
+    border : 1px solid #d9e4ef;
+    border-radius: 7px;
+    font-size: 13px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.headerActions > a, .panelHeader > button, .headerActions > button {
+    background-color: #fff;
+    color: #0067ad;
+}
+
+.headerActions > .primaryAction {
+    background-color: #0067ad;
+    border-color: #0067ad;
+    color: #fff;
+}
+
+@media (max-width:900px){
+    .content{
+        grid-template-columns: 1fr;
+    }
+    .header{
+        flex-direction: column;
+        align-items: flex-start;
+        gap : 12px;
+    }
+    .header .headerActions{
+        flex-wrap: wrap;
+        justify-content: flex-start;
+    }
+}
