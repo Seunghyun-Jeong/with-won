@@ -184,7 +184,9 @@ class EmployeeReviewControllerTest {
         String evidence = "[{\"evidenceVersionId\":11,\"seq\":1,\"quote\":\"사건사고사실확인원\",\"verified\":true}]";
         when(data.get(7L, 1L, "EVIDENCE")).thenReturn(new ReviewDataResponse(
                 List.of(new ReviewDataResponse.EvidenceFileItem(5, "OTHER", "CUSTOMER", 11)),
-                List.of(new ReviewDataResponse.Classification(5, 11, 21, "POLICE_REPORT", "제목이 확인원이다", "VERIFIED", evidence, false))));
+                List.of(new ReviewDataResponse.Classification(5, 11, 21, "POLICE_REPORT", "제목이 확인원이다", "VERIFIED", evidence, false)),
+                List.of(new ReviewDataResponse.DocumentCheckItem(5, 11, 40, true,
+                        List.of(new ReviewDataResponse.DocumentIssue("빈 칸이 있다", "VERIFIED", evidence)), true))));
 
         mvc.perform(get(DATA_URL).header("Authorization", EMPLOYEE))
                 .andExpect(status().isOk())
@@ -197,7 +199,15 @@ class EmployeeReviewControllerTest {
                 .andExpect(jsonPath("$.classifications[0].reason").value("제목이 확인원이다"))
                 .andExpect(jsonPath("$.classifications[0].status").value("VERIFIED"))
                 .andExpect(jsonPath("$.classifications[0].evidence[0].seq").value(1))
-                .andExpect(jsonPath("$.classifications[0].decided").value(false));
+                .andExpect(jsonPath("$.classifications[0].decided").value(false))
+                .andExpect(jsonPath("$.documentChecks[0].evidenceFileId").value(5))
+                .andExpect(jsonPath("$.documentChecks[0].evidenceVersionId").value(11))
+                .andExpect(jsonPath("$.documentChecks[0].analysisVersionId").value(40))
+                .andExpect(jsonPath("$.documentChecks[0].needsSupplement").value(true))
+                .andExpect(jsonPath("$.documentChecks[0].outdated").value(true))
+                .andExpect(jsonPath("$.documentChecks[0].issues[0].text").value("빈 칸이 있다"))
+                .andExpect(jsonPath("$.documentChecks[0].issues[0].status").value("VERIFIED"))
+                .andExpect(jsonPath("$.documentChecks[0].issues[0].evidence[0].seq").value(1));
         verify(data).get(7L, 1L, "EVIDENCE");
     }
 

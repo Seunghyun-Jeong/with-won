@@ -8,13 +8,15 @@ import com.withwon.domain.review.ReviewRequestInvalidException;
 import com.withwon.employee.review.controller.ReviewDataResponse;
 import com.withwon.integration.ai.service.AnalysisQueryService;
 import com.withwon.integration.ai.service.AnalysisQueryService.Classified;
+import com.withwon.integration.ai.service.AnalysisQueryService.DocChecked;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 검수 화면 자료 조회(명세 EMP-11)의 서류 구역. 담당자 확인 뒤 사건의 서류 파일마다 최신 버전과, 그 버전의 가장 최근 AI 분류 제안(직원-5)을 준다.
+ * 검수 화면 자료 조회(명세 EMP-11)의 서류 구역. 담당자 확인 뒤 사건의 서류 파일마다 최신 버전과, 그 버전의 가장 최근 AI 분류 제안(직원-5)과 AI 서류 점검 결과(직원-24)를 준다.
  * 거래 구역(TRANSACTION)은 아직 없어 400이다.
  */
 @Service
@@ -49,6 +51,32 @@ public class ReviewDataService {
                             c.suggestion().documentType(), c.suggestion().reason(), c.suggestion().status(),
                             c.suggestion().evidence(), EvidenceFile.CLASSIFICATION_SOURCE_EMPLOYEE
                                     .equals(v.getEvidenceFile().getClassificationSource()));
-                }).toList());
+                }).toList(),
+                documentChecks(incidentId, latest));
+    }
+
+    /**
+     * 점검한 서류 버전이 그 서류 파일의 최신이 아니면 outdated로 남긴다(옛 버전 결과를 빼면 AI 결과가 없는 것과 같아진다).
+     * 서류 버전이 사건의 서류에 없으면 저장 자료가 어긋난 것이라 예외다.
+     */
+    private List<ReviewDataResponse.DocumentCheckItem> documentChecks(Long incidentId, List<EvidenceVersion> latest) {
+        DocChecked checked = queries.docChecks(incidentId).orElse(null);
+        if (checked == null) {
+            return List.of();
+        }
+        Map<Long, Long> fileIdByVersion = new HashMap<>();
+        evidences.findAllVersions(incidentId).forEach(v -> fileIdByVersion.put(v.getId(), v.getEvidenceFile().getId()));
+        Map<Long, Long> latestVersionByFile = new HashMap<>();
+        latest.forEach(v -> latestVersionByFile.put(v.getEvidenceFile().getId(), v.getId()));
+        return checked.documents().stream().map(d -> {
+            Long fileId = fileIdByVersion.get(d.evidenceVersionId());
+            if (fileId == null) {
+                throw new IllegalStateException("서류 점검 결과의 서류 버전이 사건에 없다: " + d.evidenceVersionId());
+            }
+            boolean outdated = !checked.latestJob() || latestVersionByFile.get(fileId) != d.evidenceVersionId();
+            return new ReviewDataResponse.DocumentCheckItem(fileId, d.evidenceVersionId(), checked.version().getId(), d.needsSupplement(),
+                    d.issues().stream().map(i -> new ReviewDataResponse.DocumentIssue(i.text(), i.status(), i.evidence())).toList(),
+                    outdated);
+        }).toList();
     }
 }

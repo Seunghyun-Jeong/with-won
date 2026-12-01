@@ -17,10 +17,13 @@ import com.withwon.domain.incident.IncidentNotAssignedException;
 import com.withwon.domain.review.ReviewRequestInvalidException;
 import com.withwon.employee.review.controller.ReviewDataResponse;
 import com.withwon.integration.ai.dto.ClassifySuggestion;
+import com.withwon.integration.ai.dto.DocumentCheck;
 import com.withwon.integration.ai.service.AnalysisQueryService;
 import com.withwon.integration.ai.service.AnalysisQueryService.Classified;
+import com.withwon.integration.ai.service.AnalysisQueryService.DocChecked;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 // 검수 자료 조회(EMP-11)의 서류 구역. 담당자 확인, section 검사, 서류와 AI 분류 제안 묶기
@@ -75,5 +78,84 @@ class ReviewDataServiceTest {
         assertThat(response.classifications()).containsExactly(
                 new ReviewDataResponse.Classification(5, 11, 21, "POLICE_REPORT", "제목이 확인원이다", "VERIFIED", evidence, false),
                 new ReviewDataResponse.Classification(6, 12, 22, "POLICE_REPORT", "제목이 확인원이다", "VERIFIED", "[]", true));
+    }
+
+    private static final String ISSUE_EVIDENCE = "[{\"evidenceVersionId\":10,\"seq\":3,\"quote\":\"빈 칸\",\"verified\":true}]";
+
+    /** 서류 파일 5는 버전 10(옛것)과 11(최신), 파일 6은 버전 12(최신)가 있다. */
+    private void givenTwoFilesWithOldVersion() {
+        EvidenceVersion old = latestVersion(5, 10, "OTHER", "CUSTOMER");
+        EvidenceVersion latest5 = latestVersion(5, 11, "OTHER", "CUSTOMER");
+        EvidenceVersion latest6 = latestVersion(6, 12, "POLICE_REPORT", "CUSTOMER");
+        when(evidences.findLatestVersions(INCIDENT)).thenReturn(List.of(latest5, latest6));
+        when(evidences.findAllVersions(INCIDENT)).thenReturn(List.of(old, latest5, latest6));
+    }
+
+    private static DocChecked checked(boolean latestJob, DocumentCheck... documents) {
+        return new DocChecked(version(40, 4, "PENDING"), List.of(documents), latestJob);
+    }
+
+    private static DocumentCheck check(long evidenceVersionId, boolean needsSupplement, String text) {
+        return new DocumentCheck(evidenceVersionId, needsSupplement,
+                text == null ? List.of() : List.of(new DocumentCheck.Issue(text, "VERIFIED", ISSUE_EVIDENCE)));
+    }
+
+    @Test
+    void 서류_점검_결과는_서류_파일별로_보완_여부와_이유와_근거를_주고_점검한_버전이_최신이면_outdated가_아니다() {
+        givenTwoFilesWithOldVersion();
+        when(queries.docChecks(INCIDENT)).thenReturn(Optional.of(checked(true, check(11, true, "빈 칸이 있다"), check(12, false, null))));
+
+        ReviewDataResponse response = service.get(7L, INCIDENT, "EVIDENCE");
+
+        assertThat(response.documentChecks()).containsExactly(
+                new ReviewDataResponse.DocumentCheckItem(5, 11, 40, true,
+                        List.of(new ReviewDataResponse.DocumentIssue("빈 칸이 있다", "VERIFIED", ISSUE_EVIDENCE)), false),
+                new ReviewDataResponse.DocumentCheckItem(6, 12, 40, false, List.of(), false));
+    }
+
+    @Test
+    void 서류_점검_결과가_없는_사건은_빈_배열이고_오류가_없다() {
+        givenTwoFilesWithOldVersion();
+        when(queries.docChecks(INCIDENT)).thenReturn(Optional.empty());
+
+        assertThat(service.get(7L, INCIDENT, "EVIDENCE").documentChecks()).isEmpty();
+    }
+
+    @Test
+    void 서류가_새_버전으로_바뀌면_옛_버전_점검_결과는_빠지지_않고_outdated다() {
+        givenTwoFilesWithOldVersion();
+        when(queries.docChecks(INCIDENT)).thenReturn(Optional.of(checked(true, check(10, true, "빈 칸이 있다"), check(12, false, null))));
+
+        ReviewDataResponse response = service.get(7L, INCIDENT, "EVIDENCE");
+
+        assertThat(response.documentChecks()).extracting(ReviewDataResponse.DocumentCheckItem::evidenceFileId,
+                ReviewDataResponse.DocumentCheckItem::evidenceVersionId, ReviewDataResponse.DocumentCheckItem::outdated)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(5L, 10L, true), org.assertj.core.groups.Tuple.tuple(6L, 12L, false));
+    }
+
+    @Test
+    void 더_새_서류_점검_작업이_결과를_못_냈으면_이전_결과는_모두_outdated다() {
+        givenTwoFilesWithOldVersion();
+        when(queries.docChecks(INCIDENT)).thenReturn(Optional.of(checked(false, check(11, true, "빈 칸이 있다"), check(12, false, null))));
+
+        assertThat(service.get(7L, INCIDENT, "EVIDENCE").documentChecks())
+                .extracting(ReviewDataResponse.DocumentCheckItem::outdated).containsExactly(true, true);
+    }
+
+    @Test
+    void 점검한_서류_버전이_사건의_서류에_없으면_예외를_던진다() {
+        givenTwoFilesWithOldVersion();
+        when(queries.docChecks(INCIDENT)).thenReturn(Optional.of(checked(true, check(99, false, null))));
+
+        assertThatThrownBy(() -> service.get(7L, INCIDENT, "EVIDENCE")).isInstanceOf(IllegalStateException.class).hasMessageContaining("99");
+    }
+
+    @Test
+    void 점검_뒤_새로_올린_서류_파일은_서류_점검_항목이_없다() {
+        givenTwoFilesWithOldVersion();
+        when(queries.docChecks(INCIDENT)).thenReturn(Optional.of(checked(true, check(12, false, null))));
+
+        assertThat(service.get(7L, INCIDENT, "EVIDENCE").documentChecks())
+                .extracting(ReviewDataResponse.DocumentCheckItem::evidenceFileId).containsExactly(6L);
     }
 }
