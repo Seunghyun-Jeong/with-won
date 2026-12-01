@@ -132,6 +132,9 @@ public class CustomerSupplementResponseService {
     }
 
     private void validateUpdates(List<SupplementResponseRequest.ApplicationUpdate> updates) {
+        if (updates.isEmpty()) {
+            throw new IllegalArgumentException("applicationUpdates must contain at least one application update.");
+        }
         if (updates.stream().anyMatch(update -> update == null || update.applicationId() == null
                 || update.applicationId() < 1 || update.compensationForm() == null
                 || !update.compensationForm().isObject())) {
