@@ -8,12 +8,15 @@ import com.withwon.domain.amendment.AmendmentRequest;
 import com.withwon.domain.amendment.AmendmentRequestRepository;
 import com.withwon.domain.application.Application;
 import com.withwon.domain.application.ApplicationRepository;
+import com.withwon.domain.evidence.EvidenceVersionRepository;
 import com.withwon.domain.incident.IncidentRepository;
 import jakarta.transaction.Transactional;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 @Service
@@ -25,15 +28,18 @@ public class CustomerAmendmentRequestService {
     private final IncidentRepository incidentRepository;
     private final ApplicationRepository applicationRepository;
     private final AmendmentRequestRepository amendmentRequestRepository;
+    private final EvidenceVersionRepository evidenceVersionRepository;
     private final ObjectMapper objectMapper;
 
     public CustomerAmendmentRequestService(IncidentRepository incidentRepository,
                                            ApplicationRepository applicationRepository,
                                            AmendmentRequestRepository amendmentRequestRepository,
+                                           EvidenceVersionRepository evidenceVersionRepository,
                                            ObjectMapper objectMapper) {
         this.incidentRepository = incidentRepository;
         this.applicationRepository = applicationRepository;
         this.amendmentRequestRepository = amendmentRequestRepository;
+        this.evidenceVersionRepository = evidenceVersionRepository;
         this.objectMapper = objectMapper;
     }
 
@@ -61,15 +67,21 @@ public class CustomerAmendmentRequestService {
         if (!request.version().equals(incident.getVersion())) {
             throw new IncidentVersionConflictException();
         }
-        Application application = null;
-        if (request.applicationId() != null) {
-            application = applicationRepository.findByIdAndIncident_Id(request.applicationId(), incidentId)
-                    .orElseThrow(() -> new IllegalArgumentException("applicationId must belong to the incident."));
+        Application application = applicationRepository.findByIdAndIncident_Id(
+                        request.applicationIds().get(0), incidentId)
+                .orElseThrow(() -> new IllegalArgumentException("applicationIds must belong to the incident."));
+        if (!request.evidenceVersionIds().isEmpty()
+                && evidenceVersionRepository.countByIdInAndEvidenceFile_Incident_IdAndEvidenceFile_Incident_Customer_Id(
+                request.evidenceVersionIds(), incidentId, customerId) != request.evidenceVersionIds().size()) {
+            throw new IllegalArgumentException("evidenceVersionIds must belong to the customer incident.");
         }
         try {
+            var storedChanges = objectMapper.createObjectNode();
+            storedChanges.set("changes", request.changes());
+            storedChanges.set("evidenceVersionIds", objectMapper.valueToTree(request.evidenceVersionIds()));
             return amendmentRequestRepository.save(new AmendmentRequest(
-                    incident, application, customerId, request.amendmentType(), "PENDING",
-                    request.reason(), objectMapper.writeValueAsString(request.changeData()),
+                    incident, application, customerId, request.amendmentType(), "REQUESTED",
+                    request.reason(), objectMapper.writeValueAsString(storedChanges),
                     idempotencyKey, requestHash));
         } catch (Exception exception) {
             throw new IllegalArgumentException("changeData must be valid JSON.", exception);
@@ -86,16 +98,28 @@ public class CustomerAmendmentRequestService {
         if (request.reason() == null || request.reason().isBlank()) {
             throw new IllegalArgumentException("reason must not be blank.");
         }
-        if (request.changeData() == null || !request.changeData().isObject()) {
-            throw new IllegalArgumentException("changeData must be a JSON object.");
+        if (request.applicationIds() == null || request.applicationIds().size() != 1
+                || request.applicationIds().get(0) == null || request.applicationIds().get(0) <= 0) {
+            throw new IllegalArgumentException("MVP requires exactly one positive applicationId.");
+        }
+        if (request.changes() == null || !request.changes().isObject()) {
+            throw new IllegalArgumentException("changes must be a JSON object.");
+        }
+        if (request.evidenceVersionIds() == null) {
+            throw new IllegalArgumentException("evidenceVersionIds must not be null.");
+        }
+        if (request.evidenceVersionIds().stream().anyMatch(id -> id == null || id <= 0)
+                || new HashSet<>(request.evidenceVersionIds()).size() != request.evidenceVersionIds().size()) {
+            throw new IllegalArgumentException("evidenceVersionIds must contain unique positive IDs.");
         }
     }
 
     private String hash(CustomerAmendmentRequest request) {
         try {
-            String value = request.version() + "\n" + request.applicationId() + "\n"
+            String value = request.version() + "\n" + request.applicationIds() + "\n"
                     + request.amendmentType() + "\n" + request.reason() + "\n"
-                    + objectMapper.writeValueAsString(request.changeData());
+                    + objectMapper.writeValueAsString(request.changes()) + "\n"
+                    + request.evidenceVersionIds();
             byte[] digest = MessageDigest.getInstance("SHA-256")
                     .digest(value.getBytes(StandardCharsets.UTF_8));
             StringBuilder result = new StringBuilder(digest.length * 2);

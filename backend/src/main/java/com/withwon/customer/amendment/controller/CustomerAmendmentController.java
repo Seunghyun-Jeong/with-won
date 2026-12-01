@@ -26,7 +26,7 @@ public class CustomerAmendmentController {
         this.amendmentRequestService = amendmentRequestService;
     }
 
-    @PostMapping("/{incidentId}/amendments")
+    @PostMapping("/{incidentId}/amendment-requests")
     @PreAuthorize("hasRole('CUSTOMER')")
     public ResponseEntity<CustomerAmendmentResponse> request(
             Authentication authentication,

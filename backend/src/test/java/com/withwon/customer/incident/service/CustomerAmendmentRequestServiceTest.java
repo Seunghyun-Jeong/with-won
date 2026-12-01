@@ -6,12 +6,14 @@ import com.withwon.customer.incident.controller.IncidentVersionConflictException
 import com.withwon.domain.amendment.AmendmentRequest;
 import com.withwon.domain.amendment.AmendmentRequestRepository;
 import com.withwon.domain.application.ApplicationRepository;
+import com.withwon.domain.evidence.EvidenceVersionRepository;
 import com.withwon.domain.incident.Incident;
 import com.withwon.domain.incident.IncidentRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.Optional;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -24,6 +26,7 @@ class CustomerAmendmentRequestServiceTest {
     private IncidentRepository incidentRepository;
     private ApplicationRepository applicationRepository;
     private AmendmentRequestRepository amendmentRequestRepository;
+    private EvidenceVersionRepository evidenceVersionRepository;
     private CustomerAmendmentRequestService service;
 
     @BeforeEach
@@ -31,14 +34,16 @@ class CustomerAmendmentRequestServiceTest {
         incidentRepository = mock(IncidentRepository.class);
         applicationRepository = mock(ApplicationRepository.class);
         amendmentRequestRepository = mock(AmendmentRequestRepository.class);
+        evidenceVersionRepository = mock(EvidenceVersionRepository.class);
         service = new CustomerAmendmentRequestService(
-                incidentRepository, applicationRepository, amendmentRequestRepository, new ObjectMapper());
+                incidentRepository, applicationRepository, amendmentRequestRepository,
+                evidenceVersionRepository, new ObjectMapper());
     }
 
     @Test
     void rejectsUnsupportedAmendmentType() throws Exception {
         CustomerAmendmentRequest request = new CustomerAmendmentRequest(
-                1L, null, "UNKNOWN", "reason", new ObjectMapper().readTree("{}"));
+                "UNKNOWN", List.of(1L), "reason", new ObjectMapper().readTree("{}"), List.of(), 1L);
 
         assertThrows(IllegalArgumentException.class,
                 () -> service.request(7L, 10L, request, "key-1"));
@@ -51,22 +56,24 @@ class CustomerAmendmentRequestServiceTest {
         when(incidentRepository.findByIdAndCustomer_Id(10L, 7L)).thenReturn(Optional.of(incident));
         when(incident.getVersion()).thenReturn(2L);
         CustomerAmendmentRequest request = new CustomerAmendmentRequest(
-                1L, null, "CORRECT", "reason", new ObjectMapper().readTree("{}"));
+                "CORRECT", List.of(1L), "reason", new ObjectMapper().readTree("{}"), List.of(), 1L);
 
         assertThrows(IncidentVersionConflictException.class,
                 () -> service.request(7L, 10L, request, "key-2"));
     }
 
     @Test
-    void persistsPendingCustomerOwnedAmendment() throws Exception {
+    void persistsRequestedCustomerOwnedAmendment() throws Exception {
         Incident incident = mock(Incident.class);
         when(amendmentRequestRepository.findByRequestKey("key-3")).thenReturn(Optional.empty());
         when(incidentRepository.findByIdAndCustomer_Id(10L, 7L)).thenReturn(Optional.of(incident));
         when(incident.getVersion()).thenReturn(1L);
+        when(applicationRepository.findByIdAndIncident_Id(1L, 10L))
+                .thenReturn(Optional.of(mock(com.withwon.domain.application.Application.class)));
         when(amendmentRequestRepository.save(any(AmendmentRequest.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
         CustomerAmendmentRequest request = new CustomerAmendmentRequest(
-                1L, null, "ADD_TRANSACTION", "new transfer", new ObjectMapper().readTree("{}"));
+                "ADD_TRANSACTION", List.of(1L), "new transfer", new ObjectMapper().readTree("{}"), List.of(), 1L);
 
         service.request(7L, 10L, request, "key-3");
 

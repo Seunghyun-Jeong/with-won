@@ -124,4 +124,8 @@ public class AmendmentRequest {
     public String getRequestHash() {
         return requestHash;
     }
+
+    public Long getIncidentVersion() {
+        return incident.getVersion();
+    }
 }

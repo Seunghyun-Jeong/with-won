@@ -2,11 +2,14 @@ package com.withwon.customer.incident.controller;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+import java.util.List;
+
 public record CustomerAmendmentRequest(
-        Long version,
-        Long applicationId,
         String amendmentType,
+        List<Long> applicationIds,
         String reason,
-        JsonNode changeData
+        JsonNode changes,
+        List<Long> evidenceVersionIds,
+        Long version
 ) {
 }
