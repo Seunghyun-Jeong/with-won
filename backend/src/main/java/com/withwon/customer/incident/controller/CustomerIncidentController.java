@@ -116,17 +116,29 @@ public class CustomerIncidentController {
     public ResponseEntity<CustomerIncidentDetailResponse> detail(
             Authentication authentication,
             @PathVariable Long incidentId,
-            @RequestParam(required = false) Set<String> include) {
+            @RequestParam(required = false) Set<String> include,
+            @RequestParam(required = false) Long applicationId,
+            @RequestParam(required = false) Long versionId) {
         AuthSessionService.SessionPrincipal principal =
                 (AuthSessionService.SessionPrincipal) authentication.getPrincipal();
+        validateOptionalId("applicationId", applicationId);
+        validateOptionalId("versionId", versionId);
         Set<String> requestedIncludes = normalizeIncludes(include);
         boolean includeAll = requestedIncludes.isEmpty();
         var incident = customerIncidentService.findCustomerIncident(principal.userId(), incidentId)
                 .orElseThrow(IncidentNotFoundException::new);
-        var applications = customerIncidentService
+        var incidentApplications = customerIncidentService
                 .findCustomerApplications(principal.userId(), incidentId)
                 .stream()
+                .filter(application -> applicationId == null || applicationId.equals(application.getId()))
+                .toList();
+        var applications = incidentApplications
+                .stream()
                 .map(com.withwon.customer.intake.controller.CreatedApplicationResponse::from)
+                .toList();
+        var results = incidentApplications
+                .stream()
+                .map(CustomerIncidentResultResponse::from)
                 .toList();
         var consents = customerIncidentService.findCustomerConsents(principal.userId(), incidentId)
                 .stream()
@@ -154,13 +166,16 @@ public class CustomerIncidentController {
                 .stream()
                 .map(CustomerIncidentTransactionResponse::from)
                 .toList();
-        var applicationFormVersions = includeAll || requestedIncludes.contains("VERSIONS")
+        var includeVersions = includeAll || requestedIncludes.contains("VERSIONS") || versionId != null;
+        var applicationFormVersions = includeVersions
                 ? customerIncidentService.findCustomerApplicationFormVersions(principal.userId(), incidentId)
-                .stream().map(CustomerIncidentFormVersionResponse::from).toList()
+                .stream()
+                .filter(version -> versionId == null || versionId.equals(version.getId()))
+                .map(CustomerIncidentFormVersionResponse::from).toList()
                 : java.util.List.<CustomerIncidentFormVersionResponse>of();
         return ResponseEntity.ok(CustomerIncidentDetailResponse.from(
                 incident, applications, consents, supplementRequests, amendmentRequests, refundResults,
-                evidenceFiles, incidentTransactions, applicationFormVersions));
+                results, evidenceFiles, incidentTransactions, applicationFormVersions));
     }
 
     private Set<String> normalizeIncludes(Set<String> include) {
@@ -175,6 +190,12 @@ public class CustomerIncidentController {
             throw new IllegalArgumentException("include must contain only SUPPLEMENTS, AMENDMENTS, or VERSIONS.");
         }
         return normalized;
+    }
+
+    private void validateOptionalId(String name, Long value) {
+        if (value != null && value < 1) {
+            throw new IllegalArgumentException(name + " must be positive.");
+        }
     }
 
     @org.springframework.web.bind.annotation.DeleteMapping("/{incidentId}")

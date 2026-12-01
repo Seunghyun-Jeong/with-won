@@ -5,6 +5,7 @@ import com.withwon.domain.incident.Incident;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 
 public record CustomerIncidentDetailResponse(
         Long incidentId,
@@ -21,11 +22,21 @@ public record CustomerIncidentDetailResponse(
         List<CustomerIncidentSupplementResponse> supplementRequests,
         List<CustomerIncidentAmendmentResponse> amendmentRequests,
         List<CustomerIncidentRefundResponse> refundResults,
+        List<CustomerIncidentResultResponse> results,
         List<CustomerIncidentEvidenceResponse> evidenceFiles,
+        List<CustomerIncidentDocumentChecklistItem> documentChecklist,
+        CustomerIncidentProgress progress,
         List<CustomerIncidentTransactionResponse> incidentTransactions,
         List<CustomerIncidentFormVersionResponse> applicationFormVersions,
         Long confirmedFormVersionId
 ) {
+
+    private static final List<String> REQUIRED_CUSTOMER_DOCUMENT_TYPES = List.of(
+            "RELIEF_APPLICATION",
+            "ID_CARD",
+            "INCIDENT_CONFIRMATION",
+            "TRANSFER_HISTORY",
+            "PRIVACY_CONSENT");
 
     public static CustomerIncidentDetailResponse from(Incident incident,
                                                       List<CreatedApplicationResponse> applications,
@@ -33,16 +44,36 @@ public record CustomerIncidentDetailResponse(
                                                       List<CustomerIncidentSupplementResponse> supplementRequests,
                                                       List<CustomerIncidentAmendmentResponse> amendmentRequests,
                                                       List<CustomerIncidentRefundResponse> refundResults,
+                                                      List<CustomerIncidentResultResponse> results,
                                                       List<CustomerIncidentEvidenceResponse> evidenceFiles,
                                                       List<CustomerIncidentTransactionResponse> incidentTransactions,
                                                       List<CustomerIncidentFormVersionResponse> applicationFormVersions) {
         Long confirmedFormVersionId = applicationFormVersions.stream()
                 .filter(version -> "CONFIRMED".equals(version.versionType()))
                 .max(java.util.Comparator.comparing(
-                        CustomerIncidentFormVersionResponse::versionNo,
+                        version -> version.versionNo(),
                         java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder())))
-                .map(CustomerIncidentFormVersionResponse::formVersionId)
+                .map(version -> version.formVersionId())
                 .orElse(null);
+        Set<String> submittedDocumentTypes = evidenceFiles.stream()
+                .map(item -> item.documentType())
+                .collect(java.util.stream.Collectors.toSet());
+        List<CustomerIncidentDocumentChecklistItem> documentChecklist =
+                REQUIRED_CUSTOMER_DOCUMENT_TYPES.stream()
+                        .map(documentType -> new CustomerIncidentDocumentChecklistItem(
+                                documentType, true, submittedDocumentTypes.contains(documentType)))
+                        .toList();
+        int totalRequiredDocuments = (int) documentChecklist.stream()
+                .filter(item -> item.required())
+                .count();
+        int completedRequiredDocuments = (int) documentChecklist.stream()
+                .filter(item -> item.required() && item.submitted())
+                .count();
+        int progressPercent = totalRequiredDocuments == 0
+                ? 100
+                : completedRequiredDocuments * 100 / totalRequiredDocuments;
+        CustomerIncidentProgress progress = new CustomerIncidentProgress(
+                completedRequiredDocuments, totalRequiredDocuments, progressPercent);
         return new CustomerIncidentDetailResponse(
                 incident.getId(),
                 incident.getIncidentNumber(),
@@ -58,9 +89,26 @@ public record CustomerIncidentDetailResponse(
                 supplementRequests,
                 amendmentRequests,
                 refundResults,
+                results,
                 evidenceFiles,
+                documentChecklist,
+                progress,
                 incidentTransactions,
                 applicationFormVersions,
                 confirmedFormVersionId);
+    }
+
+    public record CustomerIncidentDocumentChecklistItem(
+            String documentType,
+            boolean required,
+            boolean submitted
+    ) {
+    }
+
+    public record CustomerIncidentProgress(
+            int completed,
+            int total,
+            int percent
+    ) {
     }
 }

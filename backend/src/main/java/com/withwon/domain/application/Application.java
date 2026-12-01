@@ -93,6 +93,10 @@ public class Application {
         return submittedAt;
     }
 
+    public LocalDateTime getClosedAt() {
+        return closedAt;
+    }
+
     public String getSubmitKey() {
         return submitKey;
     }

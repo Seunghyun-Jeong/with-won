@@ -14,4 +14,6 @@ public interface ApplicationRepository extends JpaRepository<Application, Long> 
     List<Application> findAllBySubmitKey(String submitKey);
 
     Optional<Application> findByIdAndIncident_Id(Long id, Long incidentId);
+
+    List<Application> findAllByIdInAndIncident_Id(List<Long> ids, Long incidentId);
 }
