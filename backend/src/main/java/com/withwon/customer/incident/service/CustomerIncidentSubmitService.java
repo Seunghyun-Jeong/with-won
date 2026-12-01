@@ -101,6 +101,7 @@ public class CustomerIncidentSubmitService {
             ApplicationFormVersion draft = formVersionRepository
                     .findTopByApplication_IdOrderByVersionNoDesc(application.getId())
                     .orElseThrow(() -> new IllegalArgumentException("Each application requires a saved form."));
+            validateRequiredFormFields(draft.getFormData());
             int nextVersion = draft.getVersionNo() + 1;
             ApplicationFormVersion submitted = formVersionRepository.save(new ApplicationFormVersion(
                     application, nextVersion, "SUBMITTED",
@@ -130,6 +131,42 @@ public class CustomerIncidentSubmitService {
             throw e;
         } catch (Exception e) {
             throw new IllegalArgumentException("Could not prepare submitted application form.", e);
+        }
+    }
+
+    private void validateRequiredFormFields(String formData) {
+        try {
+            JsonNode form = objectMapper.readTree(formData);
+            requireNonEmptyArray(form, "victimAccountTransfers");
+            requireNonEmptyArray(form, "fraudAccountDeposits");
+            requireObject(form, "refundAssetAccount");
+            requireText(form, "applicationReason");
+            requireText(form, "refundAccountNumber");
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Application form data must be valid JSON.", e);
+        }
+    }
+
+    private void requireNonEmptyArray(JsonNode form, String fieldName) {
+        JsonNode value = form == null ? null : form.get(fieldName);
+        if (value == null || !value.isArray() || value.isEmpty()) {
+            throw new IllegalArgumentException(fieldName + " must contain at least one entry.");
+        }
+    }
+
+    private void requireObject(JsonNode form, String fieldName) {
+        JsonNode value = form == null ? null : form.get(fieldName);
+        if (value == null || !value.isObject()) {
+            throw new IllegalArgumentException(fieldName + " must be provided.");
+        }
+    }
+
+    private void requireText(JsonNode form, String fieldName) {
+        JsonNode value = form == null ? null : form.get(fieldName);
+        if (value == null || !value.isTextual() || value.asText().isBlank()) {
+            throw new IllegalArgumentException(fieldName + " must not be blank.");
         }
     }
 }

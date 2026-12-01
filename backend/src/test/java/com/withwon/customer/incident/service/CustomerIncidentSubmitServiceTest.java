@@ -62,7 +62,7 @@ class CustomerIncidentSubmitServiceTest {
         ApplicationFormVersion draft = mock(ApplicationFormVersion.class);
         ApplicationFormVersion submitted = mock(ApplicationFormVersion.class);
         when(draft.getVersionNo()).thenReturn(1);
-        when(draft.getFormData()).thenReturn("{\"applicationReason\":\"피해 발생\"}");
+        when(draft.getFormData()).thenReturn("{\"victimAccountTransfers\":[{}],\"fraudAccountDeposits\":[{}],\"refundAssetAccount\":{},\"applicationReason\":\"피해 발생\",\"refundAccountNumber\":\"1234567890\"}");
         when(draft.getSchemaVersion()).thenReturn("v1");
         when(formVersionRepository.findTopByApplication_IdOrderByVersionNoDesc(20L))
                 .thenReturn(Optional.of(draft));
@@ -73,9 +73,20 @@ class CustomerIncidentSubmitServiceTest {
         verify(application).submit(any(), org.mockito.ArgumentMatchers.eq("submit-1"), any());
         verify(incident).submit(any());
         verify(formVersionRepository).save(argThat(form -> {
-            assertEquals("{\"applicationReason\":\"피해 발생\",\"recipientFinancialCompany\":\"우리은행\",\"receiptNumber\":\"INC-10\",\"receiptDate\":\"2026-01-01\",\"applicationDate\":\"2026-01-01\"}", form.getFormData());
+            assertEquals("{\"victimAccountTransfers\":[{}],\"fraudAccountDeposits\":[{}],\"refundAssetAccount\":{},\"applicationReason\":\"피해 발생\",\"refundAccountNumber\":\"1234567890\",\"recipientFinancialCompany\":\"우리은행\",\"receiptNumber\":\"INC-10\",\"receiptDate\":\"2026-01-01\",\"applicationDate\":\"2026-01-01\"}", form.getFormData());
             return true;
         }));
+    }
+
+    @Test
+    void rejectsSubmissionWhenRequiredApplicationFieldIsMissing() {
+        ApplicationFormVersion draft = mock(ApplicationFormVersion.class);
+        when(draft.getFormData()).thenReturn("{\"victimAccountTransfers\":[]}");
+        when(formVersionRepository.findTopByApplication_IdOrderByVersionNoDesc(20L))
+                .thenReturn(Optional.of(draft));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> service.submit(7L, 10L, request(), "submit-1"));
     }
 
     @Test
