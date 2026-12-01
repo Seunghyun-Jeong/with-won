@@ -110,7 +110,7 @@ class CustomerIncidentControllerTest {
         when(incidentService.findCustomerApplicationFormVersions(7L, 10L)).thenReturn(List.of());
         when(evidenceQueryService.findIncidentEvidenceFiles(7L, 10L)).thenReturn(List.of());
 
-        var result = controller.detail(authentication, 10L, null);
+        var result = controller.detail(authentication, 10L, null, null, null);
 
         assertEquals(HttpStatus.OK, result.getStatusCode());
         assertEquals(List.of(), result.getBody().applications());
@@ -146,7 +146,7 @@ class CustomerIncidentControllerTest {
         when(incidentService.findCustomerIncidentTransactions(7L, 10L)).thenReturn(List.of());
         when(evidenceQueryService.findIncidentEvidenceFiles(7L, 10L)).thenReturn(List.of());
 
-        var result = controller.detail(authentication, 10L, java.util.Set.of("VERSIONS"));
+        var result = controller.detail(authentication, 10L, java.util.Set.of("VERSIONS"), null, null);
 
         assertEquals(HttpStatus.OK, result.getStatusCode());
         assertEquals(List.of(), result.getBody().supplementRequests());
@@ -162,6 +162,14 @@ class CustomerIncidentControllerTest {
     @Test
     void rejectsUnknownIncidentDetailInclude() {
         assertThrows(IllegalArgumentException.class,
-                () -> controller.detail(authentication, 10L, java.util.Set.of("UNKNOWN")));
+                () -> controller.detail(authentication, 10L, java.util.Set.of("UNKNOWN"), null, null));
+    }
+
+    @Test
+    void rejectsNonPositiveIncidentDetailSelectionIds() {
+        assertThrows(IllegalArgumentException.class,
+                () -> controller.detail(authentication, 10L, null, 0L, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> controller.detail(authentication, 10L, null, null, 0L));
     }
 }
