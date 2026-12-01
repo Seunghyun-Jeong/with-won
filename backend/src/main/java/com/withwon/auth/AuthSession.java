@@ -84,6 +84,14 @@ public class AuthSession {
         return revokedAt;
     }
 
+    public String getProfileName() {
+        return customer != null ? customer.getName() : employee.getName();
+    }
+
+    public String getProfileLoginId() {
+        return customer != null ? customer.getLoginId() : employee.getLoginId();
+    }
+
     public boolean isActiveAt(LocalDateTime now) {
         return revokedAt == null && expiresAt.isAfter(now);
     }

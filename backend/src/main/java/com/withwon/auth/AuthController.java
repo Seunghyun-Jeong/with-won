@@ -43,7 +43,8 @@ public class AuthController {
     public ResponseEntity<SessionResponse> session(Authentication authentication) {
         AuthSessionService.SessionPrincipal principal =
                 (AuthSessionService.SessionPrincipal) authentication.getPrincipal();
-        return ResponseEntity.ok(new SessionResponse(principal.userId(), principal.role()));
+        return ResponseEntity.ok(new SessionResponse(
+                principal.userId(), principal.role(), principal.profile(), principal.idleExpiresAt()));
     }
 
     @PostMapping("/logout")

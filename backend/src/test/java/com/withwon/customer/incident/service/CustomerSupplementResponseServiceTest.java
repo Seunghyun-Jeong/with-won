@@ -14,6 +14,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.Optional;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
@@ -46,12 +47,16 @@ class CustomerSupplementResponseServiceTest {
     }
 
     @Test
+    void returnsConflictForSameKeyWithDifferentRequest() throws Exception {
     void returnsConflictForSameKeyWithDifferentRequest() {
         SupplementResponse existing = mock(SupplementResponse.class);
         when(existing.getRequestHash()).thenReturn("different-hash");
         when(responseRepository.findByRequestKey("key-1")).thenReturn(Optional.of(existing));
         when(requestRepository.findByIdAndIncident_Customer_Id(55L, 7L))
                 .thenReturn(Optional.of(supplementRequest));
+        var request = new SupplementResponseRequest(
+                List.of(new SupplementResponseRequest.ApplicationUpdate(1L,
+                        new ObjectMapper().readTree("{}"))), "message", null, 3L);
         var request = new SupplementResponseRequest(null, "message", null, 3L);
 
         assertThrows(SupplementResponseConflictException.class,
@@ -60,13 +65,31 @@ class CustomerSupplementResponseServiceTest {
     }
 
     @Test
-    void rejectsEvidenceVersionOwnedByAnotherIncident() {
+    void rejectsEvidenceVersionOwnedByAnotherIncident() throws Exception {
         when(responseRepository.findByRequestKey("key-2")).thenReturn(Optional.empty());
         when(requestRepository.findByIdAndIncident_Customer_Id(55L, 7L))
                 .thenReturn(Optional.of(supplementRequest));
         when(evidenceVersionRepository.countByIdInAndEvidenceFile_Incident_IdAndEvidenceFile_Incident_Customer_Id(
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.any())).thenReturn(0L);
+        var request = new SupplementResponseRequest(
+                List.of(new SupplementResponseRequest.ApplicationUpdate(1L,
+                        new ObjectMapper().readTree("{}"))), "message", List.of(101L), 3L);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> service.submitWithResult(7L, 55L, request, "key-2"));
+    }
+
+    @Test
+    void rejectsSubmissionWithoutApplicationUpdate() {
+        when(responseRepository.findByRequestKey("key-3")).thenReturn(Optional.empty());
+        when(requestRepository.findByIdAndIncident_Customer_Id(55L, 7L))
+                .thenReturn(Optional.of(supplementRequest));
+
+        var request = new SupplementResponseRequest(List.of(), "message", List.of(), 3L);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> service.submitWithResult(7L, 55L, request, "key-3"));
         var request = new SupplementResponseRequest(null, "message", java.util.List.of(101L), 3L);
 
         assertThrows(IllegalArgumentException.class,

@@ -132,6 +132,61 @@ public class CustomerSupplementResponseService {
     }
 
     private void validateUpdates(List<SupplementResponseRequest.ApplicationUpdate> updates) {
+        if (updates.isEmpty()) {
+            throw new IllegalArgumentException("applicationUpdates must contain at least one application update.");
+        }
+        if (updates.stream().anyMatch(update -> update == null || update.applicationId() == null
+                || update.applicationId() < 1 || update.compensationForm() == null
+                || !update.compensationForm().isObject())) {
+            throw new IllegalArgumentException(
+                    "Each application update requires a positive applicationId and a JSON object compensationForm.");
+        }
+        List<Long> ids = updates.stream().map(SupplementResponseRequest.ApplicationUpdate::applicationId).toList();
+        if (new HashSet<>(ids).size() != ids.size()) {
+            throw new IllegalArgumentException("applicationUpdates must not contain duplicate applicationId values.");
+        }
+    }
+
+    private String mergeFormData(String currentFormData, JsonNode update) {
+        try {
+            JsonNode current = objectMapper.readTree(currentFormData);
+            if (!(current instanceof ObjectNode currentObject)) {
+                throw new IllegalArgumentException("Existing application form must be a JSON object.");
+            }
+            deepMerge(currentObject, update);
+            return objectMapper.writeValueAsString(currentObject);
+        } catch (IllegalArgumentException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            throw new IllegalArgumentException("Application form update must be valid JSON.", exception);
+        }
+    }
+
+    private void deepMerge(ObjectNode target, JsonNode source) {
+        source.fields().forEachRemaining(entry -> {
+            JsonNode value = entry.getValue();
+            JsonNode existing = target.get(entry.getKey());
+            if (value.isObject() && existing != null && existing.isObject()) {
+                deepMerge((ObjectNode) existing, value);
+            } else {
+                target.set(entry.getKey(), value);
+            }
+        });
+    }
+
+        SupplementResponse response = responseRepository.save(new SupplementResponse(
+                supplementRequest, customerId, request.message(), toJson(evidenceIds),
+                toJson(newFormVersionIds), submittedAt, idempotencyKey, requestHash));
+        return new SubmissionResult(response, newFormVersionIds, supplementRequest.getIncidentVersion());
+    }
+
+    private void validateVersion(SupplementResponseRequest request, SupplementRequest supplementRequest) {
+        if (request.version() == null || !request.version().equals(supplementRequest.getIncidentVersion())) {
+            throw new IllegalArgumentException("Incident version is stale.");
+        }
+    }
+
+    private void validateUpdates(List<SupplementResponseRequest.ApplicationUpdate> updates) {
         if (updates.stream().anyMatch(update -> update == null || update.applicationId() == null
                 || update.applicationId() < 1 || update.compensationForm() == null
                 || !update.compensationForm().isObject())) {

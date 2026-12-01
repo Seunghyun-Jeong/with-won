@@ -2,6 +2,7 @@ package com.withwon.auth;
 
 import jakarta.transaction.Transactional;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
@@ -16,19 +17,32 @@ public class AuthSessionService {
     private final AuthSessionRepository authSessionRepository;
     private final JwtTokenService jwtTokenService;
     private final Clock clock;
+    private final long idleTimeoutSeconds;
 
     @Autowired
     public AuthSessionService(AuthSessionRepository authSessionRepository,
-                              JwtTokenService jwtTokenService) {
-        this(authSessionRepository, jwtTokenService, Clock.systemUTC());
+                              JwtTokenService jwtTokenService,
+                              @Value("${withwon.auth.session-idle-seconds:3600}") long idleTimeoutSeconds) {
+        this(authSessionRepository, jwtTokenService, Clock.systemUTC(), idleTimeoutSeconds);
     }
 
     AuthSessionService(AuthSessionRepository authSessionRepository,
                        JwtTokenService jwtTokenService,
                        Clock clock) {
+        this(authSessionRepository, jwtTokenService, clock, 3600);
+    }
+
+    AuthSessionService(AuthSessionRepository authSessionRepository,
+                       JwtTokenService jwtTokenService,
+                       Clock clock,
+                       long idleTimeoutSeconds) {
         this.authSessionRepository = authSessionRepository;
         this.jwtTokenService = jwtTokenService;
         this.clock = clock;
+        if (idleTimeoutSeconds <= 0) {
+            throw new IllegalArgumentException("Session idle timeout must be positive.");
+        }
+        this.idleTimeoutSeconds = idleTimeoutSeconds;
     }
 
     @Transactional
@@ -41,7 +55,10 @@ public class AuthSessionService {
                 .orElseThrow(InvalidTokenException::new);
 
         session.touch(LocalDateTime.now(clock));
-        return new SessionPrincipal(claims.userId(), claims.role());
+        return new SessionPrincipal(
+                claims.userId(), claims.role(),
+                new SessionProfile(session.getProfileName(), session.getProfileLoginId()),
+                session.getLastActivityAt().plusSeconds(idleTimeoutSeconds));
     }
 
     @Transactional
@@ -64,6 +81,13 @@ public class AuthSessionService {
         }
     }
 
-    public record SessionPrincipal(Long userId, String role) {
+    public record SessionPrincipal(Long userId, String role,
+                                   SessionProfile profile, LocalDateTime idleExpiresAt) {
+        public SessionPrincipal(Long userId, String role) {
+            this(userId, role, null, null);
+        }
+    }
+
+    public record SessionProfile(String name, String loginId) {
     }
 }

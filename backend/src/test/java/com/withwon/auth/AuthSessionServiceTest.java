@@ -37,6 +37,8 @@ class AuthSessionServiceTest {
         Customer customer = mock(Customer.class);
         when(customer.getId()).thenReturn(7L);
         when(customer.isActive()).thenReturn(true);
+        when(customer.getName()).thenReturn("홍길동");
+        when(customer.getLoginId()).thenReturn("hong");
         String token = jwtTokenService.issue(7L, "CUSTOMER");
         AuthSession session = AuthSession.forCustomer(
                 customer,
@@ -50,6 +52,10 @@ class AuthSessionServiceTest {
 
         assertEquals(7L, principal.userId());
         assertEquals("CUSTOMER", principal.role());
+        assertEquals("홍길동", principal.profile().name());
+        assertEquals("hong", principal.profile().loginId());
+        assertEquals(LocalDateTime.ofInstant(NOW.plusSeconds(3600), ZoneOffset.UTC),
+                principal.idleExpiresAt());
     }
 
     @Test
