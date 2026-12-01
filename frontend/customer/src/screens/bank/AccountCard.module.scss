@@ -1,0 +1,117 @@
+.body {
+  --logo-size: clamp(36px, 11vw, 44px);
+  --logo-gap: clamp(8px, 3vw, 12px);
+  --header-gap: 8px;
+
+  padding: 16px 16px 14px;
+}
+
+.easy {
+  --logo-size: clamp(29px, 9.5vw, 44px);
+  --logo-gap: clamp(6px, 2vw, 12px);
+  --header-gap: 6px;
+  --hidden-balance-font-size: 32px;
+
+  @media (max-width: 359px) {
+    padding-inline: 12px;
+
+    .badge {
+      padding-inline: 5px;
+    }
+  }
+}
+
+.header,
+.number,
+.balance {
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.header {
+  gap: var(--header-gap);
+}
+
+.logo {
+  flex: none;
+  width: var(--logo-size);
+  height: var(--logo-size);
+  margin-inline-end: calc(var(--logo-gap) - var(--header-gap));
+  object-fit: contain;
+}
+
+.title {
+  font-weight: 700;
+}
+
+.badge {
+  border-radius: 999px;
+  background: #fb353c;
+  padding: 2px 8px;
+  color: #fff;
+  font-size: calc(14px + var(--home-text-increase, 0px));
+  font-weight: 500;
+  line-height: calc(20px + var(--home-text-increase, 0px));
+}
+
+.menu,
+.copy {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  color: #69747d;
+}
+
+.menu {
+  min-width: 24px;
+  min-height: 44px;
+  margin-inline-start: auto;
+  font-size: 24px;
+  line-height: 1;
+}
+
+.number {
+  gap: 4px;
+  padding-inline-start: calc(var(--logo-size) + var(--logo-gap));
+  color: #69747d;
+  font-size: calc(16px + var(--home-text-increase, 0px));
+  line-height: calc(24px + var(--home-text-increase, 0px));
+}
+
+.copy {
+  min-width: 32px;
+  min-height: 28px;
+}
+
+.balance {
+  justify-content: space-between;
+  gap: 12px;
+  margin-block-start: 8px;
+}
+
+.hiddenBalance {
+  color: #69747d;
+  font-size: var(--hidden-balance-font-size, 26px);
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.visibleBalance {
+  font-size: calc(25px + var(--home-text-increase, 0px));
+  font-weight: 700;
+  letter-spacing: 0.025em;
+}
+
+.transfer {
+  flex: none;
+  min-height: 36px;
+  border-radius: 999px;
+  background: #eeeeef;
+  padding-inline: 16px;
+  color: #67717b;
+  font-size: calc(14px + var(--home-text-increase, 0px));
+  font-weight: 700;
+  line-height: calc(20px + var(--home-text-increase, 0px));
+}
