@@ -50,6 +50,15 @@ class CustomerAmendmentRequestServiceTest {
     }
 
     @Test
+    void rejectsMultipleApplicationIdsUntilRelationSchemaIsAvailable() throws Exception {
+        CustomerAmendmentRequest request = new CustomerAmendmentRequest(
+                "CORRECT", List.of(1L, 2L), "reason", new ObjectMapper().readTree("{}"), List.of(), 1L);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> service.request(7L, 10L, request, "key-multiple"));
+    }
+
+    @Test
     void rejectsStaleIncidentVersion() throws Exception {
         Incident incident = mock(Incident.class);
         when(amendmentRequestRepository.findByRequestKey("key-2")).thenReturn(Optional.empty());
