@@ -6,7 +6,6 @@ import com.withwon.domain.ai.AiJob;
 import com.withwon.domain.ai.JobError;
 import com.withwon.domain.ai.JobType;
 import com.withwon.domain.ai.MaskingStatus;
-import com.withwon.integration.ai.service.AnalysisQueryService.Pick;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -35,49 +34,24 @@ class AnalysisPickTest {
     }
 
     @Test
-    void 작업이_없으면_둘_다_null이다() {
-        Pick pick = AnalysisQueryService.pick(List.of());
-
-        assertThat(pick.latest()).isNull();
-        assertThat(pick.done()).isNull();
+    void 작업이_없으면_null이다() {
+        assertThat(AnalysisQueryService.latest(List.of())).isNull();
     }
 
     @Test
     void 끝난_작업이_둘이면_id가_큰_쪽을_고른다() {
-        Pick pick = AnalysisQueryService.pick(List.of(done(9, AT), done(4, AT)));
-
-        assertThat(pick.latest().getId()).isEqualTo(9);
-        assertThat(pick.done().getId()).isEqualTo(9);
+        assertThat(AnalysisQueryService.latest(List.of(done(9, AT), done(4, AT))).getId()).isEqualTo(9);
     }
 
     @Test
     void 옛_작업이_더_늦게_끝나_버전_번호가_커도_id가_큰_쪽을_고른다() {
         // 4번이 일시적 실패로 대기하다 9번보다 늦게 끝나면 4번 결과의 version_no가 더 크다. 목록 순서와 끝난 시각은 보지 않는다.
-        Pick pick = AnalysisQueryService.pick(List.of(done(4, AT.plusMinutes(5)), done(9, AT)));
-
-        assertThat(pick.done().getId()).isEqualTo(9);
+        assertThat(AnalysisQueryService.latest(List.of(done(4, AT.plusMinutes(5)), done(9, AT))).getId()).isEqualTo(9);
     }
 
     @Test
-    void 최신_작업이_실패면_latest는_실패_작업이고_done은_앞의_성공_작업이다() {
-        Pick pick = AnalysisQueryService.pick(List.of(done(4, AT), failed(9)));
-
-        assertThat(pick.latest().getId()).isEqualTo(9);
-        assertThat(pick.done().getId()).isEqualTo(4);
-    }
-
-    @Test
-    void 최신_작업이_대기_중이어도_done은_앞의_성공_작업이다() {
-        Pick pick = AnalysisQueryService.pick(List.of(queued(9), done(4, AT)));
-
-        assertThat(pick.done().getId()).isEqualTo(4);
-    }
-
-    @Test
-    void 성공한_적이_없으면_done은_null이다() {
-        Pick pick = AnalysisQueryService.pick(List.of(failed(9)));
-
-        assertThat(pick.latest().getId()).isEqualTo(9);
-        assertThat(pick.done()).isNull();
+    void 실패한_작업이나_대기_중인_작업도_id가_크면_최신이다() {
+        assertThat(AnalysisQueryService.latest(List.of(done(4, AT), failed(9))).getId()).isEqualTo(9);
+        assertThat(AnalysisQueryService.latest(List.of(queued(9), done(4, AT))).getId()).isEqualTo(9);
     }
 }

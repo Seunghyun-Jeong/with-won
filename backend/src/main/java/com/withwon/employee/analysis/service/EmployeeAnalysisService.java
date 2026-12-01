@@ -12,7 +12,9 @@ import com.withwon.domain.incident.EmployeeIncidentAccessService;
 import com.withwon.employee.analysis.controller.AiJobResponse;
 import com.withwon.employee.analysis.controller.AiJobStatusResponse;
 import com.withwon.employee.analysis.controller.IncidentAnalysisResponse;
+import com.withwon.employee.review.service.DiscrepancyReviewService;
 import com.withwon.integration.ai.dto.AiJobRequest;
+import com.withwon.integration.ai.dto.IncidentAnalysis;
 import com.withwon.integration.ai.service.AiJobService;
 import com.withwon.integration.ai.service.AnalysisQueryService;
 import java.util.List;
@@ -26,19 +28,24 @@ public class EmployeeAnalysisService {
     private final AiJobService jobService;
     private final AiJobRepository jobs;
     private final AiAnalysisVersionRepository analyses;
+    private final DiscrepancyReviewService discrepancies;
 
     public EmployeeAnalysisService(EmployeeIncidentAccessService access, AnalysisQueryService queries,
-            AiJobService jobService, AiJobRepository jobs, AiAnalysisVersionRepository analyses) {
+            AiJobService jobService, AiJobRepository jobs, AiAnalysisVersionRepository analyses,
+            DiscrepancyReviewService discrepancies) {
         this.access = access;
         this.queries = queries;
         this.jobService = jobService;
         this.jobs = jobs;
         this.analyses = analyses;
+        this.discrepancies = discrepancies;
     }
 
     public IncidentAnalysisResponse get(Long employeeId, Long incidentId, Long versionId) {
         access.getAssignedIncident(employeeId, incidentId);
-        return IncidentAnalysisResponse.from(queries.find(incidentId, versionId));
+        IncidentAnalysis analysis = queries.find(incidentId, versionId);
+        return IncidentAnalysisResponse.from(analysis, analysis.summary() == null ? List.of()
+                : discrepancies.view(incidentId, analysis.summary().version()));
     }
 
     /**

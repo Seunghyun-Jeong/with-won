@@ -17,6 +17,9 @@ import java.time.LocalDateTime;
 @Table(name = "evidence_files")
 public class EvidenceFile {
 
+    // classification_source 값. 업로드는 "CUSTOMER" 문자열을 쓴다.
+    public static final String CLASSIFICATION_SOURCE_EMPLOYEE = "EMPLOYEE";
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -54,6 +57,12 @@ public class EvidenceFile {
         this.compensationTarget = compensationTarget;
         this.status = status;
         this.classificationSource = classificationSource;
+    }
+
+    /** 담당자가 서류 종류를 고친다(EMP-09). 분류 출처도 담당자로 바꾼다. */
+    public void reclassifyByEmployee(String documentType) {
+        this.documentType = documentType;
+        this.classificationSource = CLASSIFICATION_SOURCE_EMPLOYEE;
     }
 
     public Long getId() {

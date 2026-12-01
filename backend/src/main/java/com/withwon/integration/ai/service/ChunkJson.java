@@ -62,6 +62,12 @@ final class ChunkJson {
         return failed == texts.size() ? MaskingStatus.FAILED : MaskingStatus.PARTIAL;
     }
 
+    /** 원문 fragment(extracted_chunks)에 seq인 줄이 있는지. 아직 추출하지 않은 서류(null)는 줄이 없다. */
+    static boolean hasSeq(String extractedChunks, int seq) {
+        return extractedChunks != null && JSON.readTree(extractedChunks).path("fragments").valueStream()
+                .anyMatch(f -> f.path("seq").intValue() == seq);
+    }
+
     /** masked_chunks를 줄 순서(seq 1부터)의 텍스트 목록으로 읽는다. 마스킹에 실패한 줄은 null이다. */
     static List<String> maskedTexts(String maskedChunks) {
         List<String> texts = new ArrayList<>();

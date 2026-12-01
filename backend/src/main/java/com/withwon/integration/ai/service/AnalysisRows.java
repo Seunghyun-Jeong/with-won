@@ -6,7 +6,9 @@ import com.withwon.domain.timeline.TimePrecision;
 import com.withwon.integration.ai.dto.CheckItem;
 import com.withwon.integration.ai.dto.DocCheckResult;
 import com.withwon.integration.ai.dto.Evidence;
+import com.withwon.integration.ai.dto.EvidenceRef;
 import com.withwon.integration.ai.dto.FindingText;
+import com.withwon.integration.ai.dto.SummaryCheck;
 import com.withwon.integration.ai.dto.SummaryResult;
 import com.withwon.integration.ai.dto.TagResult;
 import java.time.LocalDate;
@@ -35,9 +37,6 @@ final class AnalysisRows {
 
     /** 근거로 댈 수 있는 줄 하나의 저장 키 */
     record FragmentRef(long evidenceVersionId, int seq) {
-    }
-
-    private record EvidenceRef(Long evidenceVersionId, Integer seq, String quote, boolean verified) {
     }
 
     private AnalysisRows() {
@@ -206,6 +205,19 @@ final class AnalysisRows {
     static String instruction(String requestData) {
         JsonNode instruction = JSON.readTree(requestData).path("instruction");
         return instruction.isString() ? instruction.stringValue() : null;
+    }
+
+    /** 담당자 요청 작업이 "전" 버전으로 고른 분석 결과 id. 자동 작업이거나 요청에 넣지 않았으면 null이다. */
+    static Long baseAnalysisVersionId(String requestData) {
+        JsonNode base = JSON.readTree(requestData).path("baseAnalysisVersionId");
+        return base.isNumber() ? base.longValue() : null;
+    }
+
+    /** 요약 결과(SUMMARY analysis_data)의 checks[] */
+    static List<SummaryCheck> checks(String analysisData) {
+        return JSON.readTree(analysisData).path("checks").valueStream()
+                .map(c -> new SummaryCheck(c.path("displayText").stringValue(), c.path("status").stringValue(),
+                        JSON.writeValueAsString(c.path("evidence")))).toList();
     }
 
     static List<Long> evidenceVersionIds(String requestData) {
