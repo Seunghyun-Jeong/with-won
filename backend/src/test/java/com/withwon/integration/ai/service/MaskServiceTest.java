@@ -486,4 +486,21 @@ class MaskServiceTest {
         assertThat(service.mask(rrn, new MaskKnown(List.of("900101-1234567"), List.of()))).containsOnlyNulls();
         assertThat(lines("378", "282", "246", "310", "005")).containsOnlyNulls();
     }
+
+    @Test
+    void 요청문은_주민번호를_마스킹하고_피해자_이름과_전화번호는_가명_라벨로_바꾼다() {
+        String masked = service.maskInstruction(
+                "김우리 씨가 받은 전화를 다시 봐 주세요. 사기범 번호는 010-9876-5432입니다.\n"
+                        + "피해자 번호 010-2847-5931\n주민번호 900512-2123456",
+                KIM_WOORI_KNOWN, List.of());
+
+        assertThat(masked).doesNotContain("900512", "2123456", "010-9876-5432", "010-2847-5931", "김우리")
+                .contains("[피해자] 씨가 받은 전화를 다시 봐 주세요", "사기범 번호는 [전화1]입니다", "피해자 번호 [피해자전화]", "주민번호 [주민번호]")
+                .hasLineCount(3);
+    }
+
+    @Test
+    void 요청문의_한_줄이라도_마스킹에_실패하면_전체가_null이다() {
+        assertThat(service.maskInstruction("정상인 줄\n뒷자리는 212번 다음 3456", KIM_WOORI_KNOWN, List.of())).isNull();
+    }
 }

@@ -1,6 +1,8 @@
 package com.withwon.integration.ai.service;
 
 import com.withwon.customer.evidence.service.EvidenceStorage;
+import com.withwon.customer.incident.controller.IncidentVersionConflictException;
+import com.withwon.customer.intake.controller.IdempotencyConflictException;
 import com.withwon.domain.ai.AiAnalysisVersion;
 import com.withwon.domain.ai.AiAnalysisVersionRepository;
 import com.withwon.domain.ai.AiEvidenceRepository;
@@ -8,6 +10,10 @@ import com.withwon.domain.ai.AiJob;
 import com.withwon.domain.ai.AiJobNotFoundException;
 import com.withwon.domain.ai.AiJobNotRetryableException;
 import com.withwon.domain.ai.AiJobRepository;
+import com.withwon.domain.ai.AiJobRequestInvalidException;
+import com.withwon.domain.ai.AnalysisScope;
+import com.withwon.domain.ai.AnalysisVersionNotFoundException;
+import com.withwon.domain.ai.EvidenceStillReadingException;
 import com.withwon.domain.ai.ExtractionStatus;
 import com.withwon.domain.ai.JobError;
 import com.withwon.domain.ai.JobStatus;
@@ -20,6 +26,7 @@ import com.withwon.domain.incident.IncidentRepository;
 import com.withwon.domain.timeline.TimelineEvent;
 import com.withwon.domain.timeline.TimelineEventRepository;
 import com.withwon.global.util.Hashes;
+import com.withwon.integration.ai.dto.AiJobRequest;
 import com.withwon.integration.ai.dto.CaseKnown;
 import com.withwon.integration.ai.dto.CheckItems;
 import com.withwon.integration.ai.dto.EvidenceFragment;
@@ -36,12 +43,14 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
@@ -76,6 +85,18 @@ import tools.jackson.databind.json.JsonMapper;
  * 워커가 하나라 안에서 sleep하면 30초 동안 다른 사건을 못 돌므로, 작업을 QUEUED로 되돌리고 다른 작업을 먼저 처리한다. 다음 시도 시각은
  * 컬럼이 없어 finished_at(이 시도가 끝난 시각)부터 간격을 센다. 형식 오류, 거절, 지원하지 않는 파일, 글자 0개는 다시 하지 않는다.
  * 마스킹 실패도 다시 하지 않는다. 같은 글로 다시 해도 같은 결과다. call_history는 시도마다 이어 붙인다.
+ *
+ * <p>담당자 요청 작업(직원-22, EMP-06): 담당자가 요청문과 서류 범위를 정해 TIMELINE이나 SUMMARY를 새로 만든다. 새 작업 종류를 만들지 않고 요청의
+ * jobType을 그대로 job_type에 두어, 결과 조회의 종류별 최신 고르기와 outdated, 재시도의 최근 작업 거절(superseded)이 자동 작업과 같은 작업 id 규칙으로 돈다.
+ * Idempotency-Key는 request_key에 둔다(JobKeys.manualKey). 내용 키 자리에 두면 같은 자료로 담당자가 다시 요청하는 재분석이 막힌다.
+ * request_hash는 요청 본문의 해시다. 같은 키에 본문이 다르면 충돌로 거절하려면 키가 아니라 본문을 비교해야 해서다. 재전송은 작업의 현재 상태를 그대로 돌려준다.
+ * 요청문은 API 시점이 아니라 작업이 돌 때 마스킹한다. 보유 정보와 라벨 표를 READ와 같은 곳(knownReader, labelStore)에서 읽는데, API 시점에
+ * 하면 보유 정보 조회 실패(CaseKnownReader)가 담당자에게 500으로 나간다. 작업이면 INTERNAL_ERROR로 실패하고 다시 돌릴 수 있다. 원문은
+ * request_data(은행 안 DB)에만 있고 LLM 입력과 call_history에는 마스킹된 글만 간다. 요청문에서 새로 생긴 라벨은 저장하지 않고 버린다(MaskService.maskInstruction).
+ * LabelLinker에는 기존 라벨만 넘기므로 요청문에만 있는 라벨이 결과에 나오면 NEEDS_CHECK가 되는데, 요청문은 근거가 아니라서 맞는 동작이다.
+ * 알려진 한계: CASE는 읽는 중인 서류가 있으면 409로 막는다. 그대로 만들면 그 서류가 조용히 빠지고, 읽기가 끝날 때 자동 분석이 더 큰 작업 id로
+ * 새 버전을 만들어 요청문을 반영한 결과가 곧바로 이전 버전이 되기 때문이다. 재분석 뒤에 새 서류가 오는 경우와 EVIDENCE 범위(담당자가 범위를 직접 골라
+ * 막지 않음)에서는 같은 이유로 요청문을 반영한 결과가 이전 버전이 될 수 있다.
  */
 @Service
 public class AiJobService {
@@ -164,6 +185,105 @@ public class AiJobService {
         if (requeued == null || requeued != 1) {
             throw new AiJobNotRetryableException("AI 작업 " + jobId + "의 상태가 그 사이 바뀌어 재시도할 수 없음");
         }
+    }
+
+    /**
+     * 담당자가 요청한 재분석 작업을 만든다(직원-22, EMP-06). 담당자 확인은 호출하는 쪽이 먼저 한다. 처리는 다음 runOnce가 한다.
+     * 순서는 같은 키 재요청 확인 → 사건 version → 입력 검증(CASE는 서류 버전을 골랐는지 400 → 읽는 중인 서류가 있으면 409)이다. 재요청 확인을 version 검사보다 먼저 하는 것은 같은 요청의 재전송(응답을 못 받고 다시 보냄)이
+     * 그 사이 사건 version이 바뀌었어도 처음 결과를 받아야 해서다. 같은 키에 본문이 다르면 IdempotencyConflictException이다.
+     * 동시에 두 요청이 들어와 request_key UNIQUE를 어기면 키로 다시 읽어 같은 규칙을 적용한다.
+     */
+    public AiJob createManualJob(long employeeId, long incidentId, String idempotencyKey, AiJobRequest request) {
+        if (idempotencyKey.isBlank()) {
+            throw new AiJobRequestInvalidException("Idempotency-Key가 비어 있습니다.");
+        }
+        String key = JobKeys.manualKey(incidentId, employeeId, idempotencyKey);
+        String requestHash = Hashes.sha256(JSON.writeValueAsString(request));
+        AiJob existing = jobs.findByRequestKey(key).orElse(null);
+        if (existing != null) {
+            return replay(existing, requestHash);
+        }
+        if (!incidents.findById(incidentId).orElseThrow().getVersion().equals(request.version())) {
+            throw new IncidentVersionConflictException();
+        }
+        try {
+            return tx.execute(status -> saveManualJob(employeeId, incidentId, key, requestHash, request));
+        } catch (DataIntegrityViolationException e) {
+            return replay(jobs.findByRequestKey(key).orElseThrow(() -> e), requestHash);
+        }
+    }
+
+    private static AiJob replay(AiJob existing, String requestHash) {
+        if (!existing.getRequestHash().equals(requestHash)) {
+            throw new IdempotencyConflictException();
+        }
+        return existing;
+    }
+
+    private AiJob saveManualJob(long employeeId, long incidentId, String key, String requestHash, AiJobRequest request) {
+        JobType type = request.jobType();
+        if (!JobType.REANALYSIS_TYPES.contains(type)) {
+            throw new AiJobRequestInvalidException("재분석은 " + JobType.REANALYSIS_TYPES + " 작업만 요청할 수 있습니다: " + type);
+        }
+        String instruction = request.instruction() == null || request.instruction().isBlank() ? null : request.instruction().strip();
+        AnalysisScope scope = request.scope() == null ? AnalysisScope.CASE : request.scope();
+        List<Long> ids = request.evidenceVersionIds() == null ? List.of() : request.evidenceVersionIds();
+        EvidenceSelection selection = switch (scope) {
+            case CASE -> {
+                if (!ids.isEmpty()) {
+                    throw new AiJobRequestInvalidException("사건 전체 범위(CASE)에는 서류 버전을 고를 수 없습니다.");
+                }
+                if (isReadingEvidence(incidentId)) {
+                    throw new EvidenceStillReadingException();
+                }
+                yield select(evidences.findLatestVersions(incidentId));
+            }
+            case EVIDENCE -> selectChosen(incidentId, ids);
+        };
+        if (selection.table().isEmpty()) {
+            throw new AiJobRequestInvalidException("분석할 서류가 없습니다. 텍스트 추출이 끝난 서류가 있어야 합니다.");
+        }
+        Long base = request.baseAnalysisVersionId();
+        if (base != null && !isResultOfType(base, incidentId, type)) {
+            throw new AnalysisVersionNotFoundException(base);
+        }
+        String fingerprint = JobKeys.analysisFingerprint(type,
+                instruction == null ? inputVersion(type) : inputVersion(type) + "\n" + instruction, selection.fileSha256());
+        String requestData = AnalysisRows.manualRequestData(selection.evidenceVersionIds(), selection.table(), scope,
+                instruction, base);
+        return jobs.save(new AiJob(incidentId, type, fingerprint, key, requestData, requestHash, employeeId));
+    }
+
+    /** 담당자가 고른 서류 버전들. 이 사건의 서류가 아니거나, 중복이거나, 분석에 쓸 수 없는 서류가 있으면 400이다. */
+    private EvidenceSelection selectChosen(long incidentId, List<Long> ids) {
+        if (ids.isEmpty()) {
+            throw new AiJobRequestInvalidException("서류 범위(EVIDENCE)에는 서류 버전을 하나 이상 골라야 합니다.");
+        }
+        if (ids.stream().distinct().count() != ids.size()) {
+            throw new AiJobRequestInvalidException("같은 서류 버전을 두 번 골랐습니다.");
+        }
+        Map<Long, EvidenceVersion> byId = new LinkedHashMap<>();
+        versions.findAllById(ids).forEach(v -> byId.put(v.getId(), v));
+        List<EvidenceVersion> chosen = new ArrayList<>();
+        for (long id : ids) {
+            EvidenceVersion version = byId.get(id);
+            if (version == null || !version.getEvidenceFile().getIncident().getId().equals(incidentId)) {
+                throw new AiJobRequestInvalidException("이 사건의 서류 버전이 아닙니다: " + id);
+            }
+            chosen.add(version);
+        }
+        EvidenceSelection selection = select(chosen);
+        if (selection.evidenceVersionIds().size() != ids.size()) {
+            throw new AiJobRequestInvalidException("텍스트 추출이 끝나지 않았거나 마스킹된 글이 없는 서류 버전이 있습니다.");
+        }
+        return selection;
+    }
+
+    // 직원-23이 "전" 버전으로 쓰므로 같은 사건의 같은 종류 결과여야 한다.
+    private boolean isResultOfType(long analysisVersionId, long incidentId, JobType type) {
+        return analyses.findById(analysisVersionId)
+                .flatMap(a -> jobs.findById(a.getAiJobId()))
+                .filter(j -> j.getIncidentId() == incidentId && j.getJobType() == type).isPresent();
     }
 
     private boolean superseded(AiJob job) {
@@ -307,43 +427,60 @@ public class AiJobService {
      */
     private void createAnalysisJobsIfReady(long incidentId) {
         tx.executeWithoutResult(status -> {
-            if (evidences.existsByEvidenceFile_Incident_IdAndExtractionStatusAndMimeTypeIn(
-                    incidentId, ExtractionStatus.PENDING.name(), READABLE_MIME_TYPES)
-                    || jobs.existsByIncidentIdAndJobTypeAndStatusIn(incidentId, JobType.READ,
-                            List.of(JobStatus.QUEUED, JobStatus.RUNNING))) {
+            if (isReadingEvidence(incidentId)) {
                 return;
             }
-            List<Long> evidenceVersionIds = new ArrayList<>();
-            Map<Long, String> fileSha256 = new LinkedHashMap<>();
-            List<FragmentRef> table = new ArrayList<>();
-            for (EvidenceVersion version : evidences.findLatestVersions(incidentId)) {
-                if (!ExtractionStatus.DONE.name().equals(version.getExtractionStatus())) {
-                    continue;
-                }
-                List<String> texts = ChunkJson.maskedTexts(version.getMaskedChunks());
-                int before = table.size();
-                for (int i = 0; i < texts.size(); i++) {
-                    if (texts.get(i) != null) {
-                        table.add(new FragmentRef(version.getId(), i + 1));
-                    }
-                }
-                if (table.size() > before) {
-                    evidenceVersionIds.add(version.getId());
-                    fileSha256.put(version.getId(), version.getSha256());
-                }
-            }
-            if (table.isEmpty()) {
+            EvidenceSelection selection = select(evidences.findLatestVersions(incidentId));
+            if (selection.table().isEmpty()) {
                 return;
             }
-            String requestData = AnalysisRows.requestData(evidenceVersionIds, table);
+            String requestData = AnalysisRows.requestData(selection.evidenceVersionIds(), selection.table());
             for (JobType type : JobType.ANALYSIS_TYPES) {
-                String fingerprint = JobKeys.analysisFingerprint(type, inputVersion(type), fileSha256);
+                String fingerprint = JobKeys.analysisFingerprint(type, inputVersion(type), selection.fileSha256());
                 String key = JobKeys.analysisKey(type, incidentId, fingerprint);
                 if (!jobs.existsByRequestKey(key)) {
                     jobs.save(new AiJob(incidentId, type, fingerprint, key, requestData, Hashes.sha256(requestData)));
                 }
             }
         });
+    }
+
+    /** 텍스트를 읽는 중이거나 읽을 차례인 서류가 있는지. 자동 분석과 담당자의 사건 전체 재분석 요청이 같이 쓴다. */
+    private boolean isReadingEvidence(long incidentId) {
+        return evidences.existsByEvidenceFile_Incident_IdAndExtractionStatusAndMimeTypeIn(
+                incidentId, ExtractionStatus.PENDING.name(), READABLE_MIME_TYPES)
+                || jobs.existsByIncidentIdAndJobTypeAndStatusIn(incidentId, JobType.READ,
+                        List.of(JobStatus.QUEUED, JobStatus.RUNNING));
+    }
+
+    /** 분석 작업에 넣을 서류 버전 번호, 파일 sha256, 근거로 댈 수 있는 줄 표 */
+    private record EvidenceSelection(List<Long> evidenceVersionIds, Map<Long, String> fileSha256, List<FragmentRef> table) {
+    }
+
+    /**
+     * 추출이 끝나고(DONE) 마스킹된 줄이 하나라도 있는 서류 버전만 골라 순서대로 담는다. 자동 분석과 담당자 요청(CASE, EVIDENCE)이 같이 쓴다.
+     */
+    private static EvidenceSelection select(Collection<EvidenceVersion> candidates) {
+        List<Long> evidenceVersionIds = new ArrayList<>();
+        Map<Long, String> fileSha256 = new LinkedHashMap<>();
+        List<FragmentRef> table = new ArrayList<>();
+        for (EvidenceVersion version : candidates) {
+            if (!ExtractionStatus.DONE.name().equals(version.getExtractionStatus())) {
+                continue;
+            }
+            List<String> texts = ChunkJson.maskedTexts(version.getMaskedChunks());
+            int before = table.size();
+            for (int i = 0; i < texts.size(); i++) {
+                if (texts.get(i) != null) {
+                    table.add(new FragmentRef(version.getId(), i + 1));
+                }
+            }
+            if (table.size() > before) {
+                evidenceVersionIds.add(version.getId());
+                fileSha256.put(version.getId(), version.getSha256());
+            }
+        }
+        return new EvidenceSelection(evidenceVersionIds, fileSha256, table);
     }
 
     // fingerprint에 넣는 버전. 태깅은 입력 앞에 붙는 점검 항목 목록도 넣어, 목록의 코드나 이름이 바뀌면 태깅만 다시 돈다.
@@ -415,16 +552,16 @@ public class AiJobService {
     }
 
     private Outcome analyze(JobType type, AnalysisInput input, List<Long> ids, List<FragmentRef> table,
-            List<MaskLabel> labels) {
+            List<MaskLabel> labels, String maskedInstruction) {
         switch (type) {
             case TIMELINE -> {
-                var r = timeline.build(input.fragments(), labels, input.caseYear());
+                var r = timeline.build(input.fragments(), labels, input.caseYear(), maskedInstruction);
                 return r.failure() != null ? Outcome.failed(r.failure(), r.calls())
                         : new Outcome(null, r.calls(),
                                 AnalysisRows.timelineData(TimelineService.PROMPT_VERSION, model(r.calls()), ids), r.events());
             }
             case SUMMARY -> {
-                var r = summary.summarize(input.fragments(), labels);
+                var r = summary.summarize(input.fragments(), labels, maskedInstruction);
                 return r.failure() != null ? Outcome.failed(r.failure(), r.calls())
                         : Outcome.succeeded(r.calls(), AnalysisRows.summaryData(SummaryService.PROMPT_VERSION,
                                 model(r.calls()), ids, r, table));
@@ -451,7 +588,22 @@ public class AiJobService {
         AnalysisInput input = tx.execute(status -> analysisInput(job, evidenceVersionIds, table));
         List<MaskLabel> labels = labelStore.labels(job.getIncidentId());
 
-        Outcome outcome = analyze(job.getJobType(), input, evidenceVersionIds, table, labels);
+        String instruction = AnalysisRows.instruction(job.getRequestData());
+        String maskedInstruction = null;
+        if (instruction != null) {
+            if (!JobType.REANALYSIS_TYPES.contains(job.getJobType())) {
+                throw new IllegalStateException(job.getJobType() + " 작업에는 요청문이 있을 수 없음: " + job.getId());
+            }
+            maskedInstruction = masker.maskInstruction(instruction, knownReader.read(job.getIncidentId()), labels);
+            if (maskedInstruction == null) {
+                // 같은 글은 다시 해도 같은 결과라 일시적 실패로 다루지 않는다. 요청문 내용은 로그에 남기지 않는다.
+                log.warn("{} 작업 {} 요청문 마스킹 실패, AI에 보내지 않음", job.getJobType(), job.getId());
+                failJob(job, JobError.MASK_FAILED, null, null);
+                return;
+            }
+        }
+
+        Outcome outcome = analyze(job.getJobType(), input, evidenceVersionIds, table, labels, maskedInstruction);
         String history = llmHistory(outcome.calls());
         LlmFailure failure = outcome.failure();
         if (failure != null) {

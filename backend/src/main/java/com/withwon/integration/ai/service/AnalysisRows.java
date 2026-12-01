@@ -1,5 +1,6 @@
 package com.withwon.integration.ai.service;
 
+import com.withwon.domain.ai.AnalysisScope;
 import com.withwon.domain.ai.JobType;
 import com.withwon.domain.timeline.TimePrecision;
 import com.withwon.integration.ai.dto.CheckItem;
@@ -177,11 +178,34 @@ final class AnalysisRows {
 
     /** 분석 작업 request_data(넷이 같다): {"evidenceVersionIds":[..],"fragments":[[서류 버전, seq],...]} */
     static String requestData(List<Long> evidenceVersionIds, List<FragmentRef> table) {
+        return JSON.writeValueAsString(requestMap(evidenceVersionIds, table));
+    }
+
+    private static Map<String, Object> requestMap(List<Long> evidenceVersionIds, List<FragmentRef> table) {
         List<long[]> pairs = table.stream().map(r -> new long[] {r.evidenceVersionId(), r.seq()}).toList();
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("evidenceVersionIds", evidenceVersionIds);
         data.put("fragments", pairs);
+        return data;
+    }
+
+    /**
+     * 담당자 요청 작업(EMP-06) request_data. 자동 작업 모양에 scope, instruction(마스킹 전 원문), baseAnalysisVersionId를 더한다.
+     * baseAnalysisVersionId는 변경안 검토(직원-23)가 "전" 버전과 비교할 때 읽으려고 저장만 한다.
+     */
+    static String manualRequestData(List<Long> evidenceVersionIds, List<FragmentRef> table, AnalysisScope scope,
+            String instruction, Long baseAnalysisVersionId) {
+        Map<String, Object> data = requestMap(evidenceVersionIds, table);
+        data.put("scope", scope.name());
+        data.put("instruction", instruction);
+        data.put("baseAnalysisVersionId", baseAnalysisVersionId);
         return JSON.writeValueAsString(data);
+    }
+
+    /** 담당자 요청문 원문. 자동 작업이거나 요청문이 없으면 null이다. */
+    static String instruction(String requestData) {
+        JsonNode instruction = JSON.readTree(requestData).path("instruction");
+        return instruction.isString() ? instruction.stringValue() : null;
     }
 
     static List<Long> evidenceVersionIds(String requestData) {

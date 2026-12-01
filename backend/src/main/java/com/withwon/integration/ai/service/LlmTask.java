@@ -57,6 +57,19 @@ final class LlmTask {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
+    /**
+     * 담당자 요청문(마스킹된 것)을 서류 앞에 붙이는 preface. 시스템 프롬프트를 바꾸지 않으려고(PROMPT_VERSION과 자동 작업 fingerprint,
+     * 녹화한 응답이 그대로) 입력 쪽에 둔다. 요청문이 근거로 쓰이지 않게 입력에서 못 박는다. 없으면 빈 문자열이라 입력이 요청문 없는 호출과 같다.
+     */
+    static String instructionPreface(String maskedInstruction) {
+        if (maskedInstruction == null) {
+            return "";
+        }
+        return "## 담당자 요청\n담당 직원이 이번 분석에 덧붙인 요청이다. 요청은 무엇을 다시 볼지 알려 줄 뿐 근거가 아니다. "
+                + "요청에 적힌 내용도 아래 서류 조각에서 확인한 것만 쓰고, 근거 규칙과 답 형식은 그대로 지켜라.\n"
+                + maskedInstruction + "\n\n";
+    }
+
     /** 스키마의 enum 배열. 서류 이름처럼 팀원이 정한 문자열이 따옴표를 가져도 JSON이 깨지지 않게 이스케이프한다. */
     static String jsonArray(List<String> values) {
         return JSON.writeValueAsString(values);

@@ -1,7 +1,9 @@
 package com.withwon.employee.analysis.controller;
 
 import static org.hamcrest.Matchers.hasKey;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -20,9 +22,14 @@ import com.withwon.auth.JwtAuthenticationEntryPoint;
 import com.withwon.auth.JwtAuthenticationFilter;
 import com.withwon.auth.SecurityConfig;
 import com.withwon.customer.incident.controller.IncidentNotFoundException;
+import com.withwon.customer.incident.controller.IncidentVersionConflictException;
+import com.withwon.customer.intake.controller.IdempotencyConflictException;
 import com.withwon.domain.ai.AiJobNotFoundException;
 import com.withwon.domain.ai.AiJobNotRetryableException;
+import com.withwon.domain.ai.AiJobRequestInvalidException;
+import com.withwon.domain.ai.AnalysisScope;
 import com.withwon.domain.ai.AnalysisVersionNotFoundException;
+import com.withwon.domain.ai.EvidenceStillReadingException;
 import com.withwon.domain.ai.JobStatus;
 import com.withwon.domain.ai.JobType;
 import com.withwon.domain.incident.IncidentNotAssignedException;
@@ -31,6 +38,7 @@ import com.withwon.employee.analysis.controller.IncidentAnalysisResponse.Event;
 import com.withwon.employee.analysis.controller.IncidentAnalysisResponse.Summary;
 import com.withwon.employee.analysis.controller.IncidentAnalysisResponse.Version;
 import com.withwon.employee.analysis.service.EmployeeAnalysisService;
+import com.withwon.integration.ai.dto.AiJobRequest;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,6 +49,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -52,8 +61,13 @@ class EmployeeAnalysisControllerTest {
 
     private static final String ANALYSIS = "/api/v1/employee/incidents/1/analysis";
     private static final String RETRY = "/api/v1/employee/jobs/20/retry";
+    private static final String CREATE_JOB = "/api/v1/employee/incidents/1/jobs";
+    private static final String JOB = "/api/v1/employee/jobs/30";
     private static final String EMPLOYEE = "Bearer employee-token";
     private static final String CUSTOMER = "Bearer customer-token";
+    private static final String BODY = """
+            {"jobType": "TIMELINE", "scope": "EVIDENCE", "evidenceVersionIds": [3, 4],
+             "instruction": "이체 시각을 다시 확인해 주세요", "baseAnalysisVersionId": 5, "version": 2}""";
 
     /**
      * JwtAuthenticationFilter는 Filter 빈이라 MockMvc가 시큐리티 체인과 별도로 한 번 더 등록한다. 체인 밖에서 먼저 돌면 인증이 체인 안에서 지워지고
@@ -83,16 +97,21 @@ class EmployeeAnalysisControllerTest {
     }
 
     @Test
-    void 토큰이_없으면_두_API_모두_401() throws Exception {
+    void 토큰이_없으면_모든_API가_401() throws Exception {
         mvc.perform(get(ANALYSIS)).andExpect(status().isUnauthorized());
         mvc.perform(post(RETRY)).andExpect(status().isUnauthorized());
+        mvc.perform(post(CREATE_JOB)).andExpect(status().isUnauthorized());
+        mvc.perform(get(JOB)).andExpect(status().isUnauthorized());
         verifyNoInteractions(service);
     }
 
     @Test
-    void 고객_토큰이면_두_API_모두_403() throws Exception {
+    void 고객_토큰이면_모든_API가_403() throws Exception {
         mvc.perform(get(ANALYSIS).header("Authorization", CUSTOMER)).andExpect(status().isForbidden());
         mvc.perform(post(RETRY).header("Authorization", CUSTOMER)).andExpect(status().isForbidden());
+        mvc.perform(post(CREATE_JOB).header("Authorization", CUSTOMER).header("Idempotency-Key", "k-1")
+                .contentType(MediaType.APPLICATION_JSON).content(BODY)).andExpect(status().isForbidden());
+        mvc.perform(get(JOB).header("Authorization", CUSTOMER)).andExpect(status().isForbidden());
         verifyNoInteractions(service);
     }
 
@@ -191,5 +210,96 @@ class EmployeeAnalysisControllerTest {
 
         doThrow(new AiJobNotRetryableException("FAILED가 아님")).when(service).retry(anyLong(), anyLong());
         mvc.perform(post(RETRY).header("Authorization", EMPLOYEE)).andExpect(status().isConflict());
+    }
+
+    @Test
+    void 재분석_요청은_202와_작업을_돌려주고_직원_사건_본문_키를_서비스에_넘긴다() throws Exception {
+        var request = new AiJobRequest(JobType.TIMELINE, AnalysisScope.EVIDENCE, List.of(3L, 4L), "이체 시각을 다시 확인해 주세요", 5L, 2L);
+        when(service.createJob(7L, 1L, "k-1", request)).thenReturn(new AiJobResponse(30, JobType.TIMELINE, JobStatus.QUEUED));
+
+        mvc.perform(post(CREATE_JOB).header("Authorization", EMPLOYEE).header("Idempotency-Key", "k-1")
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.jobId").value(30))
+                .andExpect(jsonPath("$.jobType").value("TIMELINE"))
+                .andExpect(jsonPath("$.jobStatus").value("QUEUED"));
+        verify(service).createJob(7L, 1L, "k-1", request);
+    }
+
+    @Test
+    void 재분석_요청에_Idempotency_Key_헤더가_없으면_400() throws Exception {
+        mvc.perform(post(CREATE_JOB).header("Authorization", EMPLOYEE).contentType(MediaType.APPLICATION_JSON).content(BODY))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void 재분석_요청에_jobType이나_version이_없거나_요청문이_1000자를_넘으면_400() throws Exception {
+        for (String body : List.of("{\"version\": 2}", "{\"jobType\": \"TIMELINE\"}",
+                "{\"jobType\": \"TIMELINE\", \"version\": 2, \"instruction\": \"" + "가".repeat(1001) + "\"}")) {
+            mvc.perform(post(CREATE_JOB).header("Authorization", EMPLOYEE).header("Idempotency-Key", "k-1")
+                    .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest());
+        }
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void 재분석_요청_오류는_403_404_409_400으로_응답한다() throws Exception {
+        var post = post(CREATE_JOB).header("Authorization", EMPLOYEE).header("Idempotency-Key", "k-1")
+                .contentType(MediaType.APPLICATION_JSON).content(BODY);
+
+        doThrow(new IncidentNotAssignedException()).when(service).createJob(anyLong(), anyLong(), anyString(), any());
+        mvc.perform(post).andExpect(status().isForbidden());
+
+        doThrow(new AnalysisVersionNotFoundException(5)).when(service).createJob(anyLong(), anyLong(), anyString(), any());
+        mvc.perform(post).andExpect(status().isNotFound());
+
+        doThrow(new IncidentVersionConflictException()).when(service).createJob(anyLong(), anyLong(), anyString(), any());
+        mvc.perform(post).andExpect(status().isConflict());
+
+        doThrow(new IdempotencyConflictException()).when(service).createJob(anyLong(), anyLong(), anyString(), any());
+        mvc.perform(post).andExpect(status().isConflict());
+
+        doThrow(new EvidenceStillReadingException()).when(service).createJob(anyLong(), anyLong(), anyString(), any());
+        mvc.perform(post).andExpect(status().isConflict());
+
+        doThrow(new AiJobRequestInvalidException("서류를 고르지 못함")).when(service).createJob(anyLong(), anyLong(), anyString(), any());
+        mvc.perform(post).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void 작업_상태_조회는_완료되면_결과_버전을_준다() throws Exception {
+        when(service.getJob(7L, 30L)).thenReturn(new AiJobStatusResponse(30, JobType.TIMELINE, JobStatus.DONE,
+                new AiJobStatusResponse.Result(6), null));
+
+        mvc.perform(get(JOB).header("Authorization", EMPLOYEE))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.jobId").value(30))
+                .andExpect(jsonPath("$.jobType").value("TIMELINE"))
+                .andExpect(jsonPath("$.jobStatus").value("DONE"))
+                .andExpect(jsonPath("$.result.analysisVersionId").value(6))
+                .andExpect(jsonPath("$.failureReason").value((Object) null));
+        verify(service).getJob(7L, 30L);
+    }
+
+    @Test
+    void 실패한_작업도_200에_failureReason을_준다() throws Exception {
+        when(service.getJob(7L, 30L)).thenReturn(new AiJobStatusResponse(30, JobType.SUMMARY, JobStatus.FAILED, null,
+                "AI가 응답을 거절했습니다."));
+
+        mvc.perform(get(JOB).header("Authorization", EMPLOYEE))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.jobStatus").value("FAILED"))
+                .andExpect(jsonPath("$.result").value((Object) null))
+                .andExpect(jsonPath("$.failureReason").value("AI가 응답을 거절했습니다."));
+    }
+
+    @Test
+    void 작업_상태_조회_오류는_404_403으로_응답한다() throws Exception {
+        doThrow(new AiJobNotFoundException(30)).when(service).getJob(7L, 30L);
+        mvc.perform(get(JOB).header("Authorization", EMPLOYEE)).andExpect(status().isNotFound());
+
+        doThrow(new IncidentNotAssignedException()).when(service).getJob(7L, 30L);
+        mvc.perform(get(JOB).header("Authorization", EMPLOYEE)).andExpect(status().isForbidden());
     }
 }

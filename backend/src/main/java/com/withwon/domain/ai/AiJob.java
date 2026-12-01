@@ -13,7 +13,7 @@ import java.time.LocalDateTime;
 
 /**
  * AI 분석 작업 한 건이자 큐의 항목 하나(직원-4). 폴러가 QUEUED를 차례로 가져와 처리한다.
- * requested_by, requested_customer_id는 사람이 요청하지 않고 시스템이 만든 작업이라 비워 둔다. retry_count는 일시적 실패로 다시 대기가 된 횟수(직원-8)이고, 사람이 FAILED를 다시 돌리면 0으로 돌아간다.
+ * requested_by는 담당 직원이 요청한 작업(EMP-06)에만 채우고, 시스템이 만든 자동 작업은 비워 둔다. requested_customer_id는 고객 요청 작업이 없어 비워 둔다. retry_count는 일시적 실패로 다시 대기가 된 횟수(직원-8)이고, 사람이 FAILED를 다시 돌리면 0으로 돌아간다.
  */
 @Entity
 @Table(name = "ai_jobs")
@@ -25,6 +25,9 @@ public class AiJob {
 
     @Column(name = "incident_id", nullable = false)
     private Long incidentId;
+
+    @Column(name = "requested_by")
+    private Long requestedBy;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "job_type", nullable = false, length = 32)
@@ -79,6 +82,13 @@ public class AiJob {
 
     public AiJob(Long incidentId, JobType jobType, String inputFingerprint, String requestKey,
                  String requestData, String requestHash) {
+        this(incidentId, jobType, inputFingerprint, requestKey, requestData, requestHash, null);
+    }
+
+    /** 담당 직원이 요청한 작업. requestedBy는 직원 id */
+    public AiJob(Long incidentId, JobType jobType, String inputFingerprint, String requestKey,
+                 String requestData, String requestHash, Long requestedBy) {
+        this.requestedBy = requestedBy;
         this.incidentId = incidentId;
         this.jobType = jobType;
         this.status = JobStatus.QUEUED;
@@ -129,6 +139,10 @@ public class AiJob {
         return incidentId;
     }
 
+    public Long getRequestedBy() {
+        return requestedBy;
+    }
+
     public JobType getJobType() {
         return jobType;
     }
@@ -147,6 +161,10 @@ public class AiJob {
 
     public String getRequestData() {
         return requestData;
+    }
+
+    public String getRequestHash() {
+        return requestHash;
     }
 
     public String getCallHistory() {

@@ -42,4 +42,14 @@ final class JobKeys {
     static String analysisKey(JobType type, long incidentId, String fingerprint) {
         return type.name() + ":" + incidentId + ":" + fingerprint;
     }
+
+    /**
+     * 담당자 요청 작업(EMP-06)의 request_key. Idempotency-Key를 여기 둔다. 자동 작업의 내용 키("TIMELINE:..." 같은 종류 이름으로 시작)와
+     * 앞부분이 "MANUAL:"로 달라 겹치지 않고, 같은 서류와 프롬프트여도 담당자가 다시 요청하면 새 작업이 된다(내용 키 자리에 두면
+     * 같은 내용의 재분석이 막힌다). 직원 id를 해시에 넣어 다른 직원의 키와 겹치지 않게 한다. 사건 id 앞부분은 읽기 위한 것이고,
+     * 길이는 MANUAL: 7자 + 사건 id(최대 19자) + : + 해시 64자로 100자 안이다.
+     */
+    static String manualKey(long incidentId, long employeeId, String idempotencyKey) {
+        return "MANUAL:" + incidentId + ":" + Hashes.sha256(employeeId + "\n" + idempotencyKey);
+    }
 }

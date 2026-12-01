@@ -8,10 +8,13 @@ import org.springframework.data.repository.query.Param;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
 public interface AiJobRepository extends JpaRepository<AiJob, Long> {
 
     boolean existsByRequestKey(String requestKey);
+
+    Optional<AiJob> findByRequestKey(String requestKey);
 
     List<AiJob> findAllByStatusOrderByIdAsc(JobStatus status);
 
