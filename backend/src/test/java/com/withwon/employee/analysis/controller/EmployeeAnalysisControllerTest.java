@@ -121,11 +121,15 @@ class EmployeeAnalysisControllerTest {
         var timelineJob = new Job(20, JobType.TIMELINE, null, JobStatus.FAILED, "LLM_FORMAT",
                 "다시 요청해도 AI 응답 형식이 올바르지 않습니다.", 0, at);
         var readJob = new Job(7, JobType.READ, 3L, JobStatus.FAILED, "READ_ERROR", "텍스트 추출 중 오류가 발생했습니다.", 3, at);
-        var event = new Event(1, 5, at, "MINUTE", "이체함", false, "{\"quotes\":[{\"seq\":3}]}");
+        var original = new IncidentAnalysisResponse.AiOriginal(at, "MINUTE", "AI가 쓴 설명", "{\"what\":\"원본\"}");
+        var event = new Event(1, 5L, at, "MINUTE", "이체함", false, "{\"quotes\":[{\"seq\":3}]}", "EMPLOYEE", 4L, "시각 정정", original);
+        var change = new IncidentAnalysisResponse.Change(8, JobType.TIMELINE, 14, 5L, at);
+        var discrepancy = new IncidentAnalysisResponse.Discrepancy("6-0", "송금액 불일치", "VERIFIED", "[{\"seq\":1}]", "RESOLVED",
+                "1,000,000원", "통장 확인", 7L, at);
         when(service.get(7L, 1L, null)).thenReturn(new IncidentAnalysisResponse(
                 List.of(timelineJob, readJob),
-                List.of(new Version(6, 7, 13, JobType.SUMMARY, at, false), new Version(5, 6, 12, JobType.TIMELINE, at, true)),
-                new Summary(6, "{\"type\":\"SUMMARY\"}"),
+                List.of(new Version(6, 7, 13, JobType.SUMMARY, at, false, "APPROVED"), new Version(5, 6, 12, JobType.TIMELINE, at, true, "PENDING")),
+                new Summary(6, "{\"type\":\"SUMMARY\"}"), List.of(discrepancy), List.of(change),
                 List.of(event)));
 
         mvc.perform(get(ANALYSIS).header("Authorization", EMPLOYEE))
@@ -154,13 +158,24 @@ class EmployeeAnalysisControllerTest {
                 .andExpect(jsonPath("$.summary.data.type").value("SUMMARY"))
                 .andExpect(jsonPath("$.events[0].analysisVersionId").value(5))
                 .andExpect(jsonPath("$.events[0].timePrecision").value("MINUTE"))
-                .andExpect(jsonPath("$.events[0].evidenceData.quotes[0].seq").value(3));
+                .andExpect(jsonPath("$.events[0].evidenceData.quotes[0].seq").value(3))
+                .andExpect(jsonPath("$.versions[0].reviewStatus").value("APPROVED"))
+                .andExpect(jsonPath("$.events[0].sourceType").value("EMPLOYEE"))
+                .andExpect(jsonPath("$.events[0].previousEventId").value(4))
+                .andExpect(jsonPath("$.events[0].editReason").value("시각 정정"))
+                .andExpect(jsonPath("$.events[0].aiOriginal.description").value("AI가 쓴 설명"))
+                .andExpect(jsonPath("$.events[0].aiOriginal.evidenceData.what").value("원본"))
+                .andExpect(jsonPath("$.changes[0].changeId").value(8))
+                .andExpect(jsonPath("$.changes[0].beforeAnalysisVersionId").value(5))
+                .andExpect(jsonPath("$.discrepancies[0].discrepancyId").value("6-0"))
+                .andExpect(jsonPath("$.discrepancies[0].aiEvidence[0].seq").value(1))
+                .andExpect(jsonPath("$.discrepancies[0].confirmedValue").value("1,000,000원"));
         verify(service).get(7L, 1L, null);
     }
 
     @Test
     void 요약이_없으면_summary는_null이고_events는_빈_배열이다() throws Exception {
-        when(service.get(7L, 1L, null)).thenReturn(new IncidentAnalysisResponse(List.of(), List.of(), null, List.of()));
+        when(service.get(7L, 1L, null)).thenReturn(new IncidentAnalysisResponse(List.of(), List.of(), null, List.of(), List.of(), List.of()));
 
         mvc.perform(get(ANALYSIS).header("Authorization", EMPLOYEE))
                 .andExpect(status().isOk())
@@ -170,7 +185,7 @@ class EmployeeAnalysisControllerTest {
 
     @Test
     void versionId_쿼리를_서비스에_넘긴다() throws Exception {
-        when(service.get(7L, 1L, 5L)).thenReturn(new IncidentAnalysisResponse(List.of(), List.of(), null, List.of()));
+        when(service.get(7L, 1L, 5L)).thenReturn(new IncidentAnalysisResponse(List.of(), List.of(), null, List.of(), List.of(), List.of()));
 
         mvc.perform(get(ANALYSIS).param("versionId", "5").header("Authorization", EMPLOYEE)).andExpect(status().isOk());
         verify(service).get(7L, 1L, 5L);
