@@ -1,4 +1,11 @@
 package com.withwon.auth;
 
-public record SessionResponse(Long userId, String role) {
+import java.time.LocalDateTime;
+
+public record SessionResponse(
+        Long userId,
+        String role,
+        AuthSessionService.SessionProfile profile,
+        LocalDateTime idleExpiresAt
+) {
 }

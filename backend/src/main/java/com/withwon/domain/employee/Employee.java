@@ -45,6 +45,10 @@ public class Employee {
         return loginId;
     }
 
+    public String getName() {
+        return name;
+    }
+
     public String getPasswordHash() {
         return passwordHash;
     }
