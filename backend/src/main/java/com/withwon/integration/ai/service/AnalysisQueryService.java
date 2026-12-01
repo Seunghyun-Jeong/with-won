@@ -6,10 +6,12 @@ import com.withwon.domain.ai.AiEvidenceRepository;
 import com.withwon.domain.ai.AiJob;
 import com.withwon.domain.ai.AiJobRepository;
 import com.withwon.domain.ai.AnalysisVersionNotFoundException;
+import com.withwon.domain.ai.JobStatus;
 import com.withwon.domain.ai.JobType;
 import com.withwon.domain.evidence.EvidenceVersion;
 import com.withwon.domain.timeline.TimelineEventRepository;
 import com.withwon.domain.timeline.VisibleTimeline;
+import com.withwon.integration.ai.dto.ClassifySuggestion;
 import com.withwon.integration.ai.dto.IncidentAnalysis;
 import com.withwon.integration.ai.dto.IncidentAnalysis.Change;
 import com.withwon.integration.ai.dto.IncidentAnalysis.Job;
@@ -18,6 +20,7 @@ import com.withwon.integration.ai.dto.SummaryCheck;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -42,6 +45,8 @@ import org.springframework.transaction.annotation.Transactional;
  * 그 결과는 최신 자료로 만든 것이 아니라서 outdated로 표시한다.
  *
  * <p>서류 점검(DOC_CHECK)과 태깅(TAGGING) 결과는 명세상 EMP-03/EMP-11, EMP-28 몫이라 여기서 주지 않는다(DB에는 저장한다).
+ * 서류 분류(CLASSIFY)는 서류 버전마다 하나라 작업은 서류별 READ처럼 jobs에 넣고(재시도가 보이게), 결과는 반영된 버전 규칙 없이
+ * 서류 버전마다 가장 최근 성공 결과를 {@link #classifications}로 준다(EMP-11). 결과 행이 PENDING으로 남아도 변경안(AI_CHANGE)이 아니다.
  */
 @Service
 public class AnalysisQueryService {
@@ -89,6 +94,7 @@ public class AnalysisQueryService {
             }
         }
         jobList.addAll(reads(incidentId));
+        jobList.addAll(classifies(incidentId));
 
         Map<Long, AiJob> resultJobs = RESULT_TYPES.stream().flatMap(t -> byType.getOrDefault(t, List.of()).stream())
                 .collect(Collectors.toMap(AiJob::getId, Function.identity()));
@@ -155,6 +161,34 @@ public class AnalysisQueryService {
                 .stream().collect(Collectors.toMap(AiJob::getRequestKey, Function.identity()));
         return latest.stream().filter(v -> byKey.containsKey(JobKeys.readKey(v.getId())))
                 .map(v -> new Job(byKey.get(JobKeys.readKey(v.getId())), v.getId())).toList();
+    }
+
+    /** 서류 파일마다 최신 버전의 CLASSIFY 작업(그 서류 버전에서 가장 최근 것). 작업이 없는 버전(분류 대상이 아님)은 뺀다. */
+    private List<Job> classifies(long incidentId) {
+        Map<Long, AiJob> byVersion = jobs.findAllByIncidentIdAndJobTypeIn(incidentId, List.of(JobType.CLASSIFY)).stream()
+                .collect(Collectors.toMap(AiJobService::evidenceVersionId, Function.identity(),
+                        (a, b) -> a.getId() > b.getId() ? a : b));
+        return evidences.findLatestVersions(incidentId).stream().filter(v -> byVersion.containsKey(v.getId()))
+                .map(v -> new Job(byVersion.get(v.getId()), v.getId())).toList();
+    }
+
+    /** 분류 제안과 그 결과 행. 행의 id가 analysisVersionId다. */
+    public record Classified(AiAnalysisVersion version, ClassifySuggestion suggestion) {
+    }
+
+    /**
+     * 서류 버전 번호별로 가장 최근에 성공한 분류 결과(작업 id가 가장 큰 것). 건너뛰어 DONE이 된 작업은 결과 행이 없어 앞선 결과를 가리지 않는다.
+     * 담당자가 이미 확정했는지는 이 결과가 아니라 evidence_files.classification_source가 안다.
+     */
+    @Transactional(readOnly = true)
+    public Map<Long, Classified> classifications(long incidentId) {
+        List<Long> jobIds = jobs.findAllByIncidentIdAndJobTypeAndStatusOrderByIdAsc(incidentId, JobType.CLASSIFY,
+                JobStatus.DONE).stream().map(AiJob::getId).toList();
+        Map<Long, Classified> byVersion = new HashMap<>();
+        analyses.findAllByAiJobIdIn(jobIds).stream().sorted(Comparator.comparing(AiAnalysisVersion::getAiJobId))
+                .forEach(row -> byVersion.put(AnalysisRows.evidenceVersionIds(row.getAnalysisData()).getFirst(),
+                        new Classified(row, AnalysisRows.classification(row.getAnalysisData()))));
+        return byVersion;
     }
 
     /** 같은 사건, 같은 종류의 작업 중 가장 큰 id의 작업. 없으면 null */

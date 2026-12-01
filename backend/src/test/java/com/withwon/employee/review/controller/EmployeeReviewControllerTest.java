@@ -6,6 +6,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -27,6 +28,7 @@ import com.withwon.domain.review.ReviewTargetNotFoundException;
 import com.withwon.domain.review.ReviewType;
 import com.withwon.domain.timeline.TimePrecision;
 import com.withwon.employee.review.service.EmployeeReviewService;
+import com.withwon.employee.review.service.ReviewDataService;
 import com.withwon.integration.ai.dto.EvidenceReference;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -69,6 +71,8 @@ class EmployeeReviewControllerTest {
     private AuthSessionService sessions;
     @MockitoBean
     private EmployeeReviewService service;
+    @MockitoBean
+    private ReviewDataService data;
 
     @BeforeEach
     void tokens() {
@@ -164,5 +168,47 @@ class EmployeeReviewControllerTest {
         mvc.perform(request(body)).andExpect(status().isConflict());
         doThrow(new ReviewRequestInvalidException("action이 틀림")).when(service).save(eq(7L), eq(1L), any());
         mvc.perform(request(body)).andExpect(status().isBadRequest());
+    }
+
+    private static final String DATA_URL = "/api/v1/employee/incidents/1/review-data";
+
+    @Test
+    void 검수_자료_조회는_토큰이_없으면_401이고_고객_토큰이면_403이다() throws Exception {
+        mvc.perform(get(DATA_URL)).andExpect(status().isUnauthorized());
+        mvc.perform(get(DATA_URL).header("Authorization", CUSTOMER)).andExpect(status().isForbidden());
+        verifyNoInteractions(data);
+    }
+
+    @Test
+    void 검수_자료_조회는_section을_안_주면_EVIDENCE이고_서류와_분류_결과를_준다() throws Exception {
+        String evidence = "[{\"evidenceVersionId\":11,\"seq\":1,\"quote\":\"사건사고사실확인원\",\"verified\":true}]";
+        when(data.get(7L, 1L, "EVIDENCE")).thenReturn(new ReviewDataResponse(
+                List.of(new ReviewDataResponse.EvidenceFileItem(5, "OTHER", "CUSTOMER", 11)),
+                List.of(new ReviewDataResponse.Classification(5, 11, 21, "POLICE_REPORT", "제목이 확인원이다", "VERIFIED", evidence, false))));
+
+        mvc.perform(get(DATA_URL).header("Authorization", EMPLOYEE))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.evidenceFiles[0].evidenceFileId").value(5))
+                .andExpect(jsonPath("$.evidenceFiles[0].documentType").value("OTHER"))
+                .andExpect(jsonPath("$.evidenceFiles[0].classificationSource").value("CUSTOMER"))
+                .andExpect(jsonPath("$.evidenceFiles[0].evidenceVersionId").value(11))
+                .andExpect(jsonPath("$.classifications[0].analysisVersionId").value(21))
+                .andExpect(jsonPath("$.classifications[0].suggestedType").value("POLICE_REPORT"))
+                .andExpect(jsonPath("$.classifications[0].reason").value("제목이 확인원이다"))
+                .andExpect(jsonPath("$.classifications[0].status").value("VERIFIED"))
+                .andExpect(jsonPath("$.classifications[0].evidence[0].seq").value(1))
+                .andExpect(jsonPath("$.classifications[0].decided").value(false));
+        verify(data).get(7L, 1L, "EVIDENCE");
+    }
+
+    @Test
+    void 검수_자료_조회의_오류는_404_403_400으로_응답한다() throws Exception {
+        doThrow(new IncidentNotFoundException()).when(data).get(7L, 1L, "EVIDENCE");
+        mvc.perform(get(DATA_URL).header("Authorization", EMPLOYEE)).andExpect(status().isNotFound());
+        doThrow(new IncidentNotAssignedException()).when(data).get(7L, 1L, "EVIDENCE");
+        mvc.perform(get(DATA_URL).header("Authorization", EMPLOYEE)).andExpect(status().isForbidden());
+        doThrow(new ReviewRequestInvalidException("지원하지 않는 section")).when(data).get(7L, 1L, "TRANSACTION");
+        mvc.perform(get(DATA_URL + "?section=TRANSACTION").header("Authorization", EMPLOYEE))
+                .andExpect(status().isBadRequest());
     }
 }

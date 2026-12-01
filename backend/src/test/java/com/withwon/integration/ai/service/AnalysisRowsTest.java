@@ -3,9 +3,12 @@ package com.withwon.integration.ai.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.withwon.domain.evidence.DocumentType;
 import com.withwon.domain.timeline.TimePrecision;
 import com.withwon.integration.ai.dto.CheckItem;
 import com.withwon.integration.ai.dto.CheckItems;
+import com.withwon.integration.ai.dto.ClassifyResult;
+import com.withwon.integration.ai.dto.ClassifySuggestion;
 import com.withwon.integration.ai.dto.DocCheck;
 import com.withwon.integration.ai.dto.DocCheckResult;
 import com.withwon.integration.ai.dto.Evidence;
@@ -196,5 +199,31 @@ class AnalysisRowsTest {
         assertThat(data.path("type").stringValue()).isEqualTo("TIMELINE");
         assertThat(data.path("evidenceVersionIds").get(0).longValue()).isEqualTo(10);
         assertThat(data.propertyNames()).containsExactlyInAnyOrder("type", "promptVersion", "model", "evidenceVersionIds");
+    }
+
+    @Test
+    void 분류_결과는_종류와_이유를_저장하고_근거는_서류_버전과_seq로_바꾸며_읽어_오면_표시_텍스트를_준다() throws Exception {
+        List<FragmentRef> table = List.of(new FragmentRef(10, 1), new FragmentRef(10, 3));
+        FindingText reason = new FindingText("[피해자]의 확인원", "김우리의 확인원", EvidenceStatus.VERIFIED,
+                List.of(new Evidence(2L, "피해일시", true), new Evidence(9L, "없는 번호", false)), List.of(), List.of());
+
+        String data = AnalysisRows.classifyData("classify-v1", "fake-1", 10, new ClassifyResult(DocumentType.POLICE_REPORT, reason,
+                null, List.of()), table);
+
+        JsonNode json = JsonMapper.shared().readTree(data);
+        assertThat(json.path("type").stringValue()).isEqualTo("CLASSIFY");
+        assertThat(json.path("promptVersion").stringValue()).isEqualTo("classify-v1");
+        assertThat(json.path("evidenceVersionIds").get(0).longValue()).isEqualTo(10);
+        assertThat(json.path("documentType").stringValue()).isEqualTo("POLICE_REPORT");
+        assertThat(json.path("reason").path("text").stringValue()).isEqualTo("[피해자]의 확인원");
+        assertThat(json.path("reason").path("evidence").get(0).path("seq").intValue()).isEqualTo(3);
+        assertThat(json.path("reason").path("evidence").get(1).path("seq").isNull()).isTrue();
+
+        ClassifySuggestion suggestion = AnalysisRows.classification(data);
+        assertThat(suggestion.documentType()).isEqualTo("POLICE_REPORT");
+        assertThat(suggestion.reason()).isEqualTo("김우리의 확인원");
+        assertThat(suggestion.status()).isEqualTo("VERIFIED");
+        assertThat(JsonMapper.shared().readTree(suggestion.evidence()).get(0).path("evidenceVersionId").longValue()).isEqualTo(10);
+        assertThat(AnalysisRows.evidenceVersionIds(data)).containsExactly(10L);
     }
 }

@@ -19,6 +19,7 @@ import com.withwon.domain.ai.JobError;
 import com.withwon.domain.ai.JobStatus;
 import com.withwon.domain.ai.JobType;
 import com.withwon.domain.ai.MaskingStatus;
+import com.withwon.domain.evidence.EvidenceFile;
 import com.withwon.domain.evidence.EvidenceVersion;
 import com.withwon.domain.evidence.EvidenceVersionRepository;
 import com.withwon.domain.incident.Incident;
@@ -47,6 +48,7 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -60,6 +62,11 @@ import tools.jackson.databind.json.JsonMapper;
  * AI 분석 작업 관리(직원-4). ai_jobs 테이블이 큐다. 폴러가 주기적으로 runOnce를 부르고, 테스트도 runOnce를 직접 부른다.
  * 처리 순서는 텍스트 추출(OCR, PDF 텍스트 레이어) → 마스킹(코드) → 분석 작업 넷(LLM: 타임라인, 요약, 서류 점검, 태깅)이다.
  * 코드 검증은 각 작업 서비스가, 담당자 확정은 사람이 한다.
+ *
+ * <p>서류 분류(CLASSIFY, 직원-5)는 분석 넷과 따로 돈다. 서류 버전 하나의 READ가 성공하면 그 서류가 기타 증빙(OTHER)이고 담당자가 고친 적이 없을 때 READ와 같은 트랜잭션에서
+ * 작업을 만든다. 분석 넷은 분류를 기다리지 않는다(분류는 종류를 제안할 뿐 분석 입력을 바꾸지 않는다). 마스킹된 줄이 하나도 없는 서류는 분석 입력 고르기(select)와 같은 규칙으로
+ * 작업을 만들지 않는다. READ가 끝난 서류 버전의 마스킹된 줄은 바뀌지 않아 돌 때 다시 검사하지 않는다. 돌기 전에 담당자가 종류를 고쳤으면 LLM을 부르지 않고 DONE으로 끝내며
+ * 결과 행은 만들지 않는다(사람의 결정이 먼저). 결과는 서류 종류 제안이라 evidence_files.document_type을 바꾸지 않는다(ClassifyService).
  *
  * <p>브로커, @Async, JobRunr나 Quartz를 쓰지 않았다. 재시작 때 작업이 유실되고, 인프라가 늘고, 팀원 스키마에 테이블을 더해야 해서다.
  *
@@ -120,6 +127,7 @@ public class AiJobService {
     private final SummaryService summary;
     private final DocCheckService docCheck;
     private final TaggingService tagging;
+    private final ClassifyService classifier;
     private final TransactionTemplate tx;
     private final RetryPolicy retry;
 
@@ -127,7 +135,7 @@ public class AiJobService {
             IncidentRepository incidents, AiAnalysisVersionRepository analyses, TimelineEventRepository timelineEvents,
             EvidenceStorage storage, ReadService reader, MaskService masker, CaseKnownReader knownReader,
             MaskLabelStore labelStore, TimelineService timeline, SummaryService summary, DocCheckService docCheck,
-            TaggingService tagging, TransactionTemplate tx,
+            TaggingService tagging, ClassifyService classifier, TransactionTemplate tx,
             @Value("${withwon.ai.job-queue.retry-delays}") List<Duration> retryDelays) {
         this.jobs = jobs;
         this.evidences = evidences;
@@ -144,6 +152,7 @@ public class AiJobService {
         this.summary = summary;
         this.docCheck = docCheck;
         this.tagging = tagging;
+        this.classifier = classifier;
         this.tx = tx;
         this.retry = new RetryPolicy(retryDelays);
     }
@@ -171,7 +180,7 @@ public class AiJobService {
      * READ는 서류가 FAILED인 채로 돌고 성공하면 completeExtraction이 DONE으로 바꾼다. 영구 실패도 막지 않는다(돌릴지는 사람이 정한다).
      *
      * <p>더 최근 작업이 있으면 재시도하지 않는다. 화면에 쓰이지 않을 결과에 LLM, CLOVA 비용만 들기 때문이다. 분석 작업은 같은 사건, 같은 종류에
-     * id가 더 큰 작업이 있을 때, READ는 그 서류 버전이 파일의 최신 버전이 아닐 때다. 큐 규칙이라 어느 호출자든 같은 검사를 받게 여기 둔다.
+     * id가 더 큰 작업이 있을 때, READ는 그 서류 버전이 파일의 최신 버전이 아닐 때, CLASSIFY는 그 서류 버전이 최신이 아니거나 같은 서류 버전에 더 최근 CLASSIFY 작업이 있을 때다. 큐 규칙이라 어느 호출자든 같은 검사를 받게 여기 둔다.
      */
     public void retryFailed(long jobId) {
         AiJob job = jobs.findById(jobId).orElseThrow(() -> new AiJobNotFoundException(jobId));
@@ -291,6 +300,12 @@ public class AiJobService {
             return evidences.findLatestVersions(job.getIncidentId()).stream()
                     .noneMatch(v -> JobKeys.readKey(v.getId()).equals(job.getRequestKey()));
         }
+        if (job.getJobType() == JobType.CLASSIFY) {
+            long evidenceVersionId = evidenceVersionId(job);
+            return evidences.findLatestVersions(job.getIncidentId()).stream().noneMatch(v -> v.getId() == evidenceVersionId)
+                    || jobs.findAllByIncidentIdAndJobTypeIn(job.getIncidentId(), List.of(JobType.CLASSIFY)).stream()
+                            .anyMatch(j -> j.getId() > job.getId() && evidenceVersionId(j) == evidenceVersionId);
+        }
         return jobs.existsByIncidentIdAndJobTypeAndIdGreaterThan(job.getIncidentId(), job.getJobType(), job.getId());
     }
 
@@ -322,10 +337,10 @@ public class AiJobService {
         }
         AiJob job = tx.execute(status -> jobs.findById(id).orElseThrow());
         try {
-            if (job.getJobType() == JobType.READ) {
-                read(job);
-            } else {
-                runAnalysis(job);
+            switch (job.getJobType()) {
+                case READ -> read(job);
+                case CLASSIFY -> classify(job);
+                default -> runAnalysis(job);
             }
         } catch (RuntimeException e) {
             log.error("AI 작업 {} 처리 중 예상하지 못한 오류 발생", id, e);
@@ -385,16 +400,17 @@ public class AiJobService {
 
         MaskingStatus maskingStatus = ChunkJson.maskingStatus(maskedTexts);
         tx.executeWithoutResult(status -> {
-            versions.findById(evidenceVersionId).orElseThrow()
-                    .completeExtraction(ChunkJson.extracted(result), ChunkJson.masked(maskedTexts));
+            EvidenceVersion version = versions.findById(evidenceVersionId).orElseThrow();
+            version.completeExtraction(ChunkJson.extracted(result), ChunkJson.masked(maskedTexts));
             jobs.findById(job.getId()).orElseThrow()
                     .complete(maskingStatus, appendHistory(job.getCallHistory(), history), labelStore.resultData(newLabels),
                             LocalDateTime.now());
+            createClassifyJob(job.getIncidentId(), version, maskedTexts);
         });
         createAnalysisJobsIfReady(job.getIncidentId());
     }
 
-    private static long evidenceVersionId(AiJob job) {
+    static long evidenceVersionId(AiJob job) {
         return JSON.readTree(job.getRequestData()).path("evidenceVersionId").longValue();
     }
 
@@ -416,6 +432,62 @@ public class AiJobService {
     private static String readHistory(long evidenceVersionId, ReadResult result) {
         return JSON.writeValueAsString(List.of(new ReadCall(Instant.now().toString(), result.reader(),
                 "evidence_version:" + evidenceVersionId, result.ocrCalls())));
+    }
+
+    // ---- 분류: 기타 증빙(OTHER) 서류 버전 하나의 종류를 제안한다 ----
+
+    /** 서류 버전이 분류 대상이고 마스킹된 줄이 하나라도 있을 때만 만든다. 같은 key의 작업이 있으면 만들지 않는다. */
+    static boolean needsClassify(String documentType, String classificationSource, List<String> maskedTexts) {
+        return ClassifyService.isTarget(documentType, classificationSource) && maskedTexts.stream().anyMatch(Objects::nonNull);
+    }
+
+    private void createClassifyJob(long incidentId, EvidenceVersion version, List<String> maskedTexts) {
+        EvidenceFile file = version.getEvidenceFile();
+        if (!needsClassify(file.getDocumentType(), file.getClassificationSource(), maskedTexts)) {
+            return;
+        }
+        String fingerprint = JobKeys.classifyFingerprint(ClassifyService.inputVersion(), version.getSha256());
+        String key = JobKeys.classifyKey(version.getId(), fingerprint);
+        if (jobs.existsByRequestKey(key)) {
+            return;
+        }
+        String requestData = JSON.writeValueAsString(Map.of("evidenceVersionId", version.getId()));
+        jobs.save(new AiJob(incidentId, JobType.CLASSIFY, fingerprint, key, requestData, Hashes.sha256(requestData)));
+    }
+
+    /** skippedReason이 있으면 LLM을 부르지 않는다. 없으면 fragments, table, maskingStatus가 LLM 입력이다. */
+    private record ClassifyInput(String skippedReason, List<EvidenceFragment> fragments, List<FragmentRef> table,
+            MaskingStatus maskingStatus) {
+    }
+
+    private ClassifyInput classifyInput(long evidenceVersionId) {
+        EvidenceVersion version = versions.findById(evidenceVersionId).orElseThrow();
+        EvidenceFile file = version.getEvidenceFile();
+        if (!ClassifyService.isTarget(file.getDocumentType(), file.getClassificationSource())) {
+            return new ClassifyInput("서류 종류가 이미 정해짐: " + file.getDocumentType() + ", " + file.getClassificationSource(),
+                    null, null, null);
+        }
+        List<String> texts = ChunkJson.maskedTexts(version.getMaskedChunks());
+        List<FragmentRef> table = select(List.of(version)).table();
+        return new ClassifyInput(null,
+                fragments(table, Map.of(evidenceVersionId, ClassifyService.DOCUMENT), Map.of(evidenceVersionId, texts)), table,
+                texts.contains(null) ? MaskingStatus.PARTIAL : MaskingStatus.DONE);
+    }
+
+    private void classify(AiJob job) {
+        long evidenceVersionId = evidenceVersionId(job);
+        ClassifyInput input = tx.execute(status -> classifyInput(evidenceVersionId));
+        if (input.skippedReason() != null) {
+            log.info("서류 버전 {} 분류 작업 {} 건너뜀: {}", evidenceVersionId, job.getId(), input.skippedReason());
+            tx.executeWithoutResult(status -> jobs.findById(job.getId()).orElseThrow().complete(job.getMaskingStatus(),
+                    job.getCallHistory(), JSON.writeValueAsString(Map.of("skipped", input.skippedReason())), LocalDateTime.now()));
+            return;
+        }
+        var result = classifier.classify(input.fragments(), labelStore.labels(job.getIncidentId()));
+        Outcome outcome = result.failure() != null ? Outcome.failed(result.failure(), result.calls())
+                : Outcome.succeeded(result.calls(), AnalysisRows.classifyData(ClassifyService.PROMPT_VERSION,
+                        model(result.calls()), evidenceVersionId, result, input.table()));
+        finishLlm(job, outcome, input.table(), input.maskingStatus());
     }
 
     // ---- 분석: 사건의 마스킹된 서류들로 네 종류를 만든다 ----
@@ -490,7 +562,7 @@ public class AiJobService {
             case SUMMARY -> SummaryService.PROMPT_VERSION;
             case DOC_CHECK -> DocCheckService.PROMPT_VERSION;
             case TAGGING -> TaggingService.PROMPT_VERSION + "\n" + TaggingService.itemList(CheckItems.TAG_TARGETS);
-            case READ -> throw new IllegalArgumentException("분석 작업이 아님: " + type);
+            case READ, CLASSIFY -> throw new IllegalArgumentException("분석 작업이 아님: " + type);
         };
     }
 
@@ -520,15 +592,22 @@ public class AiJobService {
             textsById.put(id, texts);
             dropped |= texts.contains(null);
         }
+        List<EvidenceFragment> fragments = fragments(table, nameById, textsById);
+        int caseYear = incidents.findById(job.getIncidentId()).orElseThrow().getCreatedAt().getYear();
+        return new AnalysisInput(fragments, caseYear, dropped ? MaskingStatus.PARTIAL : MaskingStatus.DONE,
+                versionIdByDocument);
+    }
+
+    /** LLM에 보낼 fragment. 번호는 table 순서대로 1..N이라 응답의 번호를 table[번호 - 1]로 되돌린다(AnalysisRows). */
+    private static List<EvidenceFragment> fragments(List<FragmentRef> table, Map<Long, String> nameById,
+            Map<Long, List<String>> textsById) {
         List<EvidenceFragment> fragments = new ArrayList<>();
         for (int i = 0; i < table.size(); i++) {
             FragmentRef ref = table.get(i);
             fragments.add(new EvidenceFragment(i + 1, nameById.get(ref.evidenceVersionId()), null, null,
                     textsById.get(ref.evidenceVersionId()).get(ref.seq() - 1)));
         }
-        int caseYear = incidents.findById(job.getIncidentId()).orElseThrow().getCreatedAt().getYear();
-        return new AnalysisInput(fragments, caseYear, dropped ? MaskingStatus.PARTIAL : MaskingStatus.DONE,
-                versionIdByDocument);
+        return fragments;
     }
 
     /**
@@ -604,6 +683,13 @@ public class AiJobService {
         }
 
         Outcome outcome = analyze(job.getJobType(), input, evidenceVersionIds, table, labels, maskedInstruction);
+        finishLlm(job, outcome, table, input.maskingStatus());
+    }
+
+    /**
+     * LLM 작업의 끝맺음(분석 넷과 분류가 같이 쓴다). 실패면 JobError로 바꿔 다시 대기하거나 실패로 끝내고, 성공이면 결과 행(과 타임라인 항목)을 저장하고 작업을 끝낸다.
+     */
+    private void finishLlm(AiJob job, Outcome outcome, List<FragmentRef> table, MaskingStatus maskingStatus) {
         String history = llmHistory(outcome.calls());
         LlmFailure failure = outcome.failure();
         if (failure != null) {
@@ -634,7 +720,7 @@ public class AiJobService {
                         AnalysisRows.precision(event.date(), event.time()), event.displayWhat(),
                         AnalysisRows.evidenceData(event, table)));
             }
-            jobs.findById(job.getId()).orElseThrow().complete(input.maskingStatus(),
+            jobs.findById(job.getId()).orElseThrow().complete(maskingStatus,
                     appendHistory(job.getCallHistory(), history), null, LocalDateTime.now());
         });
     }

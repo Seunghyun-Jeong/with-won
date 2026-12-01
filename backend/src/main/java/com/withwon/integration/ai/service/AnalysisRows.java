@@ -4,6 +4,8 @@ import com.withwon.domain.ai.AnalysisScope;
 import com.withwon.domain.ai.JobType;
 import com.withwon.domain.timeline.TimePrecision;
 import com.withwon.integration.ai.dto.CheckItem;
+import com.withwon.integration.ai.dto.ClassifyResult;
+import com.withwon.integration.ai.dto.ClassifySuggestion;
 import com.withwon.integration.ai.dto.DocCheckResult;
 import com.withwon.integration.ai.dto.Evidence;
 import com.withwon.integration.ai.dto.EvidenceRef;
@@ -23,7 +25,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 네 분석 작업(타임라인, 요약, 서류 점검, 태깅)의 결과를 timeline_events 행과 analysis_data JSON으로 옮기고 request_data를 다시 읽는 순수 함수.
+ * 네 분석 작업(타임라인, 요약, 서류 점검, 태깅)과 서류 분류(CLASSIFY)의 결과를 timeline_events 행과 analysis_data JSON으로 옮기고 request_data를 다시 읽는 순수 함수.
  * DB 없이 테스트한다.
  *
  * <p>fragment 번호: 저장 키는 (서류 버전 번호, seq)이다. LLM에는 그 호출에서만 쓰는 번호 1..N을 매겨 보내고(마스킹에 실패한 줄은 뺌)
@@ -157,6 +159,26 @@ final class AnalysisRows {
         data.put("tags", tags);
         data.put("notFound", result.notFound());
         return JSON.writeValueAsString(data);
+    }
+
+    /**
+     * 서류 분류 결과. 서류 버전 하나가 입력이라 evidenceVersionIds에는 그 하나만 든다. 종류는 제안이라 evidence_files에는 쓰지 않고 여기에만 둔다.
+     * reason은 근거 검증을 거친 finding이고 근거는 (서류 버전, seq)로 저장한다.
+     */
+    static String classifyData(String promptVersion, String model, long evidenceVersionId, ClassifyResult result,
+            List<FragmentRef> table) {
+        Map<String, Object> data = head(JobType.CLASSIFY, promptVersion, model, List.of(evidenceVersionId));
+        data.put("documentType", result.documentType().name());
+        data.put("reason", finding(result.reason(), table));
+        return JSON.writeValueAsString(data);
+    }
+
+    /** 분류 결과(CLASSIFY analysis_data)의 제안. reason은 담당자용 표시 텍스트다. */
+    static ClassifySuggestion classification(String analysisData) {
+        JsonNode data = JSON.readTree(analysisData);
+        JsonNode reason = data.path("reason");
+        return new ClassifySuggestion(data.path("documentType").stringValue(), reason.path("displayText").stringValue(),
+                reason.path("status").stringValue(), JSON.writeValueAsString(reason.path("evidence")));
     }
 
     /**

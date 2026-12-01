@@ -87,4 +87,24 @@ class JobKeysTest {
                 .isNotEqualTo(JobKeys.manualKey(2, 2, "a"));
         assertThat(List.of(JobType.values())).noneMatch(t -> key.startsWith(t.name() + ":"));
     }
+
+    @Test
+    void 분류_작업_키는_같은_서류_버전과_입력_버전이면_같고_입력_버전이나_파일_해시가_바뀌면_다르다() {
+        String sha = "a".repeat(64);
+        String fingerprint = JobKeys.classifyFingerprint("classify-v1\nOTHER", sha);
+
+        assertThat(JobKeys.classifyKey(7, fingerprint)).isEqualTo(JobKeys.classifyKey(7, JobKeys.classifyFingerprint("classify-v1\nOTHER", sha)));
+        assertThat(JobKeys.classifyKey(7, fingerprint)).startsWith("CLASSIFY:7:")
+                .isNotEqualTo(JobKeys.classifyKey(8, fingerprint));
+        assertThat(JobKeys.classifyFingerprint("classify-v2\nOTHER", sha)).isNotEqualTo(fingerprint);
+        assertThat(JobKeys.classifyFingerprint("classify-v1\nOTHER", "b".repeat(64))).isNotEqualTo(fingerprint);
+        assertThat(fingerprint).hasSize(64).isNotEqualTo(JobKeys.readFingerprint(sha));
+    }
+
+    @Test
+    void 분류_작업_키는_100자_안이고_READ_키_앞부분과_겹치지_않는다() {
+        String key = JobKeys.classifyKey(Long.MAX_VALUE, JobKeys.classifyFingerprint("v", "a".repeat(64)));
+
+        assertThat(key).hasSizeLessThanOrEqualTo(100).doesNotStartWith(JobKeys.READ_KEY_PREFIX);
+    }
 }
