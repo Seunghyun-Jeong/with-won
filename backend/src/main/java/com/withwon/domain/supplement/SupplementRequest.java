@@ -84,6 +84,10 @@ public class SupplementRequest {
         return status;
     }
 
+    public void markResponded() {
+        this.status = "RESPONDED";
+    }
+
     public LocalDateTime getDueAt() {
         return dueAt;
     }

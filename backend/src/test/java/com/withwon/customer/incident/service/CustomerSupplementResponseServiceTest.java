@@ -17,7 +17,9 @@ import org.junit.jupiter.api.Test;
 import java.util.Optional;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -65,6 +67,47 @@ class CustomerSupplementResponseServiceTest {
         assertThrows(SupplementResponseConflictException.class,
                 () -> service.submitWithResult(7L, 55L, request, "key-1"));
         verify(responseRepository).findByRequestKey("key-1");
+    }
+
+    @Test
+    void createsNewSubmittedFormVersionAndMarksRequestResponded() {
+        when(responseRepository.findByRequestKey("key-success")).thenReturn(Optional.empty());
+        when(requestRepository.findByIdAndIncident_Customer_Id(55L, 7L))
+                .thenReturn(Optional.of(supplementRequest));
+
+        var application = mock(com.withwon.domain.application.Application.class);
+        when(application.getId()).thenReturn(1L);
+        when(applicationRepository.findByIdAndIncident_Id(1L, 12L))
+                .thenReturn(Optional.of(application));
+
+        var latestVersion = mock(com.withwon.domain.application.ApplicationFormVersion.class);
+        when(latestVersion.getVersionNo()).thenReturn(2);
+        when(latestVersion.getFormData()).thenReturn("{}");
+        when(latestVersion.getSchemaVersion()).thenReturn("v1");
+        when(formVersionRepository.findTopByApplication_IdOrderByVersionNoDesc(1L))
+                .thenReturn(Optional.of(latestVersion));
+
+        var savedVersion = mock(com.withwon.domain.application.ApplicationFormVersion.class);
+        when(savedVersion.getId()).thenReturn(901L);
+        when(formVersionRepository.save(any(com.withwon.domain.application.ApplicationFormVersion.class)))
+                .thenReturn(savedVersion);
+
+        var savedResponse = mock(SupplementResponse.class);
+        when(savedResponse.getId()).thenReturn(902L);
+        when(savedResponse.getSupplementRequestId()).thenReturn(55L);
+        when(responseRepository.save(any(SupplementResponse.class))).thenReturn(savedResponse);
+
+        var request = new SupplementResponseRequest(
+                List.of(new SupplementResponseRequest.ApplicationUpdate(1L,
+                        new ReliefApplicationFormRequest(null, null, null, null, null, null))),
+                "message", List.of(), 3L);
+
+        var result = service.submitWithResult(7L, 55L, request, "key-success");
+
+        assertEquals(List.of(901L), result.newFormVersionIds());
+        verify(supplementRequest).markResponded();
+        verify(formVersionRepository).save(any(com.withwon.domain.application.ApplicationFormVersion.class));
+        verify(responseRepository).save(any(SupplementResponse.class));
     }
 
     @Test
