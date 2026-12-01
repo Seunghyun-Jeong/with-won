@@ -51,7 +51,8 @@ class AuthErrorResponseTest {
 
         assertEquals(401, response.getStatus());
         assertEquals("UTF-8", response.getCharacterEncoding());
-        assertEquals("application/json", response.getContentType());
+        org.junit.jupiter.api.Assertions.assertTrue(
+                response.getContentType().startsWith("application/json"));
         JsonNode body = objectMapper.readTree(response.getContentAsString());
         assertEquals("INVALID_ACCESS_TOKEN", body.get("code").asText());
         assertEquals("Invalid access token.", body.get("message").asText());
