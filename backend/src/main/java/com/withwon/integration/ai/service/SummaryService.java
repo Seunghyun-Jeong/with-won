@@ -60,7 +60,12 @@ public class SummaryService {
     }
 
     public SummaryResult summarize(List<EvidenceFragment> fragments, List<MaskLabel> labels) {
-        LlmTask.Run run = task.run(fragments, labels);
+        return summarize(fragments, labels, null);
+    }
+
+    /** maskedInstruction: 담당자가 쓴 요청문을 마스킹한 것. 없으면 null(직원-22) */
+    public SummaryResult summarize(List<EvidenceFragment> fragments, List<MaskLabel> labels, String maskedInstruction) {
+        LlmTask.Run run = task.run(LlmTask.instructionPreface(maskedInstruction), fragments, labels);
         if (run.answer() == null) {
             return new SummaryResult(null, null, run.failure(), run.calls());
         }

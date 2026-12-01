@@ -76,4 +76,15 @@ class JobKeysTest {
             assertThat(key).startsWith(type.name() + ":" + Long.MAX_VALUE + ":").hasSizeLessThanOrEqualTo(100);
         }
     }
+
+    @Test
+    void 담당자_요청_키는_100자_안이고_직원과_키마다_다르며_자동_작업_키와_앞부분이_다르다() {
+        String key = JobKeys.manualKey(Long.MAX_VALUE, Long.MAX_VALUE, "k".repeat(500));
+
+        assertThat(key).startsWith("MANUAL:" + Long.MAX_VALUE + ":").hasSizeLessThanOrEqualTo(100);
+        assertThat(JobKeys.manualKey(1, 2, "a")).isEqualTo(JobKeys.manualKey(1, 2, "a"))
+                .isNotEqualTo(JobKeys.manualKey(1, 3, "a")).isNotEqualTo(JobKeys.manualKey(1, 2, "b"))
+                .isNotEqualTo(JobKeys.manualKey(2, 2, "a"));
+        assertThat(List.of(JobType.values())).noneMatch(t -> key.startsWith(t.name() + ":"));
+    }
 }

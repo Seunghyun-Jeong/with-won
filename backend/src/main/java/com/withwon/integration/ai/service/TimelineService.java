@@ -62,7 +62,13 @@ public class TimelineService {
 
     /** caseYear: 연도 없이 적힌 날짜("11.18")를 채울 사건 연도 */
     public TimelineResult build(List<EvidenceFragment> fragments, List<MaskLabel> labels, int caseYear) {
-        LlmTask.Run run = task.run(fragments, labels);
+        return build(fragments, labels, caseYear, null);
+    }
+
+    /** maskedInstruction: 담당자가 쓴 요청문을 마스킹한 것. 없으면 null(직원-22) */
+    public TimelineResult build(List<EvidenceFragment> fragments, List<MaskLabel> labels, int caseYear,
+            String maskedInstruction) {
+        LlmTask.Run run = task.run(LlmTask.instructionPreface(maskedInstruction), fragments, labels);
         if (run.answer() == null) {
             return new TimelineResult(null, run.failure(), run.calls());
         }

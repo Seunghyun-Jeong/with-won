@@ -28,7 +28,7 @@ import org.junit.jupiter.api.Test;
 
 // 진짜 Claude로 김우리 사건 타임라인, 요약, 자율배상 태깅, 서류 점검 요약을 만든다(돈이 드는 호출, ./gradlew llmTest로만. 하나만: --tests '*KimWooriLlmRun.김우리_사건_요약*').
 // 네 작업 모두 같은 입력이다. 필수 서류(피해구제신청서, 확인원, 자율배상 신청서)와 선택 캡처를 넣는다. 신분증은 LLM에 보내지 않고, 같은 서류의 사진, 스캔본은 겹치므로 하나씩만 넣는다. 통화 녹취는 지금 넣지 않는다(KimWooriCase).
-// 결과는 build/llm-timeline-kim-woori/, build/llm-summary-kim-woori/, build/llm-tagging-kim-woori/, build/llm-doc-check-kim-woori/에 남기고, 토큰 수는 ClaudeLlmClient 로그로 본다.
+// 결과는 build/llm-timeline-kim-woori/, build/llm-summary-kim-woori/, build/llm-tagging-kim-woori/, build/llm-doc-check-kim-woori/, build/llm-reanalysis-kim-woori/에 남기고, 토큰 수는 ClaudeLlmClient 로그로 본다.
 @Tag("llm")
 class KimWooriLlmRun {
 
@@ -95,6 +95,32 @@ class KimWooriLlmRun {
             }
         }
         save("llm-timeline-kim-woori", sb);
+        assertThat(result.failure()).isNull();
+    }
+
+    // 담당자 재분석(직원-22). 요청문은 작업이 돌 때와 같이 보유 정보와 라벨 표로 마스킹한 뒤 서류 앞에 붙는다.
+    @Test
+    void 김우리_재분석_타임라인을_진짜_Claude로_만든다() throws Exception {
+        KimWooriCase kim = kimWoori();
+        String instruction = "김우리 씨가 사기범 전화를 받은 시각과 950만원을 보낸 시각을 사건사고사실확인원 기준으로 다시 확인하고, "
+                + "문자로 받은 링크를 누른 항목을 빠뜨리지 말아 주세요. 사기범 번호는 010-9876-5432입니다.";
+        String masked = new MaskService().maskInstruction(instruction, TestFiles.KIM_WOORI_KNOWN, kim.labels);
+        assertThat(masked).as("요청문 마스킹").isNotNull();
+
+        TimelineResult result = new TimelineService(new ClaudeLlmClient(key())).build(kim.fragments, kim.labels, 2026, masked);
+
+        StringBuilder sb = new StringBuilder("== 마스킹된 요청문\n" + masked + "\n\n").append(calls(result.failure(), result.calls()));
+        if (result.events() != null) {
+            sb.append("\n== 항목 ").append(result.events().size()).append("개\n");
+            for (TimelineEvent e : result.events()) {
+                sb.append("\n[").append(e.status()).append("] ").append(e.date()).append(' ').append(e.time())
+                        .append(' ').append(e.displayWhat())
+                        .append(e.unknownLabels().isEmpty() ? "" : " 모르는 가명 라벨 " + e.unknownLabels())
+                        .append(e.unverifiedAmounts().isEmpty() ? "" : " 근거에 없는 금액 " + e.unverifiedAmounts());
+                appendEvidence(sb, e.evidence());
+            }
+        }
+        save("llm-reanalysis-kim-woori", sb);
         assertThat(result.failure()).isNull();
     }
 

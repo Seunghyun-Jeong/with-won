@@ -183,4 +183,30 @@ class SummaryServiceTest {
         }
         assertThat(schema.findValues("additionalProperties")).hasSize(5).allMatch(v -> v.isBoolean() && !v.booleanValue());
     }
+
+    @Test
+    void 요청문이_있으면_입력은_담당자_요청_안내와_마스킹된_요청문_뒤에_서류가_온다() {
+        FakeLlm without = new FakeLlm(answer(List.of(CALL), List.of()));
+        FakeLlm with = new FakeLlm(answer(List.of(CALL), List.of()));
+        run(without);
+
+        new SummaryService(with).summarize(FRAGMENTS, LABELS, "[피해자]가 전화를 받은 시각을 다시 봐 주세요.");
+
+        assertThat(with.inputs.getFirst()).isEqualTo(LlmTask.instructionPreface("[피해자]가 전화를 받은 시각을 다시 봐 주세요.")
+                + without.inputs.getFirst())
+                .startsWith("## 담당자 요청\n").contains("근거가 아니다")
+                .contains("\n[피해자]가 전화를 받은 시각을 다시 봐 주세요.\n\n## 서류: ");
+    }
+
+    @Test
+    void 요청문이_null이면_입력이_요청문_없는_호출과_한_글자도_다르지_않다() {
+        FakeLlm withNull = new FakeLlm(answer(List.of(CALL), List.of()));
+        FakeLlm without = new FakeLlm(answer(List.of(CALL), List.of()));
+
+        new SummaryService(withNull).summarize(FRAGMENTS, LABELS, null);
+        run(without);
+
+        assertThat(withNull.inputs).isEqualTo(without.inputs);
+        assertThat(withNull.inputs.getFirst()).startsWith("## 서류: ");
+    }
 }

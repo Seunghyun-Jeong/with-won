@@ -53,13 +53,9 @@ public record IncidentAnalysisResponse(List<Job> jobs, List<Version> versions, S
                 e.getDescription(), e.isExcluded(), e.getEvidenceData());
     }
 
+    // 일시적 실패로 대기가 된 작업에도 앞 시도의 error_code가 남아 있어 상태와 상관없이 실패 사유를 내려준다.
     private static Job job(AiJob job, Long evidenceVersionId) {
         return new Job(job.getId(), job.getJobType(), evidenceVersionId, job.getStatus(), job.getErrorCode(),
-                failureReason(job), job.getRetryCount(), job.getFinishedAt());
-    }
-
-    // 일시적 실패로 대기가 된 작업에도 앞 시도의 error_code가 남아 있어 상태와 상관없이 실패 사유를 내려준다.
-    private static String failureReason(AiJob job) {
-        return job.getErrorCode() == null ? null : JobError.valueOf(job.getErrorCode()).reason();
+                JobError.reasonOf(job.getErrorCode()), job.getRetryCount(), job.getFinishedAt());
     }
 }

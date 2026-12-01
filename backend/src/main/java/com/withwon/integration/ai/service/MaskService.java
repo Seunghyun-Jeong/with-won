@@ -212,6 +212,16 @@ public class MaskService {
         return new MaskResult(texts, names.labels());
     }
 
+    /**
+     * 담당자가 쓴 요청문을 LLM에 보내기 전에 마스킹한다(직원-22). 줄마다 서류 줄과 같이 처리하고 줄바꿈으로 다시 잇는다.
+     * 한 줄이라도 마스킹에 실패하면 null이다(일부만 보내지 않는다). 요청문에서 새로 생긴 라벨은 저장하지 않고 버린다. 요청문은 근거가
+     * 아니라서 서류에 없는 라벨이 나오면 안 되고, 저장하면 서류의 라벨 번호가 요청문 때문에 바뀐다. 그래서 반환값에 라벨 표가 없다.
+     */
+    public String maskInstruction(String text, CaseKnown known, List<MaskLabel> existing) {
+        List<String> masked = maskForLlm(text.lines().map(line -> new MaskInput(null, line)).toList(), known, existing).texts();
+        return masked.contains(null) ? null : String.join("\n", masked);
+    }
+
     /** 한 서류(녹음)의 fragment를 순서대로 받아 같은 순서로 마스킹된 텍스트를 반환한다. 마스킹에 실패한 fragment는 null. */
     public List<String> mask(List<MaskInput> fragments, MaskKnown known) {
         Set<String> keep = new HashSet<>();

@@ -17,4 +17,7 @@ public enum JobType {
 
     /** 사건의 서류들로 만드는 분석 작업 넷(READ가 아닌 것). 응답과 작업 생성이 이 순서를 쓴다. */
     public static final List<JobType> ANALYSIS_TYPES = List.of(TIMELINE, SUMMARY, DOC_CHECK, TAGGING);
+
+    /** 담당자가 요청문과 함께 다시 만들 수 있는 작업(EMP-06). 서류 점검과 태깅은 요청문을 입력에 넣지 않는다. 보고서와 보완 초안은 그 기능을 만들 때 더한다. */
+    public static final List<JobType> REANALYSIS_TYPES = List.of(TIMELINE, SUMMARY);
 }
