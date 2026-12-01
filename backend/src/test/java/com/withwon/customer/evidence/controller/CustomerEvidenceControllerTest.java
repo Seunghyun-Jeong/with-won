@@ -62,6 +62,28 @@ class CustomerEvidenceControllerTest {
     }
 
     @Test
+    void uploadsEvidenceForAuthenticatedCustomer() {
+        var evidenceFile = mock(com.withwon.domain.evidence.EvidenceFile.class);
+        var evidenceVersion = mock(com.withwon.domain.evidence.EvidenceVersion.class);
+        when(evidenceFile.getId()).thenReturn(55L);
+        when(evidenceFile.getDocumentType()).thenReturn("PRIVACY_CONSENT");
+        when(evidenceFile.getStatus()).thenReturn("UPLOADED");
+        when(evidenceVersion.getId()).thenReturn(101L);
+        when(evidenceVersion.getOriginalName()).thenReturn("consent.pdf");
+        when(evidenceVersion.getMimeType()).thenReturn(MediaType.APPLICATION_PDF_VALUE);
+        when(evidenceVersion.getSizeBytes()).thenReturn(4L);
+        var file = mock(MultipartFile.class);
+        when(uploadService.upload(7L, 10L, "PRIVACY_CONSENT", false, false, file))
+                .thenReturn(new CustomerEvidenceUploadService.UploadedEvidence(evidenceFile, evidenceVersion));
+
+        var result = controller.upload(authentication, 10L, "PRIVACY_CONSENT", false, false, file);
+
+        assertEquals(HttpStatus.CREATED, result.getStatusCode());
+        assertEquals(55L, result.getBody().evidenceFileId());
+        verify(uploadService).upload(7L, 10L, "PRIVACY_CONSENT", false, false, file);
+    }
+
+    @Test
     void previewsBrowserSupportedEvidenceWhenRequested() {
         var version = mock(com.withwon.domain.evidence.EvidenceVersion.class);
         when(version.getMimeType()).thenReturn(MediaType.APPLICATION_PDF_VALUE);

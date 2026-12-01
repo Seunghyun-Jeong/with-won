@@ -1,8 +1,10 @@
 package com.withwon.customer.incident.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.withwon.customer.incident.controller.SupplementResponseConflictException;
 import com.withwon.customer.incident.controller.SupplementResponseRequest;
 import com.withwon.domain.application.ApplicationFormVersionRepository;
+import com.withwon.domain.application.ApplicationRepository;
 import com.withwon.domain.evidence.EvidenceVersionRepository;
 import com.withwon.domain.supplement.SupplementRequest;
 import com.withwon.domain.supplement.SupplementRequestRepository;
@@ -14,7 +16,6 @@ import org.junit.jupiter.api.Test;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -25,7 +26,9 @@ class CustomerSupplementResponseServiceTest {
     private SupplementResponseRepository responseRepository;
     private EvidenceVersionRepository evidenceVersionRepository;
     private ApplicationFormVersionRepository formVersionRepository;
+    private ApplicationRepository applicationRepository;
     private CustomerSupplementResponseService service;
+    private SupplementRequest supplementRequest;
 
     @BeforeEach
     void setUp() {
@@ -33,34 +36,40 @@ class CustomerSupplementResponseServiceTest {
         responseRepository = mock(SupplementResponseRepository.class);
         evidenceVersionRepository = mock(EvidenceVersionRepository.class);
         formVersionRepository = mock(ApplicationFormVersionRepository.class);
+        applicationRepository = mock(ApplicationRepository.class);
         service = new CustomerSupplementResponseService(
-                requestRepository, responseRepository, evidenceVersionRepository, formVersionRepository);
+                requestRepository, responseRepository, evidenceVersionRepository,
+                formVersionRepository, applicationRepository, new ObjectMapper());
+        supplementRequest = mock(SupplementRequest.class);
+        when(supplementRequest.getIncidentId()).thenReturn(12L);
+        when(supplementRequest.getIncidentVersion()).thenReturn(3L);
     }
 
     @Test
-    void returnsExistingResponseForSameIdempotencyKeyAndRequest() {
+    void returnsConflictForSameKeyWithDifferentRequest() {
         SupplementResponse existing = mock(SupplementResponse.class);
-        when(existing.getRequestHash()).thenReturn(
-                "7c3c2a8c4d6a0c5f3dbe4d29c5e0dfb20a0f68f38ce8e72d4d7e5a7e2e7f0f3a");
+        when(existing.getRequestHash()).thenReturn("different-hash");
         when(responseRepository.findByRequestKey("key-1")).thenReturn(Optional.of(existing));
+        when(requestRepository.findByIdAndIncident_Customer_Id(55L, 7L))
+                .thenReturn(Optional.of(supplementRequest));
+        var request = new SupplementResponseRequest(null, "message", null, 3L);
 
-        // The hash is intentionally verified through the conflict path below; this test only checks lookup wiring.
         assertThrows(SupplementResponseConflictException.class,
-                () -> service.submit(7L, 12L, 55L,
-                        new SupplementResponseRequest("message", null, null), "key-1"));
+                () -> service.submitWithResult(7L, 55L, request, "key-1"));
         verify(responseRepository).findByRequestKey("key-1");
     }
 
     @Test
     void rejectsEvidenceVersionOwnedByAnotherIncident() {
         when(responseRepository.findByRequestKey("key-2")).thenReturn(Optional.empty());
-        when(requestRepository.findByIdAndIncident_IdAndIncident_Customer_Id(55L, 12L, 7L))
-                .thenReturn(Optional.of(mock(SupplementRequest.class)));
+        when(requestRepository.findByIdAndIncident_Customer_Id(55L, 7L))
+                .thenReturn(Optional.of(supplementRequest));
         when(evidenceVersionRepository.countByIdInAndEvidenceFile_Incident_IdAndEvidenceFile_Incident_Customer_Id(
-                any(), any(), any())).thenReturn(0L);
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any())).thenReturn(0L);
+        var request = new SupplementResponseRequest(null, "message", java.util.List.of(101L), 3L);
 
         assertThrows(IllegalArgumentException.class,
-                () -> service.submit(7L, 12L, 55L,
-                        new SupplementResponseRequest("message", java.util.List.of(101L), null), "key-2"));
+                () -> service.submitWithResult(7L, 55L, request, "key-2"));
     }
 }

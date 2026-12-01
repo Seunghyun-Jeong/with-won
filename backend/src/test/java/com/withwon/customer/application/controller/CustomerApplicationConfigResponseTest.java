@@ -13,14 +13,9 @@ import static org.mockito.Mockito.when;
 class CustomerApplicationConfigResponseTest {
 
     @Test
-    void mapsConsentFormsAndCheckItemsToConfigurationResponse() {
+    void mapsCheckItemsToConfigurationResponse() {
         CustomerApplicationProperties properties = new CustomerApplicationProperties();
         properties.setSchemaVersion("v1");
-        var form = new CustomerApplicationProperties.ConsentForm();
-        form.setConsentType("PRIVACY");
-        form.setConsentVersion("v1");
-        form.setContent("privacy");
-        properties.setConsentForms(List.of(form));
 
         CheckItemConfigProjection item = mock(CheckItemConfigProjection.class);
         when(item.getItemCode()).thenReturn("CHECK-01");
@@ -33,7 +28,6 @@ class CustomerApplicationConfigResponseTest {
         var response = CustomerApplicationConfigResponse.from(properties, List.of(item));
 
         assertEquals("v1", response.schemaVersion());
-        assertEquals("PRIVACY", response.consentForms().get(0).consentType());
         assertEquals("CHECK-01", response.checkItems().get(0).itemCode());
         assertEquals(true, response.checkItems().get(0).required());
     }

@@ -1,0 +1,103 @@
+package com.withwon.customer.incident.service;
+
+import com.withwon.customer.incident.controller.SubmitIncidentRequest;
+import com.withwon.domain.application.Application;
+import com.withwon.domain.application.ApplicationFormVersion;
+import com.withwon.domain.application.ApplicationFormVersionRepository;
+import com.withwon.domain.application.ApplicationRepository;
+import com.withwon.domain.evidence.EvidenceFileRepository;
+import com.withwon.domain.incident.Incident;
+import com.withwon.domain.incident.IncidentRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.argThat;
+
+class CustomerIncidentSubmitServiceTest {
+
+    private IncidentRepository incidentRepository;
+    private ApplicationRepository applicationRepository;
+    private ApplicationFormVersionRepository formVersionRepository;
+    private EvidenceFileRepository evidenceFileRepository;
+    private CustomerIncidentSubmitService service;
+    private Incident incident;
+    private Application application;
+
+    @BeforeEach
+    void setUp() {
+        incidentRepository = mock(IncidentRepository.class);
+        applicationRepository = mock(ApplicationRepository.class);
+        formVersionRepository = mock(ApplicationFormVersionRepository.class);
+        evidenceFileRepository = mock(EvidenceFileRepository.class);
+        when(evidenceFileRepository.existsByIncident_IdAndDocumentType(10L, "PRIVACY_CONSENT"))
+                .thenReturn(true);
+        service = new CustomerIncidentSubmitService(
+                incidentRepository, applicationRepository, formVersionRepository, evidenceFileRepository,
+                Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC));
+        incident = mock(Incident.class);
+        application = mock(Application.class);
+        when(incidentRepository.findByIdAndCustomer_Id(10L, 7L)).thenReturn(Optional.of(incident));
+        when(incident.getVersion()).thenReturn(3L);
+        when(incident.getIncidentNumber()).thenReturn("INC-10");
+        when(application.getId()).thenReturn(20L);
+        when(application.getStatus()).thenReturn("DRAFT");
+        when(applicationRepository.findAllByIncident_IdOrderByIdAsc(10L)).thenReturn(List.of(application));
+        when(applicationRepository.findAllBySubmitKey("submit-1")).thenReturn(List.of());
+    }
+
+    @Test
+    void submitsDraftApplicationWhenConsentFileExists() {
+        ApplicationFormVersion draft = mock(ApplicationFormVersion.class);
+        ApplicationFormVersion submitted = mock(ApplicationFormVersion.class);
+        when(draft.getVersionNo()).thenReturn(1);
+        when(draft.getFormData()).thenReturn("{\"victimAccountTransfers\":[{}],\"fraudAccountDeposits\":[{}],\"refundAssetAccount\":{},\"applicationReason\":\"피해 발생\",\"refundAccountNumber\":\"1234567890\"}");
+        when(draft.getSchemaVersion()).thenReturn("v1");
+        when(formVersionRepository.findTopByApplication_IdOrderByVersionNoDesc(20L))
+                .thenReturn(Optional.of(draft));
+        when(formVersionRepository.save(any(ApplicationFormVersion.class))).thenReturn(submitted);
+
+        service.submit(7L, 10L, request(), "submit-1");
+
+        verify(application).submit(any(), org.mockito.ArgumentMatchers.eq("submit-1"), any());
+        verify(incident).submit(any());
+        verify(formVersionRepository).save(argThat(form -> {
+            assertEquals("{\"victimAccountTransfers\":[{}],\"fraudAccountDeposits\":[{}],\"refundAssetAccount\":{},\"applicationReason\":\"피해 발생\",\"refundAccountNumber\":\"1234567890\",\"recipientFinancialCompany\":\"우리은행\",\"receiptNumber\":\"INC-10\",\"receiptDate\":\"2026-01-01\",\"applicationDate\":\"2026-01-01\"}", form.getFormData());
+            return true;
+        }));
+    }
+
+    @Test
+    void rejectsSubmissionWhenRequiredApplicationFieldIsMissing() {
+        ApplicationFormVersion draft = mock(ApplicationFormVersion.class);
+        when(draft.getFormData()).thenReturn("{\"victimAccountTransfers\":[]}");
+        when(formVersionRepository.findTopByApplication_IdOrderByVersionNoDesc(20L))
+                .thenReturn(Optional.of(draft));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> service.submit(7L, 10L, request(), "submit-1"));
+    }
+
+    @Test
+    void rejectsApplicationThatIsNotDraft() {
+        when(application.getStatus()).thenReturn("REVIEW");
+
+        assertThrows(IllegalArgumentException.class,
+                () -> service.submit(7L, 10L, request(), "submit-1"));
+    }
+
+    private SubmitIncidentRequest request() {
+        return new SubmitIncidentRequest(List.of(20L), 3L);
+    }
+}

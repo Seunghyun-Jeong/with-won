@@ -5,7 +5,6 @@ import com.withwon.customer.incident.controller.IncidentNotFoundException;
 import com.withwon.domain.evidence.EvidenceFile;
 import com.withwon.domain.evidence.EvidenceFileRepository;
 import com.withwon.domain.evidence.EvidenceVersionRepository;
-import com.withwon.domain.application.ApplicationConsentRepository;
 import com.withwon.domain.incident.Incident;
 import com.withwon.domain.incident.IncidentRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -30,7 +29,6 @@ class CustomerEvidenceUploadServiceTest {
     private EvidenceFileRepository evidenceFileRepository;
     private EvidenceVersionRepository evidenceVersionRepository;
     private EvidenceStorage evidenceStorage;
-    private ApplicationConsentRepository consentRepository;
     private CustomerEvidenceUploadService service;
 
     @BeforeEach
@@ -39,12 +37,9 @@ class CustomerEvidenceUploadServiceTest {
         evidenceFileRepository = mock(EvidenceFileRepository.class);
         evidenceVersionRepository = mock(EvidenceVersionRepository.class);
         evidenceStorage = mock(EvidenceStorage.class);
-        consentRepository = mock(ApplicationConsentRepository.class);
-        when(consentRepository.existsByIncident_IdAndConsentType(11L, "PRIVACY")).thenReturn(true);
-        when(consentRepository.existsByIncident_IdAndConsentType(11L, "EXTERNAL_AI")).thenReturn(true);
+        when(evidenceFileRepository.existsByIncident_IdAndDocumentType(11L, "PRIVACY_CONSENT")).thenReturn(true);
         service = new CustomerEvidenceUploadService(
-                incidentRepository, evidenceFileRepository, evidenceVersionRepository, evidenceStorage,
-                consentRepository);
+                incidentRepository, evidenceFileRepository, evidenceVersionRepository, evidenceStorage);
     }
 
     @Test
@@ -94,11 +89,24 @@ class CustomerEvidenceUploadServiceTest {
     }
 
     @Test
-    void rejectsEvidenceWhenBothRequiredConsentsAreNotRecorded() {
+    void rejectsUnsupportedDocumentType() {
         Incident incident = mock(Incident.class);
         when(incident.isDraft()).thenReturn(true);
         when(incidentRepository.findByIdAndCustomer_Id(11L, 7L)).thenReturn(Optional.of(incident));
-        when(consentRepository.existsByIncident_IdAndConsentType(11L, "EXTERNAL_AI"))
+
+        var file = new MockMultipartFile("file", "document.pdf", "application/pdf", new byte[]{1});
+
+        assertThrows(IllegalArgumentException.class,
+                () -> service.upload(7L, 11L, "UNKNOWN_DOCUMENT", false, false, file));
+        verify(evidenceStorage, never()).store(any());
+    }
+
+    @Test
+    void rejectsEvidenceWhenConsentFileIsNotUploaded() {
+        Incident incident = mock(Incident.class);
+        when(incident.isDraft()).thenReturn(true);
+        when(incidentRepository.findByIdAndCustomer_Id(11L, 7L)).thenReturn(Optional.of(incident));
+        when(evidenceFileRepository.existsByIncident_IdAndDocumentType(11L, "PRIVACY_CONSENT"))
                 .thenReturn(false);
 
         var file = new MockMultipartFile("file", "id.jpg", "image/jpeg", new byte[]{1});
@@ -139,5 +147,32 @@ class CustomerEvidenceUploadServiceTest {
         assertEquals(2, uploaded.size());
         verify(evidenceStorage).store(files.get(0));
         verify(evidenceStorage).store(files.get(1));
+    }
+
+    @Test
+    void appliesDifferentSizeLimitsToImagesAndAudio() {
+        Incident incident = mock(Incident.class);
+        when(incident.isDraft()).thenReturn(true);
+        when(incidentRepository.findByIdAndCustomer_Id(11L, 7L)).thenReturn(Optional.of(incident));
+
+        var image = new MockMultipartFile("file", "large.jpg", "image/jpeg", new byte[10 * 1024 * 1024 + 1]);
+        assertThrows(IllegalArgumentException.class,
+                () -> service.upload(7L, 11L, "PHOTO", false, false, image));
+
+        var audio = new MockMultipartFile("file", "large.mp3", "audio/mpeg", new byte[50 * 1024 * 1024 + 1]);
+        assertThrows(IllegalArgumentException.class,
+                () -> service.upload(7L, 11L, "CALL_RECORDING", false, false, audio));
+        verify(evidenceStorage, never()).store(any());
+    }
+
+    @Test
+    void rejectsBatchWhenTotalSizeExceedsOperationalLimit() {
+        List<MultipartFile> files = List.of(
+                new MockMultipartFile("files", "one.mp3", "audio/mpeg", new byte[100 * 1024 * 1024]),
+                new MockMultipartFile("files", "two.mp3", "audio/mpeg", new byte[100 * 1024 * 1024 + 1]));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> service.uploadBatch(7L, 11L, "CALL_RECORDING", false, false, files));
+        verify(evidenceStorage, never()).store(any());
     }
 }
