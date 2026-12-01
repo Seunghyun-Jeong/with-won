@@ -3,6 +3,7 @@ package com.withwon.customer.incident.service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.withwon.customer.incident.controller.SupplementResponseConflictException;
 import com.withwon.customer.incident.controller.SupplementResponseRequest;
+import com.withwon.customer.incident.controller.ReliefApplicationFormRequest;
 import com.withwon.domain.application.ApplicationFormVersionRepository;
 import com.withwon.domain.application.ApplicationRepository;
 import com.withwon.domain.evidence.EvidenceVersionRepository;
@@ -56,6 +57,8 @@ class CustomerSupplementResponseServiceTest {
                 .thenReturn(Optional.of(supplementRequest));
         var request = new SupplementResponseRequest(
                 List.of(new SupplementResponseRequest.ApplicationUpdate(1L,
+                        new ReliefApplicationFormRequest(null, null, null, null, null, null))),
+                "message", null, 3L);
                         new ObjectMapper().readTree("{}"))), "message", null, 3L);
         var request = new SupplementResponseRequest(null, "message", null, 3L);
 
@@ -74,7 +77,8 @@ class CustomerSupplementResponseServiceTest {
                 org.mockito.ArgumentMatchers.any())).thenReturn(0L);
         var request = new SupplementResponseRequest(
                 List.of(new SupplementResponseRequest.ApplicationUpdate(1L,
-                        new ObjectMapper().readTree("{}"))), "message", List.of(101L), 3L);
+                        new ReliefApplicationFormRequest(null, null, null, null, null, null))),
+                "message", List.of(101L), 3L);
 
         assertThrows(IllegalArgumentException.class,
                 () -> service.submitWithResult(7L, 55L, request, "key-2"));
