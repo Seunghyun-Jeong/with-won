@@ -21,7 +21,8 @@ public record CustomerIncidentDetailResponse(
         List<CustomerIncidentSupplementResponse> supplementRequests,
         List<CustomerIncidentAmendmentResponse> amendmentRequests,
         List<CustomerIncidentRefundResponse> refundResults,
-        List<CustomerIncidentEvidenceResponse> evidenceFiles
+        List<CustomerIncidentEvidenceResponse> evidenceFiles,
+        List<CustomerIncidentTransactionResponse> incidentTransactions
 ) {
 
     public static CustomerIncidentDetailResponse from(Incident incident,
@@ -30,7 +31,8 @@ public record CustomerIncidentDetailResponse(
                                                       List<CustomerIncidentSupplementResponse> supplementRequests,
                                                       List<CustomerIncidentAmendmentResponse> amendmentRequests,
                                                       List<CustomerIncidentRefundResponse> refundResults,
-                                                      List<CustomerIncidentEvidenceResponse> evidenceFiles) {
+                                                      List<CustomerIncidentEvidenceResponse> evidenceFiles,
+                                                      List<CustomerIncidentTransactionResponse> incidentTransactions) {
         return new CustomerIncidentDetailResponse(
                 incident.getId(),
                 incident.getIncidentNumber(),
@@ -46,6 +48,7 @@ public record CustomerIncidentDetailResponse(
                 supplementRequests,
                 amendmentRequests,
                 refundResults,
-                evidenceFiles);
+                evidenceFiles,
+                incidentTransactions);
     }
 }

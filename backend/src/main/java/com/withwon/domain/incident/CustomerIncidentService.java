@@ -28,19 +28,22 @@ public class CustomerIncidentService {
     private final SupplementRequestRepository supplementRequestRepository;
     private final AmendmentRequestRepository amendmentRequestRepository;
     private final RefundResultRecordRepository refundResultRecordRepository;
+    private final IncidentTransactionRepository incidentTransactionRepository;
 
     public CustomerIncidentService(IncidentRepository incidentRepository,
                                    ApplicationRepository applicationRepository,
                                    ApplicationConsentRepository applicationConsentRepository,
                                    SupplementRequestRepository supplementRequestRepository,
                                    AmendmentRequestRepository amendmentRequestRepository,
-                                   RefundResultRecordRepository refundResultRecordRepository) {
+                                   RefundResultRecordRepository refundResultRecordRepository,
+                                   IncidentTransactionRepository incidentTransactionRepository) {
         this.incidentRepository = incidentRepository;
         this.applicationRepository = applicationRepository;
         this.applicationConsentRepository = applicationConsentRepository;
         this.supplementRequestRepository = supplementRequestRepository;
         this.amendmentRequestRepository = amendmentRequestRepository;
         this.refundResultRecordRepository = refundResultRecordRepository;
+        this.incidentTransactionRepository = incidentTransactionRepository;
     }
 
     public List<Incident> findCustomerIncidents(Long customerId) {
@@ -109,6 +112,17 @@ public class CustomerIncidentService {
             return List.of();
         }
         return refundResultRecordRepository.findAllByIncident_IdOrderByVersionNoDesc(incidentId);
+    }
+
+    public List<IncidentTransaction> findCustomerIncidentTransactions(Long customerId, Long incidentId) {
+        requireCustomerId(customerId);
+        if (incidentId == null) {
+            throw new IllegalArgumentException("incidentId must not be null.");
+        }
+        if (incidentRepository.findByIdAndCustomer_Id(incidentId, customerId).isEmpty()) {
+            return List.of();
+        }
+        return incidentTransactionRepository.findAllByIncident_IdOrderByIdAsc(incidentId);
     }
 
     public Page<Incident> findCustomerIncidents(Long customerId, String status, Pageable pageable) {
