@@ -4,6 +4,8 @@ import com.withwon.domain.application.Application;
 import com.withwon.domain.application.ApplicationRepository;
 import com.withwon.domain.application.ApplicationConsent;
 import com.withwon.domain.application.ApplicationConsentRepository;
+import com.withwon.domain.application.ApplicationFormVersion;
+import com.withwon.domain.application.ApplicationFormVersionRepository;
 import com.withwon.domain.supplement.SupplementRequest;
 import com.withwon.domain.supplement.SupplementRequestRepository;
 import com.withwon.domain.amendment.AmendmentRequest;
@@ -29,6 +31,7 @@ public class CustomerIncidentService {
     private final AmendmentRequestRepository amendmentRequestRepository;
     private final RefundResultRecordRepository refundResultRecordRepository;
     private final IncidentTransactionRepository incidentTransactionRepository;
+    private final ApplicationFormVersionRepository applicationFormVersionRepository;
 
     public CustomerIncidentService(IncidentRepository incidentRepository,
                                    ApplicationRepository applicationRepository,
@@ -36,7 +39,8 @@ public class CustomerIncidentService {
                                    SupplementRequestRepository supplementRequestRepository,
                                    AmendmentRequestRepository amendmentRequestRepository,
                                    RefundResultRecordRepository refundResultRecordRepository,
-                                   IncidentTransactionRepository incidentTransactionRepository) {
+                                   IncidentTransactionRepository incidentTransactionRepository,
+                                   ApplicationFormVersionRepository applicationFormVersionRepository) {
         this.incidentRepository = incidentRepository;
         this.applicationRepository = applicationRepository;
         this.applicationConsentRepository = applicationConsentRepository;
@@ -44,6 +48,7 @@ public class CustomerIncidentService {
         this.amendmentRequestRepository = amendmentRequestRepository;
         this.refundResultRecordRepository = refundResultRecordRepository;
         this.incidentTransactionRepository = incidentTransactionRepository;
+        this.applicationFormVersionRepository = applicationFormVersionRepository;
     }
 
     public List<Incident> findCustomerIncidents(Long customerId) {
@@ -123,6 +128,18 @@ public class CustomerIncidentService {
             return List.of();
         }
         return incidentTransactionRepository.findAllByIncident_IdOrderByIdAsc(incidentId);
+    }
+
+    public List<ApplicationFormVersion> findCustomerApplicationFormVersions(Long customerId, Long incidentId) {
+        requireCustomerId(customerId);
+        if (incidentId == null) {
+            throw new IllegalArgumentException("incidentId must not be null.");
+        }
+        if (incidentRepository.findByIdAndCustomer_Id(incidentId, customerId).isEmpty()) {
+            return List.of();
+        }
+        return applicationFormVersionRepository
+                .findAllByApplication_Incident_IdOrderByApplication_IdAscVersionNoDesc(incidentId);
     }
 
     public Page<Incident> findCustomerIncidents(Long customerId, String status, Pageable pageable) {

@@ -2,6 +2,7 @@ package com.withwon.domain.incident;
 
 import com.withwon.domain.application.ApplicationRepository;
 import com.withwon.domain.application.ApplicationConsentRepository;
+import com.withwon.domain.application.ApplicationFormVersionRepository;
 import com.withwon.domain.supplement.SupplementRequestRepository;
 import com.withwon.domain.amendment.AmendmentRequestRepository;
 import com.withwon.domain.refund.RefundResultRecordRepository;
@@ -28,6 +29,7 @@ class CustomerIncidentServiceTest {
     private AmendmentRequestRepository amendmentRequestRepository;
     private RefundResultRecordRepository refundResultRecordRepository;
     private IncidentTransactionRepository incidentTransactionRepository;
+    private ApplicationFormVersionRepository applicationFormVersionRepository;
     private CustomerIncidentService customerIncidentService;
 
     @BeforeEach
@@ -39,10 +41,11 @@ class CustomerIncidentServiceTest {
         amendmentRequestRepository = mock(AmendmentRequestRepository.class);
         refundResultRecordRepository = mock(RefundResultRecordRepository.class);
         incidentTransactionRepository = mock(IncidentTransactionRepository.class);
+        applicationFormVersionRepository = mock(ApplicationFormVersionRepository.class);
         customerIncidentService = new CustomerIncidentService(
                 incidentRepository, applicationRepository, applicationConsentRepository,
                 supplementRequestRepository, amendmentRequestRepository, refundResultRecordRepository,
-                incidentTransactionRepository);
+                incidentTransactionRepository, applicationFormVersionRepository);
     }
 
     @Test
@@ -142,6 +145,20 @@ class CustomerIncidentServiceTest {
         assertEquals(transactions,
                 customerIncidentService.findCustomerIncidentTransactions(7L, 12L));
         verify(incidentTransactionRepository).findAllByIncident_IdOrderByIdAsc(12L);
+    }
+
+    @Test
+    void findsApplicationFormVersionsOnlyForCustomerOwnedIncident() {
+        List<com.withwon.domain.application.ApplicationFormVersion> versions = List.of(
+                mock(com.withwon.domain.application.ApplicationFormVersion.class));
+        when(incidentRepository.findByIdAndCustomer_Id(12L, 7L)).thenReturn(Optional.of(mock(Incident.class)));
+        when(applicationFormVersionRepository
+                .findAllByApplication_Incident_IdOrderByApplication_IdAscVersionNoDesc(12L))
+                .thenReturn(versions);
+
+        assertEquals(versions, customerIncidentService.findCustomerApplicationFormVersions(7L, 12L));
+        verify(applicationFormVersionRepository)
+                .findAllByApplication_Incident_IdOrderByApplication_IdAscVersionNoDesc(12L);
     }
 
     @Test

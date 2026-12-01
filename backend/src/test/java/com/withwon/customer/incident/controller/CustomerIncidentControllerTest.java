@@ -110,6 +110,7 @@ class CustomerIncidentControllerTest {
         when(incidentService.findCustomerAmendmentRequests(7L, 10L)).thenReturn(List.of());
         when(incidentService.findCustomerRefundResults(7L, 10L)).thenReturn(List.of());
         when(incidentService.findCustomerIncidentTransactions(7L, 10L)).thenReturn(List.of());
+        when(incidentService.findCustomerApplicationFormVersions(7L, 10L)).thenReturn(List.of());
         when(evidenceQueryService.findIncidentEvidenceFiles(7L, 10L)).thenReturn(List.of());
 
         var result = controller.detail(authentication, 10L);
