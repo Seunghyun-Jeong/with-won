@@ -128,6 +128,9 @@ class CustomerIncidentControllerTest {
                         .toList());
         org.junit.jupiter.api.Assertions.assertTrue(result.getBody().documentChecklist().stream()
                 .allMatch(item -> item.required() && !item.submitted()));
+        assertEquals(0, result.getBody().progress().completed());
+        assertEquals(5, result.getBody().progress().total());
+        assertEquals(0, result.getBody().progress().percent());
         assertEquals(List.of(), result.getBody().incidentTransactions());
         assertEquals(List.of(), result.getBody().applicationFormVersions());
         assertEquals(null, result.getBody().confirmedFormVersionId());
@@ -208,5 +211,8 @@ class CustomerIncidentControllerTest {
                 .findFirst()
                 .orElseThrow();
         org.junit.jupiter.api.Assertions.assertTrue(idCard.submitted());
+        assertEquals(1, result.getBody().progress().completed());
+        assertEquals(5, result.getBody().progress().total());
+        assertEquals(20, result.getBody().progress().percent());
     }
 }

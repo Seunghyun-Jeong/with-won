@@ -24,6 +24,7 @@ public record CustomerIncidentDetailResponse(
         List<CustomerIncidentRefundResponse> refundResults,
         List<CustomerIncidentEvidenceResponse> evidenceFiles,
         List<CustomerIncidentDocumentChecklistItem> documentChecklist,
+        CustomerIncidentProgress progress,
         List<CustomerIncidentTransactionResponse> incidentTransactions,
         List<CustomerIncidentFormVersionResponse> applicationFormVersions,
         Long confirmedFormVersionId
@@ -60,6 +61,17 @@ public record CustomerIncidentDetailResponse(
                         .map(documentType -> new CustomerIncidentDocumentChecklistItem(
                                 documentType, true, submittedDocumentTypes.contains(documentType)))
                         .toList();
+        int totalRequiredDocuments = (int) documentChecklist.stream()
+                .filter(item -> item.required())
+                .count();
+        int completedRequiredDocuments = (int) documentChecklist.stream()
+                .filter(item -> item.required() && item.submitted())
+                .count();
+        int progressPercent = totalRequiredDocuments == 0
+                ? 100
+                : completedRequiredDocuments * 100 / totalRequiredDocuments;
+        CustomerIncidentProgress progress = new CustomerIncidentProgress(
+                completedRequiredDocuments, totalRequiredDocuments, progressPercent);
         return new CustomerIncidentDetailResponse(
                 incident.getId(),
                 incident.getIncidentNumber(),
@@ -77,6 +89,7 @@ public record CustomerIncidentDetailResponse(
                 refundResults,
                 evidenceFiles,
                 documentChecklist,
+                progress,
                 incidentTransactions,
                 applicationFormVersions,
                 confirmedFormVersionId);
@@ -86,6 +99,13 @@ public record CustomerIncidentDetailResponse(
             String documentType,
             boolean required,
             boolean submitted
+    ) {
+    }
+
+    public record CustomerIncidentProgress(
+            int completed,
+            int total,
+            int percent
     ) {
     }
 }
