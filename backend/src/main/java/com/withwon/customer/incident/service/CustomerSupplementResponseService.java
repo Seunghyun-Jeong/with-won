@@ -136,10 +136,9 @@ public class CustomerSupplementResponseService {
             throw new IllegalArgumentException("applicationUpdates must contain at least one application update.");
         }
         if (updates.stream().anyMatch(update -> update == null || update.applicationId() == null
-                || update.applicationId() < 1 || update.compensationForm() == null
-                || !update.compensationForm().isObject())) {
+                || update.applicationId() < 1 || update.compensationForm() == null)) {
             throw new IllegalArgumentException(
-                    "Each application update requires a positive applicationId and a JSON object compensationForm.");
+                    "Each application update requires a positive applicationId and a CUS-04 compensationForm.");
         }
         List<Long> ids = updates.stream().map(SupplementResponseRequest.ApplicationUpdate::applicationId).toList();
         if (new HashSet<>(ids).size() != ids.size()) {
@@ -147,13 +146,18 @@ public class CustomerSupplementResponseService {
         }
     }
 
-    private String mergeFormData(String currentFormData, JsonNode update) {
+    private String mergeFormData(String currentFormData,
+                                 com.withwon.customer.incident.controller.ReliefApplicationFormRequest update) {
         try {
             JsonNode current = objectMapper.readTree(currentFormData);
             if (!(current instanceof ObjectNode currentObject)) {
                 throw new IllegalArgumentException("Existing application form must be a JSON object.");
             }
-            deepMerge(currentObject, update);
+            JsonNode updateNode = objectMapper.valueToTree(update);
+            if (!(updateNode instanceof ObjectNode updateObject)) {
+                throw new IllegalArgumentException("Application form update must be a JSON object.");
+            }
+            deepMerge(currentObject, updateObject);
             return objectMapper.writeValueAsString(currentObject);
         } catch (IllegalArgumentException exception) {
             throw exception;
@@ -165,6 +169,9 @@ public class CustomerSupplementResponseService {
     private void deepMerge(ObjectNode target, JsonNode source) {
         source.fields().forEachRemaining(entry -> {
             JsonNode value = entry.getValue();
+            if (value == null || value.isNull()) {
+                return;
+            }
             JsonNode existing = target.get(entry.getKey());
             if (value.isObject() && existing != null && existing.isObject()) {
                 deepMerge((ObjectNode) existing, value);
