@@ -30,6 +30,9 @@ public class AmendmentRequest {
     @JoinColumn(name = "application_id")
     private Application application;
 
+    @Column(name = "customer_id", nullable = false)
+    private Long customerId;
+
     @Column(name = "request_type", nullable = false, length = 32)
     private String requestType;
 
@@ -48,10 +51,30 @@ public class AmendmentRequest {
     @Column(name = "reviewed_at")
     private LocalDateTime reviewedAt;
 
+    @Column(name = "request_key", nullable = false, unique = true, length = 100)
+    private String requestKey;
+
+    @Column(name = "request_hash", nullable = false, length = 64)
+    private String requestHash;
+
     @Column(name = "created_at", nullable = false, updatable = false, insertable = false)
     private LocalDateTime createdAt;
 
     protected AmendmentRequest() {
+    }
+
+    public AmendmentRequest(Incident incident, Application application, Long customerId,
+                            String requestType, String status, String reason, String changeData,
+                            String requestKey, String requestHash) {
+        this.incident = incident;
+        this.application = application;
+        this.customerId = customerId;
+        this.requestType = requestType;
+        this.status = status;
+        this.reason = reason;
+        this.changeData = changeData;
+        this.requestKey = requestKey;
+        this.requestHash = requestHash;
     }
 
     public Long getId() {
@@ -60,6 +83,10 @@ public class AmendmentRequest {
 
     public Application getApplication() {
         return application;
+    }
+
+    public Long getCustomerId() {
+        return customerId;
     }
 
     public String getRequestType() {
@@ -88,5 +115,13 @@ public class AmendmentRequest {
 
     public LocalDateTime getCreatedAt() {
         return createdAt;
+    }
+
+    public String getRequestKey() {
+        return requestKey;
+    }
+
+    public String getRequestHash() {
+        return requestHash;
     }
 }
