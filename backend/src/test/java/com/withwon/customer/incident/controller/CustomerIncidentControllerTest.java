@@ -1,8 +1,6 @@
 package com.withwon.customer.incident.controller;
 
 import com.withwon.auth.AuthSessionService;
-import com.withwon.customer.evidence.service.CustomerEvidenceAccessService;
-import com.withwon.customer.evidence.service.CustomerEvidenceUploadService;
 import com.withwon.customer.incident.service.CustomerIncidentDraftService;
 import com.withwon.customer.incident.service.CustomerIncidentDraftUpdateService;
 import com.withwon.customer.incident.service.CustomerSupplementResponseService;
@@ -11,7 +9,6 @@ import com.withwon.domain.customer.Customer;
 import com.withwon.domain.evidence.EvidenceQueryService;
 import com.withwon.domain.incident.CustomerIncidentService;
 import com.withwon.domain.incident.Incident;
-import com.withwon.domain.supplement.SupplementResponse;
 import com.withwon.domain.transaction.TransactionSearchProjection;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -113,9 +110,58 @@ class CustomerIncidentControllerTest {
         when(incidentService.findCustomerApplicationFormVersions(7L, 10L)).thenReturn(List.of());
         when(evidenceQueryService.findIncidentEvidenceFiles(7L, 10L)).thenReturn(List.of());
 
-        var result = controller.detail(authentication, 10L);
+        var result = controller.detail(authentication, 10L, null);
 
         assertEquals(HttpStatus.OK, result.getStatusCode());
+        assertEquals(List.of(), result.getBody().applications());
+        assertEquals(List.of(), result.getBody().consents());
+        assertEquals(List.of(), result.getBody().supplementRequests());
+        assertEquals(List.of(), result.getBody().amendmentRequests());
+        assertEquals(List.of(), result.getBody().refundResults());
+        assertEquals(List.of(), result.getBody().evidenceFiles());
+        assertEquals(List.of(), result.getBody().incidentTransactions());
+        assertEquals(List.of(), result.getBody().applicationFormVersions());
+        assertEquals(null, result.getBody().confirmedFormVersionId());
         verify(incidentService).findCustomerIncident(7L, 10L);
+        verify(incidentService).findCustomerApplications(7L, 10L);
+        verify(incidentService).findCustomerConsents(7L, 10L);
+        verify(incidentService).findCustomerSupplementRequests(7L, 10L);
+        verify(incidentService).findCustomerAmendmentRequests(7L, 10L);
+        verify(incidentService).findCustomerRefundResults(7L, 10L);
+        verify(incidentService).findCustomerIncidentTransactions(7L, 10L);
+        verify(incidentService).findCustomerApplicationFormVersions(7L, 10L);
+        verify(evidenceQueryService).findIncidentEvidenceFiles(7L, 10L);
+    }
+
+    @Test
+    void includesOnlyRequestedIncidentHistory() {
+        Incident incident = mock(Incident.class);
+        Customer customer = mock(Customer.class);
+        when(incident.getId()).thenReturn(10L);
+        when(incident.getCustomer()).thenReturn(customer);
+        when(incidentService.findCustomerIncident(7L, 10L)).thenReturn(Optional.of(incident));
+        when(incidentService.findCustomerApplications(7L, 10L)).thenReturn(List.of());
+        when(incidentService.findCustomerConsents(7L, 10L)).thenReturn(List.of());
+        when(incidentService.findCustomerRefundResults(7L, 10L)).thenReturn(List.of());
+        when(incidentService.findCustomerIncidentTransactions(7L, 10L)).thenReturn(List.of());
+        when(evidenceQueryService.findIncidentEvidenceFiles(7L, 10L)).thenReturn(List.of());
+
+        var result = controller.detail(authentication, 10L, java.util.Set.of("VERSIONS"));
+
+        assertEquals(HttpStatus.OK, result.getStatusCode());
+        assertEquals(List.of(), result.getBody().supplementRequests());
+        assertEquals(List.of(), result.getBody().amendmentRequests());
+        assertEquals(List.of(), result.getBody().applicationFormVersions());
+        verify(incidentService).findCustomerApplicationFormVersions(7L, 10L);
+        org.mockito.Mockito.verify(incidentService, org.mockito.Mockito.never())
+                .findCustomerSupplementRequests(7L, 10L);
+        org.mockito.Mockito.verify(incidentService, org.mockito.Mockito.never())
+                .findCustomerAmendmentRequests(7L, 10L);
+    }
+
+    @Test
+    void rejectsUnknownIncidentDetailInclude() {
+        assertThrows(IllegalArgumentException.class,
+                () -> controller.detail(authentication, 10L, java.util.Set.of("UNKNOWN")));
     }
 }

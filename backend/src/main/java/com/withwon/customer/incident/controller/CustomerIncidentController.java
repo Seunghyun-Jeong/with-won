@@ -21,12 +21,16 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.RequestHeader;
 import java.time.LocalDate;
+import java.util.Locale;
+import java.util.Set;
 
 @RestController
 @RequestMapping("/api/v1/customer/incidents")
 public class CustomerIncidentController {
 
     private static final int MAX_PAGE_SIZE = 100;
+    private static final Set<String> DETAIL_INCLUDES = Set.of(
+            "SUPPLEMENTS", "AMENDMENTS", "VERSIONS");
 
     private final CustomerIncidentService customerIncidentService;
     private final EvidenceQueryService evidenceQueryService;
@@ -111,9 +115,12 @@ public class CustomerIncidentController {
     @PreAuthorize("hasRole('CUSTOMER')")
     public ResponseEntity<CustomerIncidentDetailResponse> detail(
             Authentication authentication,
-            @PathVariable Long incidentId) {
+            @PathVariable Long incidentId,
+            @RequestParam(required = false) Set<String> include) {
         AuthSessionService.SessionPrincipal principal =
                 (AuthSessionService.SessionPrincipal) authentication.getPrincipal();
+        Set<String> requestedIncludes = normalizeIncludes(include);
+        boolean includeAll = requestedIncludes.isEmpty();
         var incident = customerIncidentService.findCustomerIncident(principal.userId(), incidentId)
                 .orElseThrow(IncidentNotFoundException::new);
         var applications = customerIncidentService
@@ -125,16 +132,14 @@ public class CustomerIncidentController {
                 .stream()
                 .map(CustomerIncidentConsentResponse::from)
                 .toList();
-        var supplementRequests = customerIncidentService
-                .findCustomerSupplementRequests(principal.userId(), incidentId)
-                .stream()
-                .map(CustomerIncidentSupplementResponse::from)
-                .toList();
-        var amendmentRequests = customerIncidentService
-                .findCustomerAmendmentRequests(principal.userId(), incidentId)
-                .stream()
-                .map(CustomerIncidentAmendmentResponse::from)
-                .toList();
+        var supplementRequests = includeAll || requestedIncludes.contains("SUPPLEMENTS")
+                ? customerIncidentService.findCustomerSupplementRequests(principal.userId(), incidentId)
+                .stream().map(CustomerIncidentSupplementResponse::from).toList()
+                : java.util.List.<CustomerIncidentSupplementResponse>of();
+        var amendmentRequests = includeAll || requestedIncludes.contains("AMENDMENTS")
+                ? customerIncidentService.findCustomerAmendmentRequests(principal.userId(), incidentId)
+                .stream().map(CustomerIncidentAmendmentResponse::from).toList()
+                : java.util.List.<CustomerIncidentAmendmentResponse>of();
         var refundResults = customerIncidentService.findCustomerRefundResults(principal.userId(), incidentId)
                 .stream()
                 .map(CustomerIncidentRefundResponse::from)
@@ -149,14 +154,27 @@ public class CustomerIncidentController {
                 .stream()
                 .map(CustomerIncidentTransactionResponse::from)
                 .toList();
-        var applicationFormVersions = customerIncidentService
-                .findCustomerApplicationFormVersions(principal.userId(), incidentId)
-                .stream()
-                .map(CustomerIncidentFormVersionResponse::from)
-                .toList();
+        var applicationFormVersions = includeAll || requestedIncludes.contains("VERSIONS")
+                ? customerIncidentService.findCustomerApplicationFormVersions(principal.userId(), incidentId)
+                .stream().map(CustomerIncidentFormVersionResponse::from).toList()
+                : java.util.List.<CustomerIncidentFormVersionResponse>of();
         return ResponseEntity.ok(CustomerIncidentDetailResponse.from(
                 incident, applications, consents, supplementRequests, amendmentRequests, refundResults,
                 evidenceFiles, incidentTransactions, applicationFormVersions));
+    }
+
+    private Set<String> normalizeIncludes(Set<String> include) {
+        if (include == null || include.isEmpty()) {
+            return Set.of();
+        }
+        Set<String> normalized = include.stream()
+                .map(value -> value == null ? "" : value.trim().toUpperCase(Locale.ROOT))
+                .filter(value -> !value.isBlank())
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
+        if (!DETAIL_INCLUDES.containsAll(normalized)) {
+            throw new IllegalArgumentException("include must contain only SUPPLEMENTS, AMENDMENTS, or VERSIONS.");
+        }
+        return normalized;
     }
 
     @org.springframework.web.bind.annotation.DeleteMapping("/{incidentId}")
