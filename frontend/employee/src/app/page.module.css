@@ -18,9 +18,8 @@
   background-color: var(--background);
 }
 
-.page > header {
+.page > header, .appHeader {
   width: 100%;
-  max-width: 1040px;
   background-color:#fff;
   padding : 12px 16px;
   display: flex;
@@ -32,7 +31,6 @@
   display: flex;
   flex : 1;
   width: 100%;
-  max-width: 1040px;
 }
 
 .pageBody > nav{
@@ -207,11 +205,11 @@ a.secondary {
   }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 900px) {
   .main {
     padding: 48px 24px;
   }
-
+  
   .intro {
     gap: 16px;
   }

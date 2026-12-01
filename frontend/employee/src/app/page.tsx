@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import Link from "next/link";
 import styles from "./page.module.css";
 
 type CaseItem = {
@@ -63,19 +62,6 @@ export default function Home() {
   }
 
   return (
-    <div className={styles.page}>
-      <header>
-        <span>우리은행 직원 시스템</span>
-        <button type="button">로그아웃</button>
-      </header>
-
-      <div className={styles.pageBody}>
-        <nav aria-label="주 메뉴">
-          <Link href="/" className={styles.activeNavLink}>
-            사건 목록
-          </Link>
-        </nav>
-
         <main className={styles.main}>
           <div className={styles.intro}>
             <h1>전체 사건 조회</h1>
@@ -94,8 +80,6 @@ export default function Home() {
 
           <CaseListPanel cases={CASES} selectedType={selectedType} />
         </main>
-      </div>
-    </div>
   );
 }
 
