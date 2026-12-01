@@ -51,6 +51,7 @@ class CustomerSupplementResponseServiceTest {
 
     @Test
     void returnsConflictForSameKeyWithDifferentRequest() throws Exception {
+    void returnsConflictForSameKeyWithDifferentRequest() {
         SupplementResponse existing = mock(SupplementResponse.class);
         when(existing.getRequestHash()).thenReturn("different-hash");
         when(responseRepository.findByRequestKey("key-1")).thenReturn(Optional.of(existing));
@@ -60,6 +61,8 @@ class CustomerSupplementResponseServiceTest {
                 List.of(new SupplementResponseRequest.ApplicationUpdate(1L,
                         new ReliefApplicationFormRequest(null, null, null, null, null, null))),
                 "message", null, 3L);
+                        new ObjectMapper().readTree("{}"))), "message", null, 3L);
+        var request = new SupplementResponseRequest(null, "message", null, 3L);
 
         assertThrows(SupplementResponseConflictException.class,
                 () -> service.submitWithResult(7L, 55L, request, "key-1"));
@@ -134,5 +137,9 @@ class CustomerSupplementResponseServiceTest {
 
         assertThrows(IllegalArgumentException.class,
                 () -> service.submitWithResult(7L, 55L, request, "key-3"));
+        var request = new SupplementResponseRequest(null, "message", java.util.List.of(101L), 3L);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> service.submitWithResult(7L, 55L, request, "key-2"));
     }
 }

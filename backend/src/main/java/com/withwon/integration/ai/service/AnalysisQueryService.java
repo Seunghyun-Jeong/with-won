@@ -1,0 +1,245 @@
+package com.withwon.integration.ai.service;
+
+import com.withwon.domain.ai.AiAnalysisVersion;
+import com.withwon.domain.ai.AiAnalysisVersionRepository;
+import com.withwon.domain.ai.AiEvidenceRepository;
+import com.withwon.domain.ai.AiJob;
+import com.withwon.domain.ai.AiJobRepository;
+import com.withwon.domain.ai.AnalysisVersionNotFoundException;
+import com.withwon.domain.ai.JobStatus;
+import com.withwon.domain.ai.JobType;
+import com.withwon.domain.evidence.EvidenceVersion;
+import com.withwon.domain.timeline.TimelineEventRepository;
+import com.withwon.domain.timeline.VisibleTimeline;
+import com.withwon.integration.ai.dto.ClassifySuggestion;
+import com.withwon.integration.ai.dto.DocumentCheck;
+import com.withwon.integration.ai.dto.IncidentAnalysis;
+import com.withwon.integration.ai.dto.IncidentAnalysis.Change;
+import com.withwon.integration.ai.dto.IncidentAnalysis.Job;
+import com.withwon.integration.ai.dto.IncidentAnalysis.Version;
+import com.withwon.integration.ai.dto.SummaryCheck;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * 사건의 분석 결과 조회(직원-8, 명세 EMP-05)와 변경안 판정(직원-23). 작업 목록, 타임라인과 요약 결과 버전 목록, 보여 줄 요약과 타임라인 항목, 대기 중인 변경안을 준다.
+ * ai_jobs 해석(request_key, 작업 종류)이 AI 패키지가 아는 규칙이라 AiJobService와 따로 여기 둔다.
+ *
+ * <p>같은 종류의 결과가 여러 개일 때 보여 주는 것은 "반영된 버전"이다. 직원이 확정한 값은 승인 없이 바뀌지 않아야 해서(직원-23) 최신 성공 결과가 아니다.
+ * review_status가 APPROVED인 버전 중 작업 id가 가장 큰 것이 반영된 버전이고, 승인한 것이 없으면 성공한 첫 버전(작업 id가 가장 작은 것)이 자동으로 반영된다
+ * (아직 직원이 확정한 값이 없으니까). 그 뒤 생긴 PENDING 버전은 재분석이든 서류 추가 뒤 자동 분석이든 승인해야 반영된다. 이것이 대기 중인 변경안이다.
+ *
+ * <p>최신, 첫 버전은 version_no가 아니라 작업 id로 고른다. 일시적 실패로 다시 대기가 된 옛 작업이 그 사이 생긴 새 작업보다 늦게 끝나면 version_no가 더 커지는데,
+ * 작업 id는 만든 순서이고 곧 입력 서류 묶음의 순서이기 때문이다. analysis_data.type으로 찾지 않는다(JSON 네이티브 쿼리에 인덱스가 없고,
+ * 작업 상태는 어차피 ai_jobs에서 읽는다).
+ *
+ * <p>최신 작업이 FAILED, QUEUED, RUNNING이어도 반영된 결과를 같이 준다. AI 실패가 심사 중단으로 이어지면 안 되기 때문이다(직원-8).
+ * 그 결과는 최신 자료로 만든 것이 아니라서 outdated로 표시한다.
+ *
+ * <p>태깅(TAGGING) 결과는 명세상 EMP-28 몫이라 여기서 주지 않는다(DB에는 저장한다). 서류 점검(DOC_CHECK) 결과는 EMP-11이 {@link #docChecks}로 받는다.
+ * 서류 점검은 참고용 요약이고 보완 여부는 사람이 보완 요청(직원-30)에서 정하며 승인(EMP-09)은 타임라인과 요약만 받으므로,
+ * 반영된 버전 규칙 없이 결과 행이 있는 가장 최근 작업의 결과를 준다.
+ * 서류 분류(CLASSIFY)는 서류 버전마다 하나라 작업은 서류별 READ처럼 jobs에 넣고(재시도가 보이게), 결과는 반영된 버전 규칙 없이
+ * 서류 버전마다 가장 최근 성공 결과를 {@link #classifications}로 준다(EMP-11). 결과 행이 PENDING으로 남아도 변경안(AI_CHANGE)이 아니다.
+ */
+@Service
+public class AnalysisQueryService {
+
+    /** 이 API가 결과(versions, summary, events)를 주는 작업 종류. 변경안 검토(직원-23)의 대상 종류이기도 하다. */
+    public static final List<JobType> RESULT_TYPES = List.of(JobType.TIMELINE, JobType.SUMMARY);
+
+    /** 반영된 버전(결과가 없으면 null)과 그보다 뒤에 생겨 승인을 기다리는 변경안(작업 id 오름차순) */
+    public record Reflection(AiAnalysisVersion applied, List<Change> pending) {
+    }
+
+    /** 이 사건의 TIMELINE이나 SUMMARY 결과 버전과 그 종류 */
+    public record ResultVersion(AiAnalysisVersion version, JobType type) {
+    }
+
+    private final AiJobRepository jobs;
+    private final AiAnalysisVersionRepository analyses;
+    private final TimelineEventRepository timelineEvents;
+    private final AiEvidenceRepository evidences;
+
+    public AnalysisQueryService(AiJobRepository jobs, AiAnalysisVersionRepository analyses,
+            TimelineEventRepository timelineEvents, AiEvidenceRepository evidences) {
+        this.jobs = jobs;
+        this.analyses = analyses;
+        this.timelineEvents = timelineEvents;
+        this.evidences = evidences;
+    }
+
+    /**
+     * versionId가 있으면 그 결과 버전을 보여 준다(TIMELINE이면 events, SUMMARY이면 summary가 그 버전이고 다른 쪽은 반영된 결과).
+     * 없는 행, 다른 사건의 행, TIMELINE이나 SUMMARY가 아닌 작업의 행은 모두 이 사건의 TIMELINE, SUMMARY 작업 목록에 없어 404다.
+     */
+    @Transactional(readOnly = true)
+    public IncidentAnalysis find(long incidentId, Long versionId) {
+        Map<JobType, List<AiJob>> byType = jobs.findAllByIncidentIdAndJobTypeIn(incidentId, JobType.ANALYSIS_TYPES)
+                .stream().collect(Collectors.groupingBy(AiJob::getJobType));
+        Map<JobType, AiJob> latest = new EnumMap<>(JobType.class);
+        List<Job> jobList = new ArrayList<>();
+        // 네 종류를 다 준다. 실패한 서류 점검, 태깅 작업도 재시도하려면 화면이 jobId를 알아야 하는데 아직 그 결과를 내려주는 API가 없다.
+        for (JobType type : JobType.ANALYSIS_TYPES) {
+            AiJob job = latest(byType.getOrDefault(type, List.of()));
+            latest.put(type, job);
+            if (job != null) {
+                jobList.add(new Job(job, null));
+            }
+        }
+        jobList.addAll(reads(incidentId));
+        jobList.addAll(classifies(incidentId));
+
+        Map<Long, AiJob> resultJobs = RESULT_TYPES.stream().flatMap(t -> byType.getOrDefault(t, List.of()).stream())
+                .collect(Collectors.toMap(AiJob::getId, Function.identity()));
+        List<AiAnalysisVersion> rows = analyses.findAllByAiJobIdIn(resultJobs.keySet());
+        Map<JobType, Reflection> reflections = new EnumMap<>(JobType.class);
+        for (JobType type : RESULT_TYPES) {
+            List<AiJob> typeJobs = byType.getOrDefault(type, List.of());
+            Set<Long> typeJobIds = typeJobs.stream().map(AiJob::getId).collect(Collectors.toSet());
+            reflections.put(type, reflection(typeJobs, rows.stream().filter(r -> typeJobIds.contains(r.getAiJobId())).toList()));
+        }
+
+        List<Version> versions = rows.stream()
+                .sorted(Comparator.comparing(AiAnalysisVersion::getAiJobId).reversed())
+                .map(row -> version(resultJobs.get(row.getAiJobId()), row, latest)).toList();
+
+        AiAnalysisVersion chosen = versionId == null ? null : rows.stream().filter(r -> r.getId().equals(versionId))
+                .findFirst().orElseThrow(() -> new AnalysisVersionNotFoundException(versionId));
+        JobType chosenType = chosen == null ? null : resultJobs.get(chosen.getAiJobId()).getJobType();
+
+        AiAnalysisVersion summaryRow = chosenType == JobType.SUMMARY ? chosen : reflections.get(JobType.SUMMARY).applied();
+        AiAnalysisVersion timelineRow = chosenType == JobType.TIMELINE ? chosen : reflections.get(JobType.TIMELINE).applied();
+        Version summary = summaryRow == null ? null : version(resultJobs.get(summaryRow.getAiJobId()), summaryRow, latest);
+        // 보여 줄 타임라인 결과가 없어도 담당자가 사건 단위로 더한 항목은 있다.
+        List<VisibleTimeline.Visible> events = VisibleTimeline.of(
+                timelineEvents.findShownRows(timelineRow == null ? null : timelineRow.getId(), incidentId));
+        List<Change> changes = reflections.values().stream().flatMap(r -> r.pending().stream())
+                .sorted(Comparator.comparing((Change c) -> c.job().getId()).reversed()).toList();
+        return new IncidentAnalysis(jobList, versions, summary, events, changes);
+    }
+
+    /** 이 사건의 TIMELINE이나 SUMMARY 결과 버전 하나. 없는 행, 다른 사건의 행, 다른 종류의 행은 404다. */
+    @Transactional(readOnly = true)
+    public ResultVersion resultVersion(long incidentId, long versionId) {
+        AiAnalysisVersion row = analyses.findById(versionId).filter(r -> r.getIncidentId().equals(incidentId))
+                .orElseThrow(() -> new AnalysisVersionNotFoundException(versionId));
+        JobType type = jobs.findById(row.getAiJobId())
+                .orElseThrow(() -> new IllegalStateException("분석 결과 " + versionId + "의 AI 작업이 없음")).getJobType();
+        if (!RESULT_TYPES.contains(type)) {
+            throw new AnalysisVersionNotFoundException(versionId);
+        }
+        return new ResultVersion(row, type);
+    }
+
+    /** 사건의 type 결과 중 반영된 버전과 대기 중인 변경안 */
+    @Transactional(readOnly = true)
+    public Reflection reflection(long incidentId, JobType type) {
+        List<AiJob> typeJobs = jobs.findAllByIncidentIdAndJobTypeIn(incidentId, List.of(type));
+        return reflection(typeJobs, analyses.findAllByAiJobIdIn(typeJobs.stream().map(AiJob::getId).toList()));
+    }
+
+    /** 요약 결과의 확인 필요 항목(checks[]). 인덱스가 불일치 id의 뒷부분이다. */
+    public List<SummaryCheck> checks(AiAnalysisVersion summary) {
+        return AnalysisRows.checks(summary.getAnalysisData());
+    }
+
+    private static Version version(AiJob job, AiAnalysisVersion row, Map<JobType, AiJob> latest) {
+        return new Version(job, row, !job.getId().equals(latest.get(job.getJobType()).getId()));
+    }
+
+    /** 서류 파일마다 최신 버전의 READ 작업. READ 작업이 없는 버전(다른 형식, 아직 만들지 않은 것)은 뺀다. */
+    private List<Job> reads(long incidentId) {
+        List<EvidenceVersion> latest = evidences.findLatestVersions(incidentId);
+        Map<String, AiJob> byKey = jobs.findAllByRequestKeyIn(latest.stream().map(v -> JobKeys.readKey(v.getId())).toList())
+                .stream().collect(Collectors.toMap(AiJob::getRequestKey, Function.identity()));
+        return latest.stream().filter(v -> byKey.containsKey(JobKeys.readKey(v.getId())))
+                .map(v -> new Job(byKey.get(JobKeys.readKey(v.getId())), v.getId())).toList();
+    }
+
+    /** 서류 파일마다 최신 버전의 CLASSIFY 작업(그 서류 버전에서 가장 최근 것). 작업이 없는 버전(분류 대상이 아님)은 뺀다. */
+    private List<Job> classifies(long incidentId) {
+        Map<Long, AiJob> byVersion = jobs.findAllByIncidentIdAndJobTypeIn(incidentId, List.of(JobType.CLASSIFY)).stream()
+                .collect(Collectors.toMap(AiJobService::evidenceVersionId, Function.identity(),
+                        (a, b) -> a.getId() > b.getId() ? a : b));
+        return evidences.findLatestVersions(incidentId).stream().filter(v -> byVersion.containsKey(v.getId()))
+                .map(v -> new Job(byVersion.get(v.getId()), v.getId())).toList();
+    }
+
+    /** 분류 제안과 그 결과 행. 행의 id가 analysisVersionId다. */
+    public record Classified(AiAnalysisVersion version, ClassifySuggestion suggestion) {
+    }
+
+    /**
+     * 서류 버전 번호별로 가장 최근에 성공한 분류 결과(작업 id가 가장 큰 것). 건너뛰어 DONE이 된 작업은 결과 행이 없어 앞선 결과를 가리지 않는다.
+     * 담당자가 이미 확정했는지는 이 결과가 아니라 evidence_files.classification_source가 안다.
+     */
+    @Transactional(readOnly = true)
+    public Map<Long, Classified> classifications(long incidentId) {
+        List<Long> jobIds = jobs.findAllByIncidentIdAndJobTypeAndStatusOrderByIdAsc(incidentId, JobType.CLASSIFY,
+                JobStatus.DONE).stream().map(AiJob::getId).toList();
+        Map<Long, Classified> byVersion = new HashMap<>();
+        analyses.findAllByAiJobIdIn(jobIds).stream().sorted(Comparator.comparing(AiAnalysisVersion::getAiJobId))
+                .forEach(row -> byVersion.put(AnalysisRows.evidenceVersionIds(row.getAnalysisData()).getFirst(),
+                        new Classified(row, AnalysisRows.classification(row.getAnalysisData()))));
+        return byVersion;
+    }
+
+    /** 서류 점검 결과 행, 그 안의 서류별 점검, 그 결과가 사건의 가장 최근 서류 점검 작업(상태 무관)의 것인지 */
+    public record DocChecked(AiAnalysisVersion version, List<DocumentCheck> documents, boolean latestJob) {
+    }
+
+    /** 사건의 서류 점검 결과. 성공한 결과가 없으면 비어 있다. 최근 작업이 실패해도 이전 성공 결과를 주고 latestJob이 false가 된다. */
+    @Transactional(readOnly = true)
+    public Optional<DocChecked> docChecks(long incidentId) {
+        List<AiJob> all = jobs.findAllByIncidentIdAndJobTypeIn(incidentId, List.of(JobType.DOC_CHECK));
+        List<Long> doneIds = all.stream().filter(j -> j.getStatus() == JobStatus.DONE).map(AiJob::getId).toList();
+        return pickDocChecks(all, analyses.findAllByAiJobIdIn(doneIds));
+    }
+
+    /** jobs는 사건의 서류 점검 작업 전부, rows는 그중 DONE 작업의 결과 행이다. DB 없이 도는 순수 함수다. */
+    static Optional<DocChecked> pickDocChecks(List<AiJob> docCheckJobs, List<AiAnalysisVersion> rows) {
+        return rows.stream().max(Comparator.comparing(AiAnalysisVersion::getAiJobId))
+                .map(row -> new DocChecked(row, AnalysisRows.docChecks(row.getAnalysisData()),
+                        row.getAiJobId().equals(latest(docCheckJobs).getId())));
+    }
+
+    /** 같은 사건, 같은 종류의 작업 중 가장 큰 id의 작업. 없으면 null */
+    static AiJob latest(List<AiJob> sameTypeJobs) {
+        return sameTypeJobs.stream().max(Comparator.comparing(AiJob::getId)).orElse(null);
+    }
+
+    /**
+     * 같은 사건, 같은 종류의 작업과 결과 행에서 반영된 버전과 대기 변경안을 고른다. DB 없이 도는 순수 함수다.
+     * "전" 버전은 그 작업 request_data의 baseAnalysisVersionId이고, 없으면(자동 분석이거나 요청에 넣지 않음) 반영된 버전이다.
+     */
+    static Reflection reflection(List<AiJob> sameTypeJobs, List<AiAnalysisVersion> rows) {
+        List<AiAnalysisVersion> byJobId = rows.stream().sorted(Comparator.comparing(AiAnalysisVersion::getAiJobId)).toList();
+        AiAnalysisVersion applied = byJobId.stream().filter(r -> AiAnalysisVersion.REVIEW_APPROVED.equals(r.getReviewStatus()))
+                .reduce((first, second) -> second).orElse(byJobId.isEmpty() ? null : byJobId.get(0));
+        if (applied == null) {
+            return new Reflection(null, List.of());
+        }
+        Map<Long, AiJob> jobById = sameTypeJobs.stream().collect(Collectors.toMap(AiJob::getId, Function.identity()));
+        List<Change> pending = new ArrayList<>();
+        for (AiAnalysisVersion row : byJobId) {
+            if (AiAnalysisVersion.REVIEW_PENDING.equals(row.getReviewStatus()) && row.getAiJobId() > applied.getAiJobId()) {
+                AiJob job = jobById.get(row.getAiJobId());
+                String requestData = job.getRequestData();
+                Long base = requestData == null ? null : AnalysisRows.baseAnalysisVersionId(requestData);
+                pending.add(new Change(row, job, base != null ? base : applied.getId()));
+            }
+        }
+        return new Reflection(applied, pending);
+    }
+}
