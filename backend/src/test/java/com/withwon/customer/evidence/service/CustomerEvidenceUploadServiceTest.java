@@ -89,6 +89,19 @@ class CustomerEvidenceUploadServiceTest {
     }
 
     @Test
+    void rejectsUnsupportedDocumentType() {
+        Incident incident = mock(Incident.class);
+        when(incident.isDraft()).thenReturn(true);
+        when(incidentRepository.findByIdAndCustomer_Id(11L, 7L)).thenReturn(Optional.of(incident));
+
+        var file = new MockMultipartFile("file", "document.pdf", "application/pdf", new byte[]{1});
+
+        assertThrows(IllegalArgumentException.class,
+                () -> service.upload(7L, 11L, "UNKNOWN_DOCUMENT", false, false, file));
+        verify(evidenceStorage, never()).store(any());
+    }
+
+    @Test
     void rejectsEvidenceWhenConsentFileIsNotUploaded() {
         Incident incident = mock(Incident.class);
         when(incident.isDraft()).thenReturn(true);

@@ -52,6 +52,13 @@ public class CustomerEvidenceUploadService {
 
     private static final Set<String> BLOCKED_EXTENSIONS = Set.of(
             "exe", "dll", "com", "bat", "cmd", "ps1", "sh", "msi", "scr", "jar", "class", "js", "vbs");
+    private static final Set<String> ALLOWED_DOCUMENT_TYPES = Set.of(
+            "PRIVACY_CONSENT",
+            "ID_COPY", "ID_CARD",
+            "INCIDENT_CONFIRMATION",
+            "TRANSFER_HISTORY",
+            "RELIEF_APPLICATION",
+            "PHOTO", "CALL_RECORDING", "EVIDENCE");
 
     private final IncidentRepository incidentRepository;
     private final EvidenceFileRepository evidenceFileRepository;
@@ -81,7 +88,7 @@ public class CustomerEvidenceUploadService {
                 && !evidenceFileRepository.existsByIncident_IdAndDocumentType(incidentId, "PRIVACY_CONSENT")) {
             throw new IllegalStateException("PRIVACY_CONSENT file must be uploaded first.");
         }
-        validate(documentType, file);
+        validate(normalizedDocumentType, file);
 
         var stored = evidenceStorage.store(file);
         var evidenceFile = evidenceFileRepository.save(new EvidenceFile(
@@ -115,6 +122,9 @@ public class CustomerEvidenceUploadService {
     private void validate(String documentType, MultipartFile file) {
         if (documentType == null || documentType.isBlank()) {
             throw new IllegalArgumentException("documentType must not be blank.");
+        }
+        if (!ALLOWED_DOCUMENT_TYPES.contains(documentType)) {
+            throw new IllegalArgumentException("This document type is not supported.");
         }
         if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException("file must not be empty.");
