@@ -1,7 +1,9 @@
 package com.withwon.domain.incident;
 
 import com.withwon.domain.application.Application;
+import com.withwon.domain.employee.Employee;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.data.domain.Page;
@@ -81,6 +83,27 @@ public interface IncidentRepository extends JpaRepository<Incident, Long> {
               )
             """)
     long countUrgent(@Param("deadlineThreshold") LocalDateTime deadlineThreshold);
+
+    // EMP-04: 미배정 사건 자기배정(직원-13). assigned_employee_id IS NULL 조건을 WHERE에 걸어서
+    // UPDATE 자체를 원자적 선점으로 만든다 — 두 직원이 동시에 호출해도 DB가 한쪽만 영향 row 1을 주고
+    // 나머지는 0을 받는다(엔티티를 읽어서 null 체크 후 저장하는 방식은 이 보장이 안 됨, race 생김).
+    // JPQL UPDATE는 영속성 컨텍스트를 거치지 않아 @Version이 자동 증가하지 않으므로 직접 올린다.
+    // status는 RECEIVED일 때만 배정 가능(직원-44 상태 머신: 접수 → 검토중은 배정으로만 전이).
+    @Modifying
+    @Query("""
+            UPDATE Incident i
+               SET i.assignedEmployee = :employee,
+                   i.assignedAt = :assignedAt,
+                   i.status = 'IN_REVIEW',
+                   i.version = i.version + 1
+             WHERE i.id = :incidentId
+               AND i.status = 'RECEIVED'
+               AND i.assignedEmployee IS NULL
+            """)
+    int assignIfUnassigned(
+            @Param("incidentId") Long incidentId,
+            @Param("employee") Employee employee,
+            @Param("assignedAt") LocalDateTime assignedAt);
 
     // countGroupedByStatus() 결과용 projection.
     interface StatusCount {
