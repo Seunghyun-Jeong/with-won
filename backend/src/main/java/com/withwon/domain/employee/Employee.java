@@ -53,10 +53,6 @@ public class Employee {
         return passwordHash;
     }
 
-    public String getName() {
-        return name;
-    }
-
     public boolean isActive() {
         return active;
     }
