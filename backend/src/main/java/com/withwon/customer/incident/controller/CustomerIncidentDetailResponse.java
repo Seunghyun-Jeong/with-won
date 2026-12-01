@@ -21,7 +21,10 @@ public record CustomerIncidentDetailResponse(
         List<CustomerIncidentSupplementResponse> supplementRequests,
         List<CustomerIncidentAmendmentResponse> amendmentRequests,
         List<CustomerIncidentRefundResponse> refundResults,
-        List<CustomerIncidentEvidenceResponse> evidenceFiles
+        List<CustomerIncidentEvidenceResponse> evidenceFiles,
+        List<CustomerIncidentTransactionResponse> incidentTransactions,
+        List<CustomerIncidentFormVersionResponse> applicationFormVersions,
+        Long confirmedFormVersionId
 ) {
 
     public static CustomerIncidentDetailResponse from(Incident incident,
@@ -30,7 +33,16 @@ public record CustomerIncidentDetailResponse(
                                                       List<CustomerIncidentSupplementResponse> supplementRequests,
                                                       List<CustomerIncidentAmendmentResponse> amendmentRequests,
                                                       List<CustomerIncidentRefundResponse> refundResults,
-                                                      List<CustomerIncidentEvidenceResponse> evidenceFiles) {
+                                                      List<CustomerIncidentEvidenceResponse> evidenceFiles,
+                                                      List<CustomerIncidentTransactionResponse> incidentTransactions,
+                                                      List<CustomerIncidentFormVersionResponse> applicationFormVersions) {
+        Long confirmedFormVersionId = applicationFormVersions.stream()
+                .filter(version -> "CONFIRMED".equals(version.versionType()))
+                .max(java.util.Comparator.comparing(
+                        CustomerIncidentFormVersionResponse::versionNo,
+                        java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder())))
+                .map(CustomerIncidentFormVersionResponse::formVersionId)
+                .orElse(null);
         return new CustomerIncidentDetailResponse(
                 incident.getId(),
                 incident.getIncidentNumber(),
@@ -46,6 +58,9 @@ public record CustomerIncidentDetailResponse(
                 supplementRequests,
                 amendmentRequests,
                 refundResults,
-                evidenceFiles);
+                evidenceFiles,
+                incidentTransactions,
+                applicationFormVersions,
+                confirmedFormVersionId);
     }
 }

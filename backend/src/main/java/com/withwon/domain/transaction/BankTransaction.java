@@ -16,4 +16,8 @@ public class BankTransaction {
 
     protected BankTransaction() {
     }
+
+    public Long getId() {
+        return id;
+    }
 }

@@ -144,9 +144,19 @@ public class CustomerIncidentController {
                 .stream()
                 .map(CustomerIncidentEvidenceResponse::from)
                 .toList();
+        var incidentTransactions = customerIncidentService
+                .findCustomerIncidentTransactions(principal.userId(), incidentId)
+                .stream()
+                .map(CustomerIncidentTransactionResponse::from)
+                .toList();
+        var applicationFormVersions = customerIncidentService
+                .findCustomerApplicationFormVersions(principal.userId(), incidentId)
+                .stream()
+                .map(CustomerIncidentFormVersionResponse::from)
+                .toList();
         return ResponseEntity.ok(CustomerIncidentDetailResponse.from(
                 incident, applications, consents, supplementRequests, amendmentRequests, refundResults,
-                evidenceFiles));
+                evidenceFiles, incidentTransactions, applicationFormVersions));
     }
 
     @org.springframework.web.bind.annotation.DeleteMapping("/{incidentId}")
