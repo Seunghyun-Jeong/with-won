@@ -28,6 +28,19 @@ final class JobKeys {
     }
 
     /**
+     * 분류 작업(CLASSIFY)의 fingerprint. inputVersion은 프롬프트 버전과 서류 종류 목록(ClassifyService.inputVersion)이라 둘 중 하나가 바뀌면 달라진다.
+     * fileSha256은 evidence_versions.sha256이다.
+     */
+    static String classifyFingerprint(String inputVersion, String fileSha256) {
+        return Hashes.sha256("CLASSIFY\n" + inputVersion + "\n" + fileSha256);
+    }
+
+    /** 분류 작업은 서류 버전마다 하나다. request_key는 100자 안이다(CLASSIFY: 9자 + 서류 버전 id 최대 19자 + : + fingerprint 64자). */
+    static String classifyKey(long evidenceVersionId, String fingerprint) {
+        return JobType.CLASSIFY.name() + ":" + evidenceVersionId + ":" + fingerprint;
+    }
+
+    /**
      * 분석 작업(TIMELINE, SUMMARY, DOC_CHECK, TAGGING)에 넣은 서류들(서류 버전 번호 -> 파일 sha256)과 프롬프트 버전으로 만든 fingerprint.
      * "번호:해시"를 정렬해서 이으므로 서류를 어떤 순서로 모았는지와 상관없다. 파일이나 프롬프트가 바뀌어야 달라지고,
      * 종류가 들어 있어 같은 자료와 버전이라도 작업 종류마다 다르다. version에는 프롬프트 버전과 함께 입력을 바꾸는 값(태깅의 점검 항목 목록)을 넣는다.

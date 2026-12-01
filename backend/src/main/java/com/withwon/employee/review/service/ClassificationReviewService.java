@@ -13,7 +13,8 @@ import java.util.Map;
 import org.springframework.stereotype.Service;
 
 /**
- * 담당자가 서류 종류를 고친다(직원-5 담당자 수정, EMP-09 CLASSIFICATION). AI 자동 분류는 다루지 않는다.
+ * 담당자가 서류 종류를 고친다(직원-5 담당자 수정, EMP-09 CLASSIFICATION). AI 자동 분류(ClassifyService)는 제안만 ai_analysis_versions에 저장하고 document_type은 바꾸지 않는다. 이 서비스가 담당자의 확정을 받아 바꾼다.
+ * 고객과 담당자 값은 사람의 결정이고 AI만 기계 값이라, 나중에 필수 서류 체크리스트가 document_type을 읽을 때 AI 오분류가 '갖춤'으로 통과하지 않는다(정리는 AI, 결정은 사람).
  * evidence_files.document_type과 classification_source를 바꾸고, 바꾸기 전 값과 사유를 application_reviews 행으로 남긴다.
  */
 @Service

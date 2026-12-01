@@ -18,6 +18,7 @@ import com.withwon.integration.ai.dto.IncidentAnalysis;
 import com.withwon.integration.ai.service.AiJobService;
 import com.withwon.integration.ai.service.AnalysisQueryService;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -79,11 +80,15 @@ public class EmployeeAnalysisService {
     }
 
     private AiJobStatusResponse.Result result(AiJob job) {
-        if (job.getStatus() != JobStatus.DONE || !JobType.ANALYSIS_TYPES.contains(job.getJobType())) {
+        JobType type = job.getJobType();
+        if (job.getStatus() != JobStatus.DONE || !(JobType.ANALYSIS_TYPES.contains(type) || type == JobType.CLASSIFY)) {
             return null;
         }
-        AiAnalysisVersion row = analyses.findAllByAiJobIdIn(List.of(job.getId())).stream().findFirst()
-                .orElseThrow(() -> new IllegalStateException("DONE인 AI 작업 " + job.getId() + "의 분석 결과 행이 없음"));
-        return new AiJobStatusResponse.Result(row.getId());
+        Optional<AiAnalysisVersion> row = analyses.findAllByAiJobIdIn(List.of(job.getId())).stream().findFirst();
+        if (row.isEmpty() && type == JobType.CLASSIFY) {
+            return null; // 돌기 전에 담당자가 종류를 정해 건너뛴 분류 작업은 결과 행이 없다.
+        }
+        return new AiJobStatusResponse.Result(row
+                .orElseThrow(() -> new IllegalStateException("DONE인 AI 작업 " + job.getId() + "의 분석 결과 행이 없음")).getId());
     }
 }

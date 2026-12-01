@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import com.withwon.integration.ai.TestFiles;
 import com.withwon.integration.ai.client.ClaudeLlmClient;
 import com.withwon.integration.ai.dto.CheckItems;
+import com.withwon.integration.ai.dto.ClassifyResult;
 import com.withwon.integration.ai.dto.DocCheck;
 import com.withwon.integration.ai.dto.DocCheckResult;
 import com.withwon.integration.ai.dto.Evidence;
@@ -28,6 +29,7 @@ import org.junit.jupiter.api.Test;
 
 // 진짜 Claude로 김우리 사건 타임라인, 요약, 자율배상 태깅, 서류 점검 요약을 만든다(돈이 드는 호출, ./gradlew llmTest로만. 하나만: --tests '*KimWooriLlmRun.김우리_사건_요약*').
 // 네 작업 모두 같은 입력이다. 필수 서류(피해구제신청서, 확인원, 자율배상 신청서)와 선택 캡처를 넣는다. 신분증은 LLM에 보내지 않고, 같은 서류의 사진, 스캔본은 겹치므로 하나씩만 넣는다. 통화 녹취는 지금 넣지 않는다(KimWooriCase).
+// 분류(직원-5)는 사건사고사실확인원 하나만 기타 증빙(OTHER)처럼 서류 이름 없이 넣는다(build/llm-classify-kim-woori/).
 // 결과는 build/llm-timeline-kim-woori/, build/llm-summary-kim-woori/, build/llm-tagging-kim-woori/, build/llm-doc-check-kim-woori/, build/llm-reanalysis-kim-woori/에 남기고, 토큰 수는 ClaudeLlmClient 로그로 본다.
 @Tag("llm")
 class KimWooriLlmRun {
@@ -178,6 +180,23 @@ class KimWooriLlmRun {
             }
         }
         save("llm-doc-check-kim-woori", sb);
+        assertThat(result.failure()).isNull();
+    }
+
+    // 종류가 정해지지 않은 기타 증빙 한 장: 서류 이름과 파일 이름 없이 확인원의 마스킹된 줄만 보낸다. 정답은 POLICE_REPORT다.
+    @Test
+    void 김우리_확인원을_기타_증빙으로_보고_분류를_진짜_Claude로_한다() throws Exception {
+        KimWooriCase kim = new KimWooriCase().add(ClassifyService.DOCUMENT, "02_사건사고사실확인원.pdf.txt");
+
+        ClassifyResult result = new ClassifyService(new ClaudeLlmClient(key())).classify(kim.fragments, kim.labels);
+
+        StringBuilder sb = calls(result.failure(), result.calls());
+        if (result.documentType() != null) {
+            sb.append("\n== 분류 ").append(result.documentType());
+            appendFinding(sb, "이유 ", result.reason());
+            sb.append('\n');
+        }
+        save("llm-classify-kim-woori", sb);
         assertThat(result.failure()).isNull();
     }
 }
