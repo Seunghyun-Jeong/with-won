@@ -68,8 +68,12 @@ class CustomerIncidentSubmitServiceTest {
                 .thenReturn(Optional.of(draft));
         when(formVersionRepository.save(any(ApplicationFormVersion.class))).thenReturn(submitted);
 
-        service.submit(7L, 10L, request(), "submit-1");
+        var response = service.submit(7L, 10L, request(), "submit-1");
 
+        assertEquals("INC-10", response.incidentNumber());
+        assertEquals(List.of(20L), response.applicationIds());
+        assertEquals(null, response.analysisJobId(),
+                "CUS-17 must not create a single AI job before the batch contract is agreed.");
         verify(application).submit(any(), org.mockito.ArgumentMatchers.eq("submit-1"), any());
         verify(incident).submit(any());
         verify(formVersionRepository).save(argThat(form -> {
