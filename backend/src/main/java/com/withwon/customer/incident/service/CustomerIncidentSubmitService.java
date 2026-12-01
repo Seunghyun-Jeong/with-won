@@ -5,10 +5,10 @@ import com.withwon.customer.incident.controller.IncidentVersionConflictException
 import com.withwon.customer.incident.controller.SubmitIncidentRequest;
 import com.withwon.customer.incident.controller.SubmitIncidentResponse;
 import com.withwon.domain.application.Application;
-import com.withwon.domain.application.ApplicationConsent;
 import com.withwon.domain.application.ApplicationFormVersion;
 import com.withwon.domain.application.ApplicationFormVersionRepository;
 import com.withwon.domain.application.ApplicationRepository;
+import com.withwon.domain.evidence.EvidenceFileRepository;
 import com.withwon.domain.incident.Incident;
 import com.withwon.domain.incident.IncidentRepository;
 import jakarta.transaction.Transactional;
@@ -25,26 +25,26 @@ public class CustomerIncidentSubmitService {
     private final IncidentRepository incidentRepository;
     private final ApplicationRepository applicationRepository;
     private final ApplicationFormVersionRepository formVersionRepository;
-    private final com.withwon.domain.application.ApplicationConsentRepository consentRepository;
+    private final EvidenceFileRepository evidenceFileRepository;
     private final Clock clock;
 
     @Autowired
     public CustomerIncidentSubmitService(IncidentRepository incidentRepository,
                                          ApplicationRepository applicationRepository,
                                          ApplicationFormVersionRepository formVersionRepository,
-                                         com.withwon.domain.application.ApplicationConsentRepository consentRepository) {
-        this(incidentRepository, applicationRepository, formVersionRepository, consentRepository, Clock.systemUTC());
+                                         EvidenceFileRepository evidenceFileRepository) {
+        this(incidentRepository, applicationRepository, formVersionRepository, evidenceFileRepository, Clock.systemUTC());
     }
 
     CustomerIncidentSubmitService(IncidentRepository incidentRepository,
                                   ApplicationRepository applicationRepository,
                                   ApplicationFormVersionRepository formVersionRepository,
-                                  com.withwon.domain.application.ApplicationConsentRepository consentRepository,
+                                  EvidenceFileRepository evidenceFileRepository,
                                   Clock clock) {
         this.incidentRepository = incidentRepository;
         this.applicationRepository = applicationRepository;
         this.formVersionRepository = formVersionRepository;
-        this.consentRepository = consentRepository;
+        this.evidenceFileRepository = evidenceFileRepository;
         this.clock = clock;
     }
 
@@ -59,8 +59,8 @@ public class CustomerIncidentSubmitService {
         if (!request.version().equals(incident.getVersion())) {
             throw new IncidentVersionConflictException();
         }
-        if (!Boolean.TRUE.equals(request.submissionConsent().agreed())) {
-            throw new IllegalArgumentException("submissionConsent must be agreed.");
+        if (!evidenceFileRepository.existsByIncident_IdAndDocumentType(incidentId, "PRIVACY_CONSENT")) {
+            throw new IllegalArgumentException("PRIVACY_CONSENT file must be uploaded before submission.");
         }
         if (request.applicationIds().isEmpty()
                 || new HashSet<>(request.applicationIds()).size() != request.applicationIds().size()) {
@@ -100,9 +100,6 @@ public class CustomerIncidentSubmitService {
                     application, nextVersion, "SUBMITTED", draft.getFormData(), draft.getSchemaVersion()));
             submitted.markSubmitted(submittedAt);
             application.submit(submittedAt, idempotencyKey, requestHash);
-            consentRepository.save(new ApplicationConsent(incident, "SUBMISSION",
-                    request.submissionConsent().consentVersion(), submittedAt,
-                    "Submission consent"));
         }
         incident.submit(submittedAt);
         return new SubmitIncidentResponse(incident.getIncidentNumber(), selected.stream()

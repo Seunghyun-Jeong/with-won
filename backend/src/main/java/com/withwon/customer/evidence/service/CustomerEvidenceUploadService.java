@@ -6,10 +6,8 @@ import com.withwon.domain.evidence.EvidenceFile;
 import com.withwon.domain.evidence.EvidenceFileRepository;
 import com.withwon.domain.evidence.EvidenceVersion;
 import com.withwon.domain.evidence.EvidenceVersionRepository;
-import com.withwon.domain.application.ApplicationConsentRepository;
 import com.withwon.domain.incident.IncidentRepository;
 import org.springframework.stereotype.Service;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -21,7 +19,10 @@ import java.util.UUID;
 @Service
 public class CustomerEvidenceUploadService {
 
-    private static final long MAX_FILE_SIZE = 20 * 1024 * 1024;
+    private static final long MAX_IMAGE_SIZE = 10 * 1024 * 1024;
+    private static final long MAX_DOCUMENT_SIZE = 20 * 1024 * 1024;
+    private static final long MAX_AUDIO_SIZE = 50 * 1024 * 1024;
+    private static final long MAX_BATCH_SIZE = 200 * 1024 * 1024;
     private static final Set<String> ALLOWED_CONTENT_TYPES = Set.of(
             "application/pdf",
             "image/jpeg",
@@ -56,26 +57,14 @@ public class CustomerEvidenceUploadService {
     private final EvidenceFileRepository evidenceFileRepository;
     private final EvidenceVersionRepository evidenceVersionRepository;
     private final EvidenceStorage evidenceStorage;
-    private final ApplicationConsentRepository consentRepository;
-
     public CustomerEvidenceUploadService(IncidentRepository incidentRepository,
                                          EvidenceFileRepository evidenceFileRepository,
                                          EvidenceVersionRepository evidenceVersionRepository,
                                          EvidenceStorage evidenceStorage) {
-        this(incidentRepository, evidenceFileRepository, evidenceVersionRepository, evidenceStorage, null);
-    }
-
-    @Autowired
-    public CustomerEvidenceUploadService(IncidentRepository incidentRepository,
-                                         EvidenceFileRepository evidenceFileRepository,
-                                         EvidenceVersionRepository evidenceVersionRepository,
-                                         EvidenceStorage evidenceStorage,
-                                         ApplicationConsentRepository consentRepository) {
         this.incidentRepository = incidentRepository;
         this.evidenceFileRepository = evidenceFileRepository;
         this.evidenceVersionRepository = evidenceVersionRepository;
         this.evidenceStorage = evidenceStorage;
-        this.consentRepository = consentRepository;
     }
 
     @Transactional
@@ -87,16 +76,16 @@ public class CustomerEvidenceUploadService {
         if (!incident.isDraft()) {
             throw new DraftUpdateNotAllowedException();
         }
-        if (consentRepository != null
-                && (!consentRepository.existsByIncident_IdAndConsentType(incidentId, "PRIVACY")
-                || !consentRepository.existsByIncident_IdAndConsentType(incidentId, "EXTERNAL_AI"))) {
-            throw new IllegalStateException("Both PRIVACY and EXTERNAL_AI consents are required.");
+        String normalizedDocumentType = documentType == null ? "" : documentType.trim().toUpperCase(Locale.ROOT);
+        if (!"PRIVACY_CONSENT".equals(normalizedDocumentType)
+                && !evidenceFileRepository.existsByIncident_IdAndDocumentType(incidentId, "PRIVACY_CONSENT")) {
+            throw new IllegalStateException("PRIVACY_CONSENT file must be uploaded first.");
         }
         validate(documentType, file);
 
         var stored = evidenceStorage.store(file);
         var evidenceFile = evidenceFileRepository.save(new EvidenceFile(
-                incident, documentType.trim().toUpperCase(Locale.ROOT),
+                incident, normalizedDocumentType,
                 refundTarget, compensationTarget, "UPLOADED", "CUSTOMER"));
         var evidenceVersion = evidenceVersionRepository.save(new EvidenceVersion(
                 evidenceFile, 1, stored.storageKey(), file.getOriginalFilename(),
@@ -112,6 +101,10 @@ public class CustomerEvidenceUploadService {
         if (files == null || files.isEmpty()) {
             throw new IllegalArgumentException("files must not be empty.");
         }
+        long totalSize = files.stream().mapToLong(MultipartFile::getSize).sum();
+        if (totalSize > MAX_BATCH_SIZE) {
+            throw new IllegalArgumentException("batch files must not exceed 200 MB in total.");
+        }
 
         return files.stream()
                 .map(file -> upload(customerId, incidentId, documentType,
@@ -126,8 +119,9 @@ public class CustomerEvidenceUploadService {
         if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException("file must not be empty.");
         }
-        if (file.getSize() > MAX_FILE_SIZE) {
-            throw new IllegalArgumentException("file must not exceed 20 MB.");
+        long maxSize = maxSizeFor(file.getContentType());
+        if (file.getSize() > maxSize) {
+            throw new IllegalArgumentException("file must not exceed " + maxSize / (1024 * 1024) + " MB.");
         }
         String originalName = file.getOriginalFilename();
         String extension = extensionOf(originalName);
@@ -138,6 +132,19 @@ public class CustomerEvidenceUploadService {
                 || !ALLOWED_CONTENT_TYPES.contains(file.getContentType().toLowerCase(Locale.ROOT))) {
             throw new IllegalArgumentException("This file type is not supported.");
         }
+    }
+
+    private long maxSizeFor(String contentType) {
+        if (contentType != null && contentType.toLowerCase(Locale.ROOT).startsWith("audio/")) {
+            return MAX_AUDIO_SIZE;
+        }
+        if (contentType != null && contentType.equalsIgnoreCase("application/pdf")) {
+            return MAX_DOCUMENT_SIZE;
+        }
+        if (contentType != null && contentType.toLowerCase(Locale.ROOT).startsWith("image/")) {
+            return MAX_IMAGE_SIZE;
+        }
+        return MAX_DOCUMENT_SIZE;
     }
 
     private String extensionOf(String originalName) {
