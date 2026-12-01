@@ -122,6 +122,7 @@ public class CustomerSupplementResponseService {
         SupplementResponse response = responseRepository.save(new SupplementResponse(
                 supplementRequest, customerId, request.message(), toJson(evidenceIds),
                 toJson(newFormVersionIds), submittedAt, idempotencyKey, requestHash));
+        supplementRequest.markResponded();
         return new SubmissionResult(response, newFormVersionIds, supplementRequest.getIncidentVersion());
     }
 

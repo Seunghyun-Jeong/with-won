@@ -17,7 +17,7 @@ public record SupplementResponseResult(
     public static SupplementResponseResult from(SupplementResponse response) {
         return new SupplementResponseResult(
                 response.getId(), response.getSupplementRequestId(), response.getSubmittedAt(),
-                List.of(), null, "SUBMITTED", null);
+                List.of(), null, "RESPONDED", null);
     }
 
     public static SupplementResponseResult from(
@@ -25,6 +25,6 @@ public record SupplementResponseResult(
         SupplementResponse response = result.response();
         return new SupplementResponseResult(
                 response.getId(), response.getSupplementRequestId(), response.getSubmittedAt(),
-                result.newFormVersionIds(), null, "SUBMITTED", result.version());
+                result.newFormVersionIds(), null, "RESPONDED", result.version());
     }
 }
