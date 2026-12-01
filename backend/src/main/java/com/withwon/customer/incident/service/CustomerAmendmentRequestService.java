@@ -67,9 +67,17 @@ public class CustomerAmendmentRequestService {
         if (!request.version().equals(incident.getVersion())) {
             throw new IncidentVersionConflictException();
         }
-        Application application = applicationRepository.findByIdAndIncident_Id(
-                        request.applicationIds().get(0), incidentId)
-                .orElseThrow(() -> new IllegalArgumentException("applicationIds must belong to the incident."));
+        List<Application> loadedApplications = applicationRepository.findAllByIdInAndIncident_Id(
+                request.applicationIds(), incidentId);
+        if (loadedApplications.size() != request.applicationIds().size()) {
+            throw new IllegalArgumentException("applicationIds must belong to the incident.");
+        }
+        List<Application> applications = request.applicationIds().stream()
+                .map(id -> loadedApplications.stream()
+                        .filter(application -> application.getId().equals(id))
+                        .findFirst()
+                        .orElseThrow())
+                .toList();
         if (!request.evidenceVersionIds().isEmpty()
                 && evidenceVersionRepository.countByIdInAndEvidenceFile_Incident_IdAndEvidenceFile_Incident_Customer_Id(
                 request.evidenceVersionIds(), incidentId, customerId) != request.evidenceVersionIds().size()) {
@@ -80,7 +88,7 @@ public class CustomerAmendmentRequestService {
             storedChanges.set("changes", request.changes());
             storedChanges.set("evidenceVersionIds", objectMapper.valueToTree(request.evidenceVersionIds()));
             return amendmentRequestRepository.save(new AmendmentRequest(
-                    incident, application, customerId, request.amendmentType(), "REQUESTED",
+                    incident, applications, customerId, request.amendmentType(), "REQUESTED",
                     request.reason(), objectMapper.writeValueAsString(storedChanges),
                     idempotencyKey, requestHash));
         } catch (Exception exception) {
@@ -98,9 +106,9 @@ public class CustomerAmendmentRequestService {
         if (request.reason() == null || request.reason().isBlank()) {
             throw new IllegalArgumentException("reason must not be blank.");
         }
-        if (request.applicationIds() == null || request.applicationIds().size() != 1
-                || request.applicationIds().get(0) == null || request.applicationIds().get(0) <= 0) {
-            throw new IllegalArgumentException("MVP requires exactly one positive applicationId.");
+        if (request.applicationIds() == null || request.applicationIds().isEmpty()
+                || request.applicationIds().stream().anyMatch(id -> id == null || id <= 0)) {
+            throw new IllegalArgumentException("applicationIds must contain positive IDs.");
         }
         if (request.changes() == null || !request.changes().isObject()) {
             throw new IllegalArgumentException("changes must be a JSON object.");

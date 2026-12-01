@@ -3,10 +3,12 @@ package com.withwon.customer.incident.controller;
 import com.withwon.domain.amendment.AmendmentRequest;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 public record CustomerIncidentAmendmentResponse(
         Long amendmentRequestId,
         Long applicationId,
+        List<Long> applicationIds,
         String requestType,
         String status,
         String reason,
@@ -20,6 +22,7 @@ public record CustomerIncidentAmendmentResponse(
         return new CustomerIncidentAmendmentResponse(
                 request.getId(),
                 request.getApplication() == null ? null : request.getApplication().getId(),
+                request.getApplications().stream().map(application -> application.getId()).toList(),
                 request.getRequestType(),
                 request.getStatus(),
                 request.getReason(),

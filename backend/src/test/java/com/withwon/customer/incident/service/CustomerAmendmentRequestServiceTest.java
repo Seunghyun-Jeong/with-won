@@ -6,6 +6,7 @@ import com.withwon.customer.incident.controller.IncidentVersionConflictException
 import com.withwon.domain.amendment.AmendmentRequest;
 import com.withwon.domain.amendment.AmendmentRequestRepository;
 import com.withwon.domain.application.ApplicationRepository;
+import com.withwon.domain.application.Application;
 import com.withwon.domain.evidence.EvidenceVersionRepository;
 import com.withwon.domain.incident.Incident;
 import com.withwon.domain.incident.IncidentRepository;
@@ -50,12 +51,27 @@ class CustomerAmendmentRequestServiceTest {
     }
 
     @Test
-    void rejectsMultipleApplicationIdsUntilRelationSchemaIsAvailable() throws Exception {
+    void acceptsMultipleApplicationIdsAndPersistsAllRelations() throws Exception {
         CustomerAmendmentRequest request = new CustomerAmendmentRequest(
                 "CORRECT", List.of(1L, 2L), "reason", new ObjectMapper().readTree("{}"), List.of(), 1L);
 
-        assertThrows(IllegalArgumentException.class,
-                () -> service.request(7L, 10L, request, "key-multiple"));
+        Incident incident = mock(Incident.class);
+        Application first = mock(Application.class);
+        Application second = mock(Application.class);
+        when(amendmentRequestRepository.findByRequestKey("key-multiple")).thenReturn(Optional.empty());
+        when(incidentRepository.findByIdAndCustomer_Id(10L, 7L)).thenReturn(Optional.of(incident));
+        when(incident.getVersion()).thenReturn(1L);
+        when(first.getId()).thenReturn(1L);
+        when(second.getId()).thenReturn(2L);
+        when(applicationRepository.findAllByIdInAndIncident_Id(List.of(1L, 2L), 10L))
+                .thenReturn(List.of(first, second));
+        when(amendmentRequestRepository.save(any(AmendmentRequest.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        AmendmentRequest saved = service.request(7L, 10L, request, "key-multiple");
+
+        verify(amendmentRequestRepository).save(any(AmendmentRequest.class));
+        org.junit.jupiter.api.Assertions.assertEquals(List.of(first, second), saved.getApplications());
     }
 
     @Test
@@ -77,8 +93,10 @@ class CustomerAmendmentRequestServiceTest {
         when(amendmentRequestRepository.findByRequestKey("key-3")).thenReturn(Optional.empty());
         when(incidentRepository.findByIdAndCustomer_Id(10L, 7L)).thenReturn(Optional.of(incident));
         when(incident.getVersion()).thenReturn(1L);
-        when(applicationRepository.findByIdAndIncident_Id(1L, 10L))
-                .thenReturn(Optional.of(mock(com.withwon.domain.application.Application.class)));
+        Application application = mock(Application.class);
+        when(application.getId()).thenReturn(1L);
+        when(applicationRepository.findAllByIdInAndIncident_Id(List.of(1L), 10L))
+                .thenReturn(List.of(application));
         when(amendmentRequestRepository.save(any(AmendmentRequest.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
         CustomerAmendmentRequest request = new CustomerAmendmentRequest(
