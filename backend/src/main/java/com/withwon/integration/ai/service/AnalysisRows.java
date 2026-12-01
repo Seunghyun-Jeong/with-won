@@ -7,6 +7,7 @@ import com.withwon.integration.ai.dto.CheckItem;
 import com.withwon.integration.ai.dto.ClassifyResult;
 import com.withwon.integration.ai.dto.ClassifySuggestion;
 import com.withwon.integration.ai.dto.DocCheckResult;
+import com.withwon.integration.ai.dto.DocumentCheck;
 import com.withwon.integration.ai.dto.Evidence;
 import com.withwon.integration.ai.dto.EvidenceRef;
 import com.withwon.integration.ai.dto.FindingText;
@@ -179,6 +180,15 @@ final class AnalysisRows {
         JsonNode reason = data.path("reason");
         return new ClassifySuggestion(data.path("documentType").stringValue(), reason.path("displayText").stringValue(),
                 reason.path("status").stringValue(), JSON.writeValueAsString(reason.path("evidence")));
+    }
+
+    /** 서류 점검 결과(DOC_CHECK analysis_data)의 documents[]. 서류 점검 결과 JSON 모양은 {@link #docCheckData}가 쓴다. */
+    static List<DocumentCheck> docChecks(String analysisData) {
+        return JSON.readTree(analysisData).path("documents").valueStream()
+                .map(d -> new DocumentCheck(d.path("evidenceVersionId").longValue(), d.path("needsSupplement").booleanValue(),
+                        d.path("issues").valueStream().map(i -> new DocumentCheck.Issue(i.path("displayText").stringValue(),
+                                i.path("status").stringValue(), JSON.writeValueAsString(i.path("evidence")))).toList()))
+                .toList();
     }
 
     /**

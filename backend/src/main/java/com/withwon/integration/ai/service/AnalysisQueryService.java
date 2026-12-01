@@ -12,6 +12,7 @@ import com.withwon.domain.evidence.EvidenceVersion;
 import com.withwon.domain.timeline.TimelineEventRepository;
 import com.withwon.domain.timeline.VisibleTimeline;
 import com.withwon.integration.ai.dto.ClassifySuggestion;
+import com.withwon.integration.ai.dto.DocumentCheck;
 import com.withwon.integration.ai.dto.IncidentAnalysis;
 import com.withwon.integration.ai.dto.IncidentAnalysis.Change;
 import com.withwon.integration.ai.dto.IncidentAnalysis.Job;
@@ -23,6 +24,7 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -44,7 +46,9 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>최신 작업이 FAILED, QUEUED, RUNNING이어도 반영된 결과를 같이 준다. AI 실패가 심사 중단으로 이어지면 안 되기 때문이다(직원-8).
  * 그 결과는 최신 자료로 만든 것이 아니라서 outdated로 표시한다.
  *
- * <p>서류 점검(DOC_CHECK)과 태깅(TAGGING) 결과는 명세상 EMP-03/EMP-11, EMP-28 몫이라 여기서 주지 않는다(DB에는 저장한다).
+ * <p>태깅(TAGGING) 결과는 명세상 EMP-28 몫이라 여기서 주지 않는다(DB에는 저장한다). 서류 점검(DOC_CHECK) 결과는 EMP-11이 {@link #docChecks}로 받는다.
+ * 서류 점검은 참고용 요약이고 보완 여부는 사람이 보완 요청(직원-30)에서 정하며 승인(EMP-09)은 타임라인과 요약만 받으므로,
+ * 반영된 버전 규칙 없이 결과 행이 있는 가장 최근 작업의 결과를 준다.
  * 서류 분류(CLASSIFY)는 서류 버전마다 하나라 작업은 서류별 READ처럼 jobs에 넣고(재시도가 보이게), 결과는 반영된 버전 규칙 없이
  * 서류 버전마다 가장 최근 성공 결과를 {@link #classifications}로 준다(EMP-11). 결과 행이 PENDING으로 남아도 변경안(AI_CHANGE)이 아니다.
  */
@@ -189,6 +193,25 @@ public class AnalysisQueryService {
                 .forEach(row -> byVersion.put(AnalysisRows.evidenceVersionIds(row.getAnalysisData()).getFirst(),
                         new Classified(row, AnalysisRows.classification(row.getAnalysisData()))));
         return byVersion;
+    }
+
+    /** 서류 점검 결과 행, 그 안의 서류별 점검, 그 결과가 사건의 가장 최근 서류 점검 작업(상태 무관)의 것인지 */
+    public record DocChecked(AiAnalysisVersion version, List<DocumentCheck> documents, boolean latestJob) {
+    }
+
+    /** 사건의 서류 점검 결과. 성공한 결과가 없으면 비어 있다. 최근 작업이 실패해도 이전 성공 결과를 주고 latestJob이 false가 된다. */
+    @Transactional(readOnly = true)
+    public Optional<DocChecked> docChecks(long incidentId) {
+        List<AiJob> all = jobs.findAllByIncidentIdAndJobTypeIn(incidentId, List.of(JobType.DOC_CHECK));
+        List<Long> doneIds = all.stream().filter(j -> j.getStatus() == JobStatus.DONE).map(AiJob::getId).toList();
+        return pickDocChecks(all, analyses.findAllByAiJobIdIn(doneIds));
+    }
+
+    /** jobs는 사건의 서류 점검 작업 전부, rows는 그중 DONE 작업의 결과 행이다. DB 없이 도는 순수 함수다. */
+    static Optional<DocChecked> pickDocChecks(List<AiJob> docCheckJobs, List<AiAnalysisVersion> rows) {
+        return rows.stream().max(Comparator.comparing(AiAnalysisVersion::getAiJobId))
+                .map(row -> new DocChecked(row, AnalysisRows.docChecks(row.getAnalysisData()),
+                        row.getAiJobId().equals(latest(docCheckJobs).getId())));
     }
 
     /** 같은 사건, 같은 종류의 작업 중 가장 큰 id의 작업. 없으면 null */

@@ -9,6 +9,7 @@ import com.withwon.integration.ai.dto.CheckItem;
 import com.withwon.integration.ai.dto.CheckItems;
 import com.withwon.integration.ai.dto.ClassifyResult;
 import com.withwon.integration.ai.dto.ClassifySuggestion;
+import com.withwon.integration.ai.dto.DocumentCheck;
 import com.withwon.integration.ai.dto.DocCheck;
 import com.withwon.integration.ai.dto.DocCheckResult;
 import com.withwon.integration.ai.dto.Evidence;
@@ -157,6 +158,31 @@ class AnalysisRowsTest {
         assertThat(second.path("evidenceVersionId").longValue()).isEqualTo(12);
         assertThat(second.path("needsSupplement").booleanValue()).isFalse();
         assertThat(second.path("issues")).isEmpty();
+    }
+
+    @Test
+    void 서류_점검_JSON을_읽으면_서류_버전별_보완_여부와_표시_텍스트와_근거가_같다() throws Exception {
+        FindingText issue = new FindingText("[피해자]의 빈 칸", "김우리의 빈 칸", EvidenceStatus.VERIFIED,
+                List.of(new Evidence(2L, "빈 칸", true)), List.of(), List.of());
+        var result = new DocCheckResult(List.of(new DocCheck("SMS 1", true, List.of(issue)), new DocCheck("SMS 2", false, List.of())),
+                null, List.of());
+        String data = AnalysisRows.docCheckData("doc-check-v1", "fake-1", List.of(10L, 12L), result,
+                List.of(new FragmentRef(10, 1), new FragmentRef(10, 3)), java.util.Map.of("SMS 1", 10L, "SMS 2", 12L));
+
+        List<DocumentCheck> checks = AnalysisRows.docChecks(data);
+
+        assertThat(checks).hasSize(2);
+        assertThat(checks.get(0).evidenceVersionId()).isEqualTo(10);
+        assertThat(checks.get(0).needsSupplement()).isTrue();
+        assertThat(checks.get(0).issues()).hasSize(1);
+        assertThat(checks.get(0).issues().get(0).text()).isEqualTo("김우리의 빈 칸");
+        assertThat(checks.get(0).issues().get(0).status()).isEqualTo("VERIFIED");
+        JsonNode evidence = JsonMapper.shared().readTree(checks.get(0).issues().get(0).evidence());
+        assertThat(evidence.get(0).path("evidenceVersionId").longValue()).isEqualTo(10);
+        assertThat(evidence.get(0).path("seq").intValue()).isEqualTo(3);
+        assertThat(checks.get(1).evidenceVersionId()).isEqualTo(12);
+        assertThat(checks.get(1).needsSupplement()).isFalse();
+        assertThat(checks.get(1).issues()).isEmpty();
     }
 
     @Test
