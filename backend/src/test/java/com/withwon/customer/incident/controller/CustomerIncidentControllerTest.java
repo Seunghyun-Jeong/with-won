@@ -92,6 +92,12 @@ class CustomerIncidentControllerTest {
     }
 
     @Test
+    void rejectsAvailableTransactionsWhenPageIsNegative() {
+        assertThrows(IllegalArgumentException.class,
+                () -> controller.availableTransactions(authentication, 10L, null, null, null, -1, 20));
+    }
+
+    @Test
     void returnsOnlyCustomerOwnedIncidentDetail() {
         Incident incident = mock(Incident.class);
         Customer customer = mock(Customer.class);
