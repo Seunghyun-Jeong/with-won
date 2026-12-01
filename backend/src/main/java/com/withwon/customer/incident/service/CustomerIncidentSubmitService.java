@@ -11,6 +11,9 @@ import com.withwon.domain.application.ApplicationRepository;
 import com.withwon.domain.evidence.EvidenceFileRepository;
 import com.withwon.domain.incident.Incident;
 import com.withwon.domain.incident.IncidentRepository;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.transaction.Transactional;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -22,11 +25,14 @@ import java.util.List;
 
 @Service
 public class CustomerIncidentSubmitService {
+    private static final String RECIPIENT_FINANCIAL_COMPANY = "우리은행";
+
     private final IncidentRepository incidentRepository;
     private final ApplicationRepository applicationRepository;
     private final ApplicationFormVersionRepository formVersionRepository;
     private final EvidenceFileRepository evidenceFileRepository;
     private final Clock clock;
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Autowired
     public CustomerIncidentSubmitService(IncidentRepository incidentRepository,
@@ -97,12 +103,33 @@ public class CustomerIncidentSubmitService {
                     .orElseThrow(() -> new IllegalArgumentException("Each application requires a saved form."));
             int nextVersion = draft.getVersionNo() + 1;
             ApplicationFormVersion submitted = formVersionRepository.save(new ApplicationFormVersion(
-                    application, nextVersion, "SUBMITTED", draft.getFormData(), draft.getSchemaVersion()));
+                    application, nextVersion, "SUBMITTED",
+                    withSubmissionMetadata(draft.getFormData(), incident, submittedAt),
+                    draft.getSchemaVersion()));
             submitted.markSubmitted(submittedAt);
             application.submit(submittedAt, idempotencyKey, requestHash);
         }
         incident.submit(submittedAt);
         return new SubmitIncidentResponse(incident.getIncidentNumber(), selected.stream()
                 .map(Application::getId).toList(), submittedAt, null, incident.getVersion());
+    }
+
+    private String withSubmissionMetadata(String formData, Incident incident, LocalDateTime submittedAt) {
+        try {
+            JsonNode parsed = objectMapper.readTree(formData);
+            if (!(parsed instanceof ObjectNode form)) {
+                throw new IllegalArgumentException("Application form data must be a JSON object.");
+            }
+            String submissionDate = submittedAt.toLocalDate().toString();
+            form.put("recipientFinancialCompany", RECIPIENT_FINANCIAL_COMPANY);
+            form.put("receiptNumber", incident.getIncidentNumber());
+            form.put("receiptDate", submissionDate);
+            form.put("applicationDate", submissionDate);
+            return objectMapper.writeValueAsString(form);
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Could not prepare submitted application form.", e);
+        }
     }
 }

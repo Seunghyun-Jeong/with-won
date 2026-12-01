@@ -17,11 +17,13 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.argThat;
 
 class CustomerIncidentSubmitServiceTest {
 
@@ -60,7 +62,7 @@ class CustomerIncidentSubmitServiceTest {
         ApplicationFormVersion draft = mock(ApplicationFormVersion.class);
         ApplicationFormVersion submitted = mock(ApplicationFormVersion.class);
         when(draft.getVersionNo()).thenReturn(1);
-        when(draft.getFormData()).thenReturn("{}");
+        when(draft.getFormData()).thenReturn("{\"applicationReason\":\"피해 발생\"}");
         when(draft.getSchemaVersion()).thenReturn("v1");
         when(formVersionRepository.findTopByApplication_IdOrderByVersionNoDesc(20L))
                 .thenReturn(Optional.of(draft));
@@ -70,7 +72,10 @@ class CustomerIncidentSubmitServiceTest {
 
         verify(application).submit(any(), org.mockito.ArgumentMatchers.eq("submit-1"), any());
         verify(incident).submit(any());
-        verify(formVersionRepository).save(any(ApplicationFormVersion.class));
+        verify(formVersionRepository).save(argThat(form -> {
+            assertEquals("{\"applicationReason\":\"피해 발생\",\"recipientFinancialCompany\":\"우리은행\",\"receiptNumber\":\"INC-10\",\"receiptDate\":\"2026-01-01\",\"applicationDate\":\"2026-01-01\"}", form.getFormData());
+            return true;
+        }));
     }
 
     @Test
