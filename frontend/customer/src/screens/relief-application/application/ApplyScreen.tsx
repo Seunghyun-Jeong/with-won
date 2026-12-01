@@ -39,6 +39,8 @@ const focus =
 const field =
   'mt-2 block min-h-11 w-full min-w-0 rounded-[10px] border border-[#d9dee4] bg-white px-3 py-2.5 text-base font-normal focus:border-[#2086e7] focus:outline-2 focus:outline-[#2086e7]'
 const action = `min-h-11 shrink-0 rounded-[10px] px-3 text-sm font-semibold text-[#0864ba] hover:bg-[#edf5fd] ${focus}`
+const choiceCard =
+  'flex items-center gap-3 rounded-[10px] border-2 border-[#d9dee4] bg-white px-3.5 py-3 has-checked:border-[#2086e7] has-checked:bg-[#edf5fd]'
 const refundAccounts = demandAccounts.filter((account) => !account.status)
 
 function Choice({
@@ -59,7 +61,7 @@ function Choice({
   onChange: () => void
 }) {
   return (
-    <label className="flex min-h-16 items-center gap-3 rounded-[10px] border-2 border-transparent bg-[#f0f1f3] px-3.5 py-3 has-checked:border-[#2086e7] has-checked:bg-[#edf5fd] has-disabled:opacity-65">
+    <label className={`${choiceCard} min-h-16 has-disabled:opacity-65`}>
       <span className="min-w-0 flex-1">
         <span className="block text-base font-semibold">{label}</span>
         <span className={`mt-1 block ${description}`}>{children}</span>
@@ -447,7 +449,7 @@ export function ApplyScreen({
                 ]}
               />
             </div>
-            <label className="flex min-h-12 items-center gap-3 rounded-[10px] border-2 border-transparent bg-[#f0f1f3] px-3.5 py-3 has-checked:border-[#2086e7] has-checked:bg-[#edf5fd]">
+            <label className={`${choiceCard} min-h-12`}>
               <input
                 type="checkbox"
                 checked={agreed}
