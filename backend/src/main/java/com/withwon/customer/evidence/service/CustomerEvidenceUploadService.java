@@ -58,7 +58,7 @@ public class CustomerEvidenceUploadService {
             "INCIDENT_CONFIRMATION",
             "TRANSFER_HISTORY",
             "RELIEF_APPLICATION",
-            "PHOTO", "CALL_RECORDING", "EVIDENCE");
+            "PHOTO", "CALL_RECORDING", "TRANSCRIPT", "EVIDENCE");
 
     private final IncidentRepository incidentRepository;
     private final EvidenceFileRepository evidenceFileRepository;
