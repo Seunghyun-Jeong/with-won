@@ -15,17 +15,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import tools.jackson.databind.json.JsonMapper;
 
-/**
- * 분석 결과 조회 응답(직원-8, 명세 EMP-05). 최상위 필드만 DTO로 만들고 data와 evidenceData는 저장된 JSON을 그대로 내보낸다. JSON 구조의 주인이 AnalysisRows라
- * DTO로 다시 정의하면 두 벌이 된다. 실패 이유는 error_code가 가리키는 JobError의 reason이고, result_data의 예외 메시지는 내부 정보라 내보내지 않는다.
- * 명세 EMP-05 필드 중 references(근거 위치)는 discrepancies[].aiEvidence와 events[].evidenceData에 이미 (서류 버전, chunkId)로
- * 들어 있어 따로 만들지 않는다. reviewStatus(사건 전체 단위)도 종류별 분석 버전이 각자 review_status를 가져(versions[].reviewStatus)
- * 하나로 합치면 정보가 줄어 만들지 않는다.
- * AI 원본과 직원 확정값을 나눠 준다. events는 지금 보이는 항목(직원이 고친 것이면 고친 값)이고 그 항목이 AI 원본에서 바뀐 것이면 aiOriginal에 AI 원본이 있다.
- * changes는 승인을 기다리는 재분석 변경안이고 discrepancies는 요약의 확인 필요 항목과 직원의 확정값이다.
- * bankSecurityEvents는 사건 고객의 모의 은행 내부 기록(직원-20)이고, verificationStatus는 지금 보이는 불일치와 타임라인 항목의
- * 근거 검증 결과(직원-9) 중 가장 나쁜 값이다(NO_EVIDENCE > NEEDS_CHECK > VERIFIED). 볼 AI 결과가 없으면 null이다.
- */
+/** 분석 결과 조회 응답(직원-8, 명세 EMP-05). data/evidenceData는 저장된 JSON을 그대로 내보낸다(모양의 주인은 AnalysisRows). */
 public record IncidentAnalysisResponse(List<Job> jobs, List<Version> versions, Summary summary, List<Discrepancy> discrepancies,
                                        List<Change> changes, List<BankEvent> bankSecurityEvents, List<Event> events,
                                        String verificationStatus) {
@@ -89,10 +79,7 @@ public record IncidentAnalysisResponse(List<Job> jobs, List<Version> versions, S
                 source.getEventData());
     }
 
-    /**
-     * 지금 보이는 불일치와 AI 타임라인 항목의 근거 검증 결과(직원-9) 중 가장 나쁜 값. 담당자가 더한 타임라인 항목(sourceType EMPLOYEE)은
-     * 자기가 쓴 내용이라 검증 결과가 없어 뺀다. 볼 것이 하나도 없으면 아직 AI 결과가 없다는 뜻이라 null이다.
-     */
+    /** 불일치·AI 타임라인 항목의 근거 검증 결과(직원-9) 중 가장 나쁜 값. */
     private static String verificationStatus(List<Discrepancy> discrepancies, List<Event> events) {
         EvidenceStatus worst = null;
         for (Discrepancy d : discrepancies) {
