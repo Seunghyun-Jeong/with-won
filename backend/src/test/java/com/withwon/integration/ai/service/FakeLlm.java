@@ -30,6 +30,11 @@ final class FakeLlm implements LlmClient {
     }
 
     @Override
+    public String model() {
+        return "fake-1";
+    }
+
+    @Override
     public LlmReply complete(String system, String user, String jsonSchema) {
         inputs.add(user);
         schemas.add(jsonSchema);
@@ -43,7 +48,7 @@ final class FakeLlm implements LlmClient {
         if (answer.equals(TEMPORARY)) {
             throw new TransientCallException("시간 초과", null);
         }
-        return new LlmReply(answer, "fake-1");
+        return new LlmReply(answer, model());
     }
 
     /** 응답의 근거 한 건(evidence 항목) JSON. */

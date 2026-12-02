@@ -25,6 +25,8 @@ import tools.jackson.databind.json.JsonMapper;
  * Claude Messages API(공식 Java SDK)로 LLM을 호출한다.
  *
  * <p>모델은 Claude Sonnet 5.5다(11-26 선택, 100만 토큰당 입력 $2, 출력 $10. Opus 5.5의 절반). effort는 이 모델의 기본값 high를 둔다.
+ * temperature는 보내지 않는다. 이 모델은 기본값이 아닌 temperature, top_p, top_k를 400으로 거절하고, API 버전 2026-10-21부터는 모든 모델에서 보내기만 해도 400이다.
+ * 결과의 일관성은 같은 입력이면 저장한 결과를 다시 쓰는 것(request_key에 모델 포함)과 입력 순서를 고정하는 것(AiJobService.select)으로 얻는다.
  * 응답 구조는 structured outputs(output_config.format)로 API가 강제한다. 작업 서비스의 형식 검사는 강제가 없는 다른 LLM을 위한 안전망이다.
  * 안전 분류기가 거절하면 서버가 거절 분류에 맞는 다른 모델로 넘겨 응답하게 한다(fallbacks default, 베타).
  * 보이스피싱 대화라 사기 수법 텍스트가 거절에 걸릴 수 있어서다. 그래서 응답한 모델을 LlmReply에 따로 담는다.
@@ -51,6 +53,11 @@ public class ClaudeLlmClient implements LlmClient {
     @Override
     public String provider() {
         return "Claude";
+    }
+
+    @Override
+    public String model() {
+        return MODEL;
     }
 
     @Override
