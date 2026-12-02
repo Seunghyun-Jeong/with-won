@@ -16,4 +16,6 @@ public interface EvidenceFileRepository extends JpaRepository<EvidenceFile, Long
             Long id, Long incidentId, Long customerId);
 
     boolean existsByIncident_IdAndDocumentType(Long incidentId, String documentType);
+
+    Optional<EvidenceFile> findByIdAndIncident_Id(Long id, Long incidentId);
 }
