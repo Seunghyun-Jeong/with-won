@@ -11,6 +11,9 @@ public interface LlmClient {
     /** ai_call_log.provider. Claude, GPT 등 */
     String provider();
 
+    /** 호출하는 모델. 분석 작업의 request_key에 들어가 모델이나 LLM 구현을 바꾸면 저장한 결과를 다시 쓰지 않는다. */
+    String model();
+
     /**
      * system은 시스템 프롬프트, user는 마스킹된 근거 텍스트, jsonSchema는 응답 JSON의 구조(JSON Schema 텍스트).
      * 구조를 API가 강제할 수 있는 LLM은 강제하고, 못 하는 LLM은 프롬프트로만 쓴다. 어느 쪽이든 작업 서비스가 재검사한다.

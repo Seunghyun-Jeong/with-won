@@ -42,4 +42,15 @@ public interface AiEvidenceRepository extends Repository<EvidenceVersion, Long> 
     /** 사건의 모든 서류 버전(옛 버전 포함). 옛 버전의 AI 결과를 서류 파일에 이을 때 쓴다. */
     @Query("select v from EvidenceVersion v join fetch v.evidenceFile f where f.incident.id = :incidentId order by v.id")
     List<EvidenceVersion> findAllVersions(@Param("incidentId") Long incidentId);
+
+    /**
+     * 분석 작업(analysisTypes)이 하나도 없고 추출이 끝난 서류(DONE)가 있는 사건. 서류를 다 읽은 뒤 제출하면 READ 완료라는 계기가 없어서,
+     * 제출 뒤에 분석 작업을 만들 사건을 찾는 데 쓴다. 이미 작업이 있는 사건은 다시 돌지 않고, 작성 중(DRAFT)인 사건은 후보에서 뺀다.
+     */
+    @Query("select distinct f.incident.id from EvidenceVersion v join v.evidenceFile f "
+            + "where v.extractionStatus = :extractionStatus and f.incident.status <> 'DRAFT' and not exists "
+            + "(select 1 from AiJob j where j.incidentId = f.incident.id and j.jobType in :analysisTypes) "
+            + "order by f.incident.id")
+    List<Long> findIncidentsReadWithoutAnalysisJob(@Param("extractionStatus") String extractionStatus,
+            @Param("analysisTypes") Collection<JobType> analysisTypes);
 }

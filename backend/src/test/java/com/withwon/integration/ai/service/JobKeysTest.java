@@ -4,9 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.withwon.domain.ai.JobType;
 import com.withwon.global.util.Hashes;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 // 같은 자료를 다시 분석하지 않게 하는 fingerprint와 멱등성 키
@@ -19,59 +17,45 @@ class JobKeysTest {
                 .isNotEqualTo(JobKeys.readFingerprint("b".repeat(64))).hasSize(64);
     }
 
-    @Test
-    void 타임라인_fingerprint는_서류_순서와_상관없다() {
-        Map<Long, String> forward = new LinkedHashMap<>();
-        forward.put(1L, "aa");
-        forward.put(2L, "bb");
-        Map<Long, String> backward = new LinkedHashMap<>();
-        backward.put(2L, "bb");
-        backward.put(1L, "aa");
-
-        assertThat(JobKeys.analysisFingerprint(JobType.TIMELINE, "timeline-v3", forward))
-                .isEqualTo(JobKeys.analysisFingerprint(JobType.TIMELINE, "timeline-v3", backward));
+    private static String fingerprint(JobType type, String inputVersion, String model, List<String> documentKeys) {
+        return JobKeys.analysisFingerprint(type, inputVersion, model, "order-v1", documentKeys);
     }
 
     @Test
-    void 타임라인_fingerprint는_프롬프트_버전이나_파일이_바뀌면_달라진다() {
-        Map<Long, String> files = Map.of(1L, "aa");
+    void 분석_fingerprint는_프롬프트_버전_모델_서류_목록이_바뀌면_달라진다() {
+        List<String> docs = List.of("ID_CARD:aa");
 
-        String base = JobKeys.analysisFingerprint(JobType.TIMELINE, "timeline-v3", files);
+        String base = fingerprint(JobType.TIMELINE, "timeline-v3", "m1", docs);
 
-        assertThat(JobKeys.analysisFingerprint(JobType.TIMELINE, "timeline-v4", files)).isNotEqualTo(base);
-        assertThat(JobKeys.analysisFingerprint(JobType.TIMELINE, "timeline-v3", Map.of(1L, "ab"))).isNotEqualTo(base);
-        assertThat(JobKeys.analysisFingerprint(JobType.TIMELINE, "timeline-v3", Map.of(1L, "aa", 2L, "bb"))).isNotEqualTo(base);
+        assertThat(fingerprint(JobType.TIMELINE, "timeline-v4", "m1", docs)).isNotEqualTo(base);
+        assertThat(fingerprint(JobType.TIMELINE, "timeline-v3", "m2", docs)).isNotEqualTo(base);
+        assertThat(JobKeys.analysisFingerprint(JobType.TIMELINE, "timeline-v3", "m1", "order-v2", docs)).isNotEqualTo(base);
+        assertThat(fingerprint(JobType.TIMELINE, "timeline-v3", "m1", List.of("ID_CARD:ab"))).isNotEqualTo(base);
+        assertThat(fingerprint(JobType.TIMELINE, "timeline-v3", "m1", List.of("PHOTO:aa"))).isNotEqualTo(base);
+        assertThat(fingerprint(JobType.TIMELINE, "timeline-v3", "m1", List.of("ID_CARD:aa", "PHOTO:bb"))).isNotEqualTo(base);
     }
 
     @Test
-    void TIMELINE_멱등성_키는_100자_안이다() {
-        String key = JobKeys.analysisKey(JobType.TIMELINE, Long.MAX_VALUE, JobKeys.analysisFingerprint(JobType.TIMELINE, "timeline-v3", Map.of(1L, "aa")));
-
-        assertThat(key).startsWith("TIMELINE:" + Long.MAX_VALUE + ":").hasSizeLessThanOrEqualTo(100);
+    void 분석_fingerprint는_받은_서류_순서를_그대로_쓴다() {
+        assertThat(fingerprint(JobType.TIMELINE, "v", "m", List.of("ID_CARD:aa", "PHOTO:bb")))
+                .isNotEqualTo(fingerprint(JobType.TIMELINE, "v", "m", List.of("PHOTO:bb", "ID_CARD:aa")));
     }
 
     @Test
-    void TIMELINE_fingerprint는_종류를_더하기_전_공식과_같다() {
-        Map<Long, String> files = new LinkedHashMap<>();
-        files.put(2L, "bb");
-        files.put(1L, "aa");
-
-        assertThat(JobKeys.analysisFingerprint(JobType.TIMELINE, "timeline-v3", files))
-                .isEqualTo(Hashes.sha256("TIMELINE\ntimeline-v3\n1:aa\n2:bb"));
+    void 분석_fingerprint_공식() {
+        assertThat(fingerprint(JobType.TIMELINE, "timeline-v3", "m1", List.of("ID_CARD:aa", "PHOTO:bb")))
+                .isEqualTo(Hashes.sha256("TIMELINE\ntimeline-v3\nm1\norder-v1\nID_CARD:aa\nPHOTO:bb"));
     }
 
     @Test
-    void 같은_자료와_버전이라도_종류가_다르면_fingerprint가_다르다() {
-        Map<Long, String> files = Map.of(1L, "aa");
-
-        assertThat(List.of(JobType.TIMELINE, JobType.SUMMARY, JobType.DOC_CHECK, JobType.TAGGING).stream()
-                .map(t -> JobKeys.analysisFingerprint(t, "v1", files)).distinct()).hasSize(4);
+    void 같은_입력이라도_종류가_다르면_fingerprint가_다르다() {
+        assertThat(JobType.ANALYSIS_TYPES.stream().map(t -> fingerprint(t, "v1", "m", List.of("ID_CARD:aa"))).distinct()).hasSize(4);
     }
 
     @Test
     void 분석_작업_멱등성_키는_모두_100자_안이다() {
-        for (JobType type : List.of(JobType.TIMELINE, JobType.SUMMARY, JobType.DOC_CHECK, JobType.TAGGING)) {
-            String key = JobKeys.analysisKey(type, Long.MAX_VALUE, JobKeys.analysisFingerprint(type, "v", Map.of(1L, "aa")));
+        for (JobType type : JobType.ANALYSIS_TYPES) {
+            String key = JobKeys.analysisKey(type, Long.MAX_VALUE, fingerprint(type, "v", "m", List.of("ID_CARD:aa")));
 
             assertThat(key).startsWith(type.name() + ":" + Long.MAX_VALUE + ":").hasSizeLessThanOrEqualTo(100);
         }

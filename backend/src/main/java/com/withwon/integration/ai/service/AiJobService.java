@@ -30,6 +30,7 @@ import com.withwon.domain.timeline.TimelineEvent;
 import com.withwon.domain.timeline.TimelineEventRepository;
 import com.withwon.domain.transaction.TransactionRepository;
 import com.withwon.global.util.Hashes;
+import com.withwon.integration.ai.client.LlmClient;
 import com.withwon.integration.ai.dto.AiJobRequest;
 import com.withwon.integration.ai.dto.CaseKnown;
 import com.withwon.integration.ai.dto.CheckItems;
@@ -50,6 +51,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -89,9 +91,11 @@ import tools.jackson.databind.json.JsonMapper;
  * 결과 저장만 짧은 트랜잭션으로 한다(호출이 오래 걸려도 DB 커넥션과 락을 잡고 있지 않는다).
  *
  * <p>작업은 DB 상태를 보고 만든다. PENDING이고 지원 형식(PDF, PNG, JPG)이며 READ 작업이 아직 없는 서류 버전마다 READ를 만든다.
- * 녹음, 카톡 같은 다른 형식은 작업을 만들지 않고 PENDING으로 둔다. 사건이 DRAFT인지는 보지 않는다(연동 작업에서 붙임).
- * 사건의 텍스트 추출이 모두 끝나면 서류들로 TIMELINE, SUMMARY, DOC_CHECK, TAGGING을 만든다. 같은 request_key의 작업이 있으면 만들지 않아,
- * 같은 자료를 같은 프롬프트로 다시 분석하지 않는다.
+ * 녹음, 카톡 같은 다른 형식은 작업을 만들지 않고 PENDING으로 둔다. 읽기(READ), 분류, 사전 점검은 사건이 DRAFT인지 보지 않는다(연동 작업에서 붙임).
+ * 제출한 사건(DRAFT가 아님)의 텍스트 추출이 모두 끝나면 서류들로 TIMELINE, SUMMARY, DOC_CHECK, TAGGING을 만든다. 담당자 분석은 제출 시점의 서류 버전만 쓰고
+ * 사전 점검 결과는 섞지 않는다. 서류를 다 읽은 뒤 제출하면 READ가 끝나는 계기가 없어서 runOnce가 분석 작업이 없는 사건을 찾아 만든다.
+ * 서류는 종류와 sha256 순으로 정렬해 LLM에 보내고(select), request_key에 모델과 정렬된 서류 목록을 넣는다. 같은 입력이면 같은 키라
+ * 같은 request_key의 작업이 있으면 만들지 않아, 같은 서류를 같은 프롬프트와 모델로 다시 분석하지 않고 저장한 결과를 쓴다.
  *
  * <p>분석을 종류마다 작업과 결과 행(ai_analysis_versions)으로 나눈 이유: 결과 행은 ai_job_id가 UNIQUE라 작업 하나에 묶인다. 작업을 나누면
  * 실패와 재시도가 작업마다 따로라 직원-8 코드를 그대로 쓰고, 하나가 실패해도 이미 성공한 결과는 자기 행에 저장돼 있어 다시 부르지 않는다(비용).
@@ -143,6 +147,7 @@ public class AiJobService {
     private final UploadPrecheckService prechecker;
     private final TransactionRepository transactions;
     private final TransactionTemplate tx;
+    private final LlmClient llm;
     private final RetryPolicy retry;
 
     public AiJobService(AiJobRepository jobs, AiEvidenceRepository evidences, EvidenceVersionRepository versions,
@@ -150,7 +155,7 @@ public class AiJobService {
             EvidenceStorage storage, ReadService reader, MaskService masker, CaseKnownReader knownReader,
             MaskLabelStore labelStore, TimelineService timeline, SummaryService summary, DocCheckService docCheck,
             TaggingService tagging, ClassifyService classifier, UploadPrecheckService prechecker, TransactionRepository transactions,
-            TransactionTemplate tx,
+            TransactionTemplate tx, LlmClient llm,
             @Value("${withwon.ai.job-queue.retry-delays}") List<Duration> retryDelays) {
         this.jobs = jobs;
         this.evidences = evidences;
@@ -171,12 +176,14 @@ public class AiJobService {
         this.prechecker = prechecker;
         this.transactions = transactions;
         this.tx = tx;
+        this.llm = llm;
         this.retry = new RetryPolicy(retryDelays);
     }
 
     /** 작업을 만들고 큐가 빌 때까지 처리한다. READ가 끝나며 생긴 분석 작업도 같은 호출에서 처리한다. */
     public void runOnce() {
         createReadJobs();
+        createAnalysisJobsForSubmitted();
         while (runNext()) {
             // 큐가 빌 때까지 차례로
         }
@@ -273,8 +280,8 @@ public class AiJobService {
         if (base != null && !isResultOfType(base, incidentId, type)) {
             throw new AnalysisVersionNotFoundException(base);
         }
-        String fingerprint = JobKeys.analysisFingerprint(type,
-                instruction == null ? inputVersion(type) : inputVersion(type) + "\n" + instruction, selection.fileSha256());
+        String fingerprint = analysisFingerprint(type,
+                instruction == null ? inputVersion(type) : inputVersion(type) + "\n" + instruction, selection);
         String requestData = AnalysisRows.manualRequestData(selection.evidenceVersionIds(), selection.table(), scope,
                 instruction, base);
         return jobs.save(new AiJob(incidentId, type, fingerprint, key, requestData, requestHash, employeeId));
@@ -595,13 +602,14 @@ public class AiJobService {
     // ---- 분석: 사건의 마스킹된 서류들로 네 종류를 만든다 ----
 
     /**
-     * 사건에 추출 대기인 서류도 추출 작업도 없을 때, 서류 파일마다 최신 버전 중 추출이 끝나고 마스킹된 줄이 하나라도 있는 것으로
-     * 분석 작업 넷을 만든다. 넣을 것이 없거나 같은 fingerprint의 작업이 이미 있으면 그 작업은 만들지 않는다.
+     * 제출한 사건(DRAFT가 아님)에 추출 대기인 서류도 추출 작업도 없을 때, 서류 파일마다 최신 버전 중 추출이 끝나고 마스킹된 줄이 하나라도 있는 것으로
+     * 분석 작업 넷을 만든다. 담당자 분석은 제출 시점의 서류만 쓰므로 작성 중(DRAFT)인 사건에는 만들지 않는다(서류 읽기, 분류, 사전 점검은 DRAFT에서도 돈다).
+     * 넣을 것이 없거나 같은 fingerprint의 작업이 이미 있으면 그 작업은 만들지 않는다.
      * 신분증을 빼는 일은 서류 종류 목록이 정해지는 연동 작업에서 한다.
      */
     private void createAnalysisJobsIfReady(long incidentId) {
         tx.executeWithoutResult(status -> {
-            if (isReadingEvidence(incidentId)) {
+            if (incidents.findById(incidentId).orElseThrow().isDraft() || isReadingEvidence(incidentId)) {
                 return;
             }
             EvidenceSelection selection = select(evidences.findLatestVersions(incidentId));
@@ -610,13 +618,20 @@ public class AiJobService {
             }
             String requestData = AnalysisRows.requestData(selection.evidenceVersionIds(), selection.table());
             for (JobType type : JobType.ANALYSIS_TYPES) {
-                String fingerprint = JobKeys.analysisFingerprint(type, inputVersion(type), selection.fileSha256());
+                String fingerprint = analysisFingerprint(type, inputVersion(type), selection);
                 String key = JobKeys.analysisKey(type, incidentId, fingerprint);
                 if (!jobs.existsByRequestKey(key)) {
                     jobs.save(new AiJob(incidentId, type, fingerprint, key, requestData, Hashes.sha256(requestData)));
                 }
             }
         });
+    }
+
+    /** 서류를 다 읽은 뒤 제출한 사건은 READ가 끝나는 계기가 없어서, 분석 작업이 하나도 없는 사건을 찾아 만든다. */
+    private void createAnalysisJobsForSubmitted() {
+        List<Long> incidentIds = tx.execute(status -> evidences.findIncidentsReadWithoutAnalysisJob(
+                ExtractionStatus.DONE.name(), JobType.ANALYSIS_TYPES));
+        incidentIds.forEach(this::createAnalysisJobsIfReady);
     }
 
     /** 텍스트를 읽는 중이거나 읽을 차례인 서류가 있는지. 자동 분석과 담당자의 사건 전체 재분석 요청이 같이 쓴다. */
@@ -627,18 +642,35 @@ public class AiJobService {
                         List.of(JobStatus.QUEUED, JobStatus.RUNNING));
     }
 
-    /** 분석 작업에 넣을 서류 버전 번호, 파일 sha256, 근거로 댈 수 있는 줄 표 */
-    private record EvidenceSelection(List<Long> evidenceVersionIds, Map<Long, String> fileSha256, List<FragmentRef> table) {
+    /**
+     * 정렬 규칙 버전. 서류 종류 순서(DocumentType 선언 순서)나 같은 종류 안의 순서를 바꾸면 올려서 request_key가 갈리게 한다.
+     */
+    static final String ORDER_VERSION = "order-v1";
+
+    /**
+     * 분석 작업에 넣을 서류 버전 번호, 서류 종류와 파일 sha256(documentKeys, request_key의 재료), 근거로 댈 수 있는 줄 표.
+     * 셋 모두 select가 정한 같은 순서다.
+     */
+    record EvidenceSelection(List<Long> evidenceVersionIds, List<String> documentKeys, List<FragmentRef> table) {
+    }
+
+    private String analysisFingerprint(JobType type, String inputVersion, EvidenceSelection selection) {
+        return JobKeys.analysisFingerprint(type, inputVersion, llm.model(), ORDER_VERSION, selection.documentKeys());
     }
 
     /**
-     * 추출이 끝나고(DONE) 마스킹된 줄이 하나라도 있는 서류 버전만 골라 순서대로 담는다. 자동 분석과 담당자 요청(CASE, EVIDENCE)이 같이 쓴다.
+     * 추출이 끝나고(DONE) 마스킹된 줄이 하나라도 있는 서류 버전만 골라 담는다. 자동 분석과 담당자 요청(CASE, EVIDENCE)이 같이 쓴다.
+     * 순서는 서류 종류(DocumentType 선언 순서), 같은 종류 안은 파일 sha256 순이다. 업로드 순서(서류 버전 번호)에 기대지 않아서
+     * 같은 서류 묶음은 항상 같은 LLM 입력, 근거 번호, request_key가 된다. 종류가 목록에 없으면 순서를 정할 수 없어 예외로 드러낸다.
      */
-    private static EvidenceSelection select(Collection<EvidenceVersion> candidates) {
+    static EvidenceSelection select(Collection<EvidenceVersion> candidates) {
+        List<EvidenceVersion> sorted = candidates.stream()
+                .sorted(Comparator.comparingInt((EvidenceVersion v) -> documentType(v).ordinal()).thenComparing(EvidenceVersion::getSha256))
+                .toList();
         List<Long> evidenceVersionIds = new ArrayList<>();
-        Map<Long, String> fileSha256 = new LinkedHashMap<>();
+        List<String> documentKeys = new ArrayList<>();
         List<FragmentRef> table = new ArrayList<>();
-        for (EvidenceVersion version : candidates) {
+        for (EvidenceVersion version : sorted) {
             if (!ExtractionStatus.DONE.name().equals(version.getExtractionStatus())) {
                 continue;
             }
@@ -651,10 +683,16 @@ public class AiJobService {
             }
             if (table.size() > before) {
                 evidenceVersionIds.add(version.getId());
-                fileSha256.put(version.getId(), version.getSha256());
+                documentKeys.add(documentType(version).name() + ":" + version.getSha256());
             }
         }
-        return new EvidenceSelection(evidenceVersionIds, fileSha256, table);
+        return new EvidenceSelection(evidenceVersionIds, documentKeys, table);
+    }
+
+    private static DocumentType documentType(EvidenceVersion version) {
+        String name = version.getEvidenceFile().getDocumentType();
+        return DocumentType.find(name).orElseThrow(() -> new IllegalStateException(
+                "서류 종류 목록에 없는 값이라 분석 순서를 정할 수 없음: " + name + " (서류 버전 " + version.getId() + ")"));
     }
 
     // fingerprint에 넣는 버전. 태깅은 입력 앞에 붙는 점검 항목 목록도 넣어, 목록의 코드나 이름이 바뀌면 태깅만 다시 돈다.
@@ -672,32 +710,36 @@ public class AiJobService {
      * LLM에 보낼 입력. 번호 1..N은 이 호출에서만 쓰고(request_data의 fragments 순서), maskedTexts가 null인 줄은 table에 없다.
      * versionIdByDocument는 LLM에 보낸 서류 이름 -> 서류 버전 번호로, 서류 점검 결과를 서류 버전에 붙일 때 쓴다.
      */
-    private record AnalysisInput(List<EvidenceFragment> fragments, int caseYear, MaskingStatus maskingStatus,
+    record AnalysisInput(List<EvidenceFragment> fragments, int caseYear, MaskingStatus maskingStatus,
             Map<String, Long> versionIdByDocument) {
     }
 
     private AnalysisInput analysisInput(AiJob job, List<Long> evidenceVersionIds, List<FragmentRef> table) {
         Map<Long, EvidenceVersion> byId = new LinkedHashMap<>();
         versions.findAllById(evidenceVersionIds).forEach(v -> byId.put(v.getId(), v));
+        int caseYear = incidents.findById(job.getIncidentId()).orElseThrow().getCreatedAt().getYear();
+        return analysisInput(evidenceVersionIds.stream().map(byId::get).toList(), table, caseYear);
+    }
+
+    /** selected는 select가 정한 순서(evidenceVersionIds)의 서류 버전이다. 서류 이름의 번호와 fragment 번호가 이 순서를 따른다. */
+    static AnalysisInput analysisInput(List<EvidenceVersion> selected, List<FragmentRef> table, int caseYear) {
         // 서류 이름은 서류 종류로 만든다. 파일 이름(original_name)에는 실명이 들어 있을 수 있어 LLM에 보내지 않는다.
-        List<String> names = AnalysisRows.documentNames(evidenceVersionIds.stream()
-                .map(id -> byId.get(id).getEvidenceFile().getDocumentType()).toList());
+        List<String> names = AnalysisRows.documentNames(selected.stream().map(v -> v.getEvidenceFile().getDocumentType()).toList());
         Map<Long, String> nameById = new LinkedHashMap<>();
         Map<String, Long> versionIdByDocument = new LinkedHashMap<>();
         Map<Long, List<String>> textsById = new LinkedHashMap<>();
         boolean dropped = false;
-        for (int i = 0; i < evidenceVersionIds.size(); i++) {
-            long id = evidenceVersionIds.get(i);
+        for (int i = 0; i < selected.size(); i++) {
+            EvidenceVersion version = selected.get(i);
+            long id = version.getId();
             nameById.put(id, names.get(i));
             versionIdByDocument.put(names.get(i), id);
-            List<String> texts = ChunkJson.maskedTexts(byId.get(id).getMaskedChunks());
+            List<String> texts = ChunkJson.maskedTexts(version.getMaskedChunks());
             textsById.put(id, texts);
             dropped |= texts.contains(null);
         }
-        List<EvidenceFragment> fragments = fragments(table, nameById, textsById);
-        int caseYear = incidents.findById(job.getIncidentId()).orElseThrow().getCreatedAt().getYear();
-        return new AnalysisInput(fragments, caseYear, dropped ? MaskingStatus.PARTIAL : MaskingStatus.DONE,
-                versionIdByDocument);
+        return new AnalysisInput(fragments(table, nameById, textsById), caseYear,
+                dropped ? MaskingStatus.PARTIAL : MaskingStatus.DONE, versionIdByDocument);
     }
 
     /** LLM에 보낼 fragment. 번호는 table 순서대로 1..N이라 응답의 번호를 table[번호 - 1]로 되돌린다(AnalysisRows). */
