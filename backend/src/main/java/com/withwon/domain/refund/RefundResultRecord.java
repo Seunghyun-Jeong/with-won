@@ -44,6 +44,23 @@ public class RefundResultRecord {
     protected RefundResultRecord() {
     }
 
+    public RefundResultRecord(Incident incident, String fraudBankCode, String fraudAccountNumber,
+            BigDecimal refundAmount, LocalDate noticeDate) {
+        this.incident = incident;
+        this.fraudBankCode = fraudBankCode;
+        this.fraudAccountNumber = fraudAccountNumber;
+        this.refundAmount = refundAmount;
+        this.noticeDate = noticeDate;
+        this.versionNo = 1;
+    }
+
+    // EMP-27: 같은 계좌를 다시 등록하면 새 행을 만들지 않고 덮어써서 버전만 올린다(upsert).
+    public void update(BigDecimal refundAmount, LocalDate noticeDate) {
+        this.refundAmount = refundAmount;
+        this.noticeDate = noticeDate;
+        this.versionNo = this.versionNo + 1;
+    }
+
     public Long getId() {
         return id;
     }
