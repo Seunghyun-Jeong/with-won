@@ -1,6 +1,7 @@
 package com.withwon.employee.review.controller;
 
 import com.withwon.auth.AuthSessionService;
+import com.withwon.employee.review.service.ApplicationConfirmService;
 import com.withwon.employee.review.service.EmployeeReviewService;
 import com.withwon.employee.review.service.NoteService;
 import com.withwon.employee.review.service.ReviewDataService;
@@ -24,11 +25,14 @@ public class EmployeeReviewController {
     private final EmployeeReviewService service;
     private final ReviewDataService data;
     private final NoteService noteService;
+    private final ApplicationConfirmService confirmService;
 
-    public EmployeeReviewController(EmployeeReviewService service, ReviewDataService data, NoteService noteService) {
+    public EmployeeReviewController(EmployeeReviewService service, ReviewDataService data, NoteService noteService,
+            ApplicationConfirmService confirmService) {
         this.service = service;
         this.data = data;
         this.noteService = noteService;
+        this.confirmService = confirmService;
     }
 
     @GetMapping("/incidents/{incidentId}/review-data")
@@ -55,5 +59,14 @@ public class EmployeeReviewController {
         var principal = (AuthSessionService.SessionPrincipal) authentication.getPrincipal();
         var note = noteService.create(principal.userId(), incidentId, request.content());
         return ResponseEntity.status(HttpStatus.CREATED).body(NoteCreatedResponse.from(note));
+    }
+
+    // EMP-15. 심사 결정(EMP-32)과 분리된, 신청서 제출본에 대한 담당자 확정.
+    @PostMapping("/applications/{applicationId}/confirm")
+    @PreAuthorize("hasRole('EMPLOYEE')")
+    public ConfirmApplicationResponse confirmApplication(Authentication authentication, @PathVariable Long applicationId,
+            @Valid @RequestBody ConfirmApplicationRequest request) {
+        var principal = (AuthSessionService.SessionPrincipal) authentication.getPrincipal();
+        return confirmService.confirm(principal.userId(), applicationId, request);
     }
 }
