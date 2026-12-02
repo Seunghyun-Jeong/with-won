@@ -111,4 +111,10 @@ public class Application {
         this.submitKey = submitKey;
         this.submitRequestHash = requestHash;
     }
+
+    // EMP-23: 보완 요청이 걸린 신청 절차만 대기 상태로 전이한다(직원-44 상태 머신의 "보완 대기").
+    // 이 리터럴은 직원-44 상태 머신이 별도로 구현될 때 거기서 쓰는 값과 맞춰야 한다.
+    public void markAwaitingSupplement() {
+        this.status = "AWAITING_SUPPLEMENT";
+    }
 }

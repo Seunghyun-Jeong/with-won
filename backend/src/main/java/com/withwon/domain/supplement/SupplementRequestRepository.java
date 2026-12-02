@@ -17,6 +17,8 @@ public interface SupplementRequestRepository extends JpaRepository<SupplementReq
     java.util.Optional<SupplementRequest> findByIdAndIncident_Customer_Id(
             Long id, Long customerId);
 
+    java.util.Optional<SupplementRequest> findByRequestKey(String requestKey);
+
     // EMP-02 deadline 표시용: 아직 고객 응답이 없는 보완요청 중 가장 이른 기한.
     @Query("""
             SELECT MIN(sr.dueAt) FROM SupplementRequest sr

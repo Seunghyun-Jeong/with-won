@@ -46,7 +46,25 @@ public class Notification {
     @Column(name = "created_at", nullable = false, updatable = false, insertable = false)
     private LocalDateTime createdAt;
 
+    @Column(name = "event_key", nullable = false, length = 100, unique = true)
+    private String eventKey;
+
     protected Notification() {
+    }
+
+    public Notification(Long customerId, Incident incident, Long applicationId,
+                        String notificationType, String title, String message, String eventKey) {
+        this.customerId = customerId;
+        this.incident = incident;
+        this.applicationId = applicationId;
+        this.notificationType = notificationType;
+        this.title = title;
+        this.message = message;
+        this.eventKey = eventKey;
+    }
+
+    public String getEventKey() {
+        return eventKey;
     }
 
     public Long getId() {
