@@ -122,4 +122,30 @@ public class Application {
     public void withdraw() {
         this.status = "WITHDRAWN";
     }
+
+    // EMP-32: 환급 심사 결정. 환급은 금감원 제출이나 반려에서 끝난다(직원-34). 이 리터럴도 직원-44 상태 머신과 맞춰야 한다.
+    public void submitToFss(LocalDateTime closedAt) {
+        this.status = "FSS_SUBMITTED";
+        this.closedAt = closedAt;
+    }
+
+    // EMP-32: 반려는 환급, 자율배상 모두 해당 절차를 끝낸다.
+    public void reject(LocalDateTime closedAt) {
+        this.status = "REJECTED";
+        this.closedAt = closedAt;
+    }
+
+    // EMP-32: 자율배상 승인·모의 입금이 끝나면 배상 완료로 절차를 끝낸다(직원-42).
+    public void completeCompensation(LocalDateTime closedAt) {
+        this.status = "COMPLETED";
+        this.closedAt = closedAt;
+    }
+
+    private static final java.util.Set<String> TERMINAL_STATUSES =
+            java.util.Set.of("FSS_SUBMITTED", "REJECTED", "WITHDRAWN", "COMPLETED");
+
+    /** 직원-44 상태 머신이 따로 구현되기 전까지, 이 신청 절차가 더 진행되지 않는 끝난 상태인지를 EMP-32가 판단하는 임시 기준. */
+    public boolean isTerminal() {
+        return TERMINAL_STATUSES.contains(status);
+    }
 }

@@ -148,4 +148,10 @@ public class Incident {
         this.status = "RECEIVED";
         this.submittedAt = submittedAt;
     }
+
+    // EMP-32: 직원-44 상태 머신이 따로 구현되기 전까지, 이 결정으로 사건의 모든 신청 절차가 끝났을 때만 이 호출이 사건을 종결한다.
+    public void close(LocalDateTime closedAt) {
+        this.status = "CLOSED";
+        this.closedAt = closedAt;
+    }
 }
