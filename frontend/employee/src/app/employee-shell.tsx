@@ -2,8 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import HeaderClock from "./HeaderClock";
-import { expertMenu, prototype } from "./figma-links";
-import { EmployeeMenu } from "./employee-menu";
+import { EmployeeMenu, SupportMenu } from "./employee-menu";
 import { EmployeeName, LogoutButton } from "./employee-auth";
 import styles from "./page.module.css";
 
@@ -36,17 +35,7 @@ export function EmployeeShell({ children }: { children: ReactNode }) {
       <div className={styles.pageBody}>
         <nav className={styles.sidebar} aria-label="주 메뉴">
           <EmployeeMenu />
-          <section className={styles.expertMenu}>
-            <h2>전문가 시스템</h2>
-            {expertMenu.map(([label, id]) => <Link key={id} href={prototype(id)}>{label}</Link>)}
-          </section>
-          <section className={styles.helpDesk}>
-            <h2><Link href={prototype("509:549")}>헬프 데스크</Link></h2>
-            <div>
-              <Link href={prototype("509:549")}>자주 묻는 질문</Link>
-              <Link href={prototype("509:549")}>전화번호부</Link>
-            </div>
-          </section>
+          <SupportMenu />
         </nav>
         {children}
       </div>

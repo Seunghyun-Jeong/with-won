@@ -113,8 +113,64 @@
   font-size: 14px;
   font-weight: 700;
 }
+.expertMenu[data-support] {
+  margin-inline: 0;
+  padding-inline: 0;
+  gap: 2px;
+  border-color: transparent;
+  background: url("/figma/supplements/sidebar-divider.svg") no-repeat center top;
+}
+.expertMenu[data-support] h2 { margin: 0 14px 7px; }
+.expertMenu[data-support] > a {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  padding: 0 20px;
+  min-height: 38px;
+  border-radius: 7px;
+}
+.expertMenu[data-support] > a[data-selected]::before,
+.sidebar:has(.expertMenu[data-support]) .helpDesk [aria-current="page"]::before {
+  position: absolute;
+  z-index: -1;
+  content: "";
+  pointer-events: none;
+}
+.expertMenu[data-support] > a[data-selected]::before {
+  inset: -3px -6px -9px;
+  background: url("/figma/support/active-menu.svg") no-repeat center top;
+}
+.sidebar:has(.expertMenu[data-support]) .helpDesk [aria-current="page"] {
+  position: relative;
+  isolation: isolate;
+}
+.sidebar:has(.expertMenu[data-support]) .helpDesk [aria-current="page"]::before {
+  inset: -7px -18px -10px;
+  background: url("/figma/support/active-faq.svg") no-repeat center top;
+}
 
 @media (min-width: 1051px) {
+  .sidebar:has(.expertMenu[data-support]) {
+    background: url("/figma/support/sidebar.svg") no-repeat -9px -80px, #00538c;
+  }
+  .shell:has(.expertMenu[data-support]) .accountBar button {
+    position: relative;
+    isolation: isolate;
+    width: 92px;
+    height: 38px;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+  .shell:has(.expertMenu[data-support]) .accountBar button::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: -4px -5px -7px -6px;
+    background: url("/figma/support/logout.svg") no-repeat;
+  }
   .pageBody:has(> main:is([data-supplement-compose], [data-refund-framed])) {
     background: #f5f5f5;
   }
@@ -762,9 +818,26 @@
   .menu {
     grid-template-columns: repeat(2, 1fr);
   }
-  .expertMenu, .helpDesk {
-    display: none;
+  .expertMenu, .expertMenu[data-support] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin: 6px 0 0;
+    padding: 8px 0 0;
+    gap: 2px 8px;
+    background: none;
+    border-color: #ffffff29;
   }
+  .expertMenu h2, .expertMenu[data-support] h2 {
+    grid-column: 1 / -1;
+    margin: 0 8px;
+    font-size: 18px;
+  }
+  .expertMenu > a, .expertMenu[data-support] > a { padding: 6px 8px; min-height: 32px; }
+  .expertMenu[data-support] > a[data-selected] { background: #ffffff24; }
+  .expertMenu[data-support] > a[data-selected]::before,
+  .sidebar:has(.expertMenu[data-support]) .helpDesk [aria-current="page"]::before { display: none; }
+  .helpDesk { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 20px; padding: 7px 8px; }
+  .helpDesk h2 { font-size: 16px; }
+  .helpDesk > div { gap: 16px; }
   .main {
     padding: 16px;
   }

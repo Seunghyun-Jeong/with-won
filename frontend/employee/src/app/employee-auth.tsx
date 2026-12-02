@@ -3,8 +3,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { employeeRequest, isDemo, login, logout } from "./employee-service";
-import { prototype } from "./figma-links";
 import styles from "./page.module.css";
+import { supportContactsHref, supportHref } from "./support-routes";
 
 export function LogoutButton() {
   const router = useRouter();
@@ -62,8 +62,8 @@ export function LoginForm() {
       <button type="submit" disabled={pending}>로그인</button>
       {failed && <p role="alert">직원 ID와 비밀번호를 확인해 주세요.</p>}
       <div className={styles.loginHelp}>
-        <a href={prototype("509:549")}>계정·비밀번호 문의</a>
-        <a href={prototype("509:549")}>헬프데스크</a>
+        <a href={`${supportContactsHref}&from=login`}>계정·비밀번호 문의</a>
+        <a href={`${supportHref("faq")}?from=login`}>헬프데스크</a>
       </div>
     </form>
   );
