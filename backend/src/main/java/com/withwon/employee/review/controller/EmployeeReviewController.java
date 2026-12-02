@@ -2,8 +2,11 @@ package com.withwon.employee.review.controller;
 
 import com.withwon.auth.AuthSessionService;
 import com.withwon.employee.review.service.EmployeeReviewService;
+import com.withwon.employee.review.service.NoteService;
 import com.withwon.employee.review.service.ReviewDataService;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -20,10 +23,12 @@ public class EmployeeReviewController {
 
     private final EmployeeReviewService service;
     private final ReviewDataService data;
+    private final NoteService noteService;
 
-    public EmployeeReviewController(EmployeeReviewService service, ReviewDataService data) {
+    public EmployeeReviewController(EmployeeReviewService service, ReviewDataService data, NoteService noteService) {
         this.service = service;
         this.data = data;
+        this.noteService = noteService;
     }
 
     @GetMapping("/incidents/{incidentId}/review-data")
@@ -40,5 +45,15 @@ public class EmployeeReviewController {
             @Valid @RequestBody ReviewActionRequest request) {
         var principal = (AuthSessionService.SessionPrincipal) authentication.getPrincipal();
         return service.save(principal.userId(), incidentId, request);
+    }
+
+    // EMP-19. 고객에게 비공개.
+    @PostMapping("/incidents/{incidentId}/notes")
+    @PreAuthorize("hasRole('EMPLOYEE')")
+    public ResponseEntity<NoteCreatedResponse> createNote(Authentication authentication, @PathVariable Long incidentId,
+            @Valid @RequestBody CreateNoteRequest request) {
+        var principal = (AuthSessionService.SessionPrincipal) authentication.getPrincipal();
+        var note = noteService.create(principal.userId(), incidentId, request.content());
+        return ResponseEntity.status(HttpStatus.CREATED).body(NoteCreatedResponse.from(note));
     }
 }
