@@ -207,6 +207,18 @@ public class AnalysisQueryService {
         return pickDocChecks(all, analyses.findAllByAiJobIdIn(doneIds));
     }
 
+    /**
+     * 사건의 자율배상 태깅 결과(EMP-28, 직원-35, 36). DOC_CHECK처럼 "반영된 버전" 규칙 없이 성공한 가장 최근 작업의 결과를 쓴다
+     * (재태깅해도 담당자 확정을 덮어쓰지 않는 건 EMP-29가 저장할 검토 이력이 맡는다 — 여기는 AI 원본만 준다). 성공한 결과가 없으면 비어 있다.
+     */
+    @Transactional(readOnly = true)
+    public List<com.withwon.integration.ai.dto.TagItem> tags(long incidentId) {
+        List<Long> doneIds = jobs.findAllByIncidentIdAndJobTypeAndStatusOrderByIdAsc(incidentId, JobType.TAGGING, JobStatus.DONE)
+                .stream().map(AiJob::getId).toList();
+        return analyses.findAllByAiJobIdIn(doneIds).stream().max(Comparator.comparing(AiAnalysisVersion::getAiJobId))
+                .map(row -> AnalysisRows.tags(row.getAnalysisData())).orElse(List.of());
+    }
+
     /** jobs는 사건의 서류 점검 작업 전부, rows는 그중 DONE 작업의 결과 행이다. DB 없이 도는 순수 함수다. */
     static Optional<DocChecked> pickDocChecks(List<AiJob> docCheckJobs, List<AiAnalysisVersion> rows) {
         return rows.stream().max(Comparator.comparing(AiAnalysisVersion::getAiJobId))

@@ -18,6 +18,9 @@ import java.util.Set;
  */
 public final class CheckItems {
 
+    /** EMP-28 schemaVersion. 시트 "자율배상 점검 항목" 탭이 버전 없이 한 장이라 지금은 고정값이다. 탭을 바꾸면 올린다. */
+    public static final String SCHEMA_VERSION = "1";
+
     private CheckItems() {
     }
 

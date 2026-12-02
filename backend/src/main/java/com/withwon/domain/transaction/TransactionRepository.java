@@ -121,4 +121,21 @@ public interface TransactionRepository extends JpaRepository<BankTransaction, Lo
             ORDER BY t.occurred_at, t.id
             """, nativeQuery = true)
     List<OutgoingTransactionProjection> findConfirmed(@Param("incidentId") Long incidentId);
+
+    // EMP-28: 자율배상 판정(CompJudgeService.CaseTx)은 EX_FACE/EX_CARD/EX_EFIN을 거래 채널·상대 유형으로 가르기 때문에
+    // 다른 조회에는 없는 channel, counterparty_type까지 가져온다.
+    @Query(value = """
+            SELECT t.id AS transactionId,
+                   t.amount AS amount,
+                   t.occurred_at AS occurredAt,
+                   t.counterparty_account AS counterpartyAccount,
+                   t.channel AS channel,
+                   t.counterparty_type AS counterpartyType
+            FROM incident_transactions it
+            JOIN transactions t ON t.id = it.transaction_id
+            WHERE it.incident_id = :incidentId
+              AND it.review_status = 'CONFIRMED'
+            ORDER BY t.occurred_at, t.id
+            """, nativeQuery = true)
+    List<CompensationTransactionProjection> findConfirmedForCompensation(@Param("incidentId") Long incidentId);
 }
