@@ -1,0 +1,194 @@
+.compact { padding-top: 34px; }
+.compact[data-confirm] { padding-top: 38px; }
+.compact > header:first-child { margin-bottom: 22px; }
+.trail { display: block; line-height: 17px; }
+.compact > header h1, .wide > header h1 { margin-top: 7px; line-height: 38px; }
+.compact > header p, .wide > header p { margin-top: 7px; line-height: 19px; }
+
+.crumb { display: flex; flex-wrap: wrap; gap: 6px; color: var(--muted); font-weight: 400; }
+.crumb a { color: var(--blue); font-weight: 700; }
+.crumb > span { color: #91a5b9; }
+
+.compact .panel { padding: 22px 20px 22px 22px; border-color: #d5e2ef; border-radius: 14px; }
+.compact .panel h2 { line-height: 24px; margin-bottom: 15px; }
+.panel > div:not(.form), .form > div:last-child:not(.reasonField) {
+  display: grid;
+  gap: 4px;
+  padding: 9px 12px;
+  line-height: 17px;
+}
+.panel > div + div { margin-top: 15px; }
+.panel p { overflow-wrap: anywhere; white-space: pre-wrap; }
+
+.actions { gap: 20px; }
+.actions > .back { min-width: 152px; padding-inline: 10px; }
+.actions > .primary { min-width: 0; min-height: 37px; padding-inline: 17px; font-size: 14px; letter-spacing: -.22px; }
+.actions > .primary:disabled { opacity: .55; }
+.confirmBox { background: var(--surface); border-radius: 12px; padding: 22px; line-height: 17px; }
+.confirmBox p { margin-top: 8px; overflow-wrap: anywhere; white-space: pre-wrap; font-size: 16px; line-height: 19px; }
+.note { margin: 22px 0; line-height: 17px; }
+
+.form { display: grid; gap: 15px; }
+.form fieldset { min-width: 0; margin: 0; border: 0; padding: 0; }
+.form :is(legend, .reasonField > label) { padding: 0; line-height: 17px; font-weight: 700; }
+.form small { font-size: 13px; line-height: 16px; color: var(--muted); font-weight: 400; }
+.types > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 8px; }
+.types label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  min-height: 62px;
+  border: 1px solid #c9dae9;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.types label:has(input:checked) { background: #eaf3fc; border-color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); }
+.types input { margin: 0; width: 18px; height: 18px; accent-color: var(--blue); flex: 0 0 auto; }
+.types span { display: grid; gap: 3px; line-height: 17px; }
+.reasonField > label { display: block; margin-bottom: 8px; }
+.textarea { position: relative; border: 1px solid #a8bfd5; border-radius: 8px; min-height: 96px; display: grid; padding-bottom: 24px; }
+.textarea:focus-within { outline: 2px solid #2086e7; outline-offset: 2px; }
+.textarea[data-invalid] { border-color: #c6322b; box-shadow: inset 0 0 0 1px #c6322b; }
+.textarea textarea {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  resize: none;
+  min-width: 0;
+  width: 100%;
+  min-height: 70px;
+  max-height: 240px;
+  outline: 0;
+  padding: 11px 14px 0;
+  font-size: 14px;
+  line-height: 20px;
+}
+.textarea textarea::placeholder { color: var(--muted); opacity: 1; }
+.textarea > span { position: absolute; bottom: 10px; right: 14px; font-size: 12px; color: var(--muted); pointer-events: none; }
+.evidenceFields label { display: flex; align-items: center; flex-wrap: wrap; min-height: 38px; gap: 9px; cursor: pointer; }
+.evidenceFields label:first-of-type { margin-top: 4px; }
+.evidenceFields label:last-of-type { cursor: default; }
+.evidenceFields label span { color: var(--muted); }
+.evidenceFields input {
+  appearance: none;
+  flex: 0 0 auto;
+  margin: 0;
+  width: 18px;
+  height: 18px;
+  border: 1px solid #8caac6;
+  border-radius: 4px;
+  background: white;
+}
+.evidenceFields input:checked {
+  border-color: var(--blue);
+  background: var(--blue) url("/figma/refund-review/check.svg") no-repeat center;
+}
+.form .error { margin-top: 7px; color: #b92324; font-size: 13px; line-height: 17px; }
+.formNote { font-size: 13px; line-height: 19px; }
+
+.eligibility { padding-top: 12px; }
+.eligibility > header { margin-bottom: 3px; }
+.eligibility > header h1 { font-size: 24px; line-height: 42px; }
+.eligibility > header p { font-size: 13px; line-height: 21px; }
+.eligibility h2 { font-size: 20px; line-height: 29px; margin: 0; }
+.eligibility p { font-size: 13px; line-height: 20px; }
+.eligibility .related { display: flex; flex-wrap: wrap; gap: 7px; min-height: 44px; padding: 2px 3px; margin-bottom: 16px; border-radius: 10px; }
+.related a { min-width: 168px; }
+.related [aria-current] { border-color: #b1d1ec; background: #e5f2fd; }
+.related a:not(:last-child) { justify-content: flex-start; color: #16466d; padding-inline: 12px; }
+.eligibilityCase {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 70px;
+  margin-bottom: 18px;
+  padding: 9px 17px;
+  border-radius: 10px;
+}
+.eligibilityCase strong { font-size: 16px; line-height: 26px; }
+.eligibilityCase p { margin-top: 3px; }
+.eligibilityCase > span, .comparison header > span {
+  display: inline-grid;
+  place-items: center;
+  min-width: 138px;
+  min-height: 26px;
+  padding: 2px 9px;
+  border-radius: 5px;
+  background: #fff3db;
+  color: #79500b;
+  font-size: 12px;
+  text-align: center;
+  font-weight: 700;
+}
+.eligibilityColumns { display: grid; grid-template-columns: minmax(0, 340fr) minmax(0, 786fr); gap: 16px; margin-bottom: 18px; }
+.eligibilityColumns > section { min-height: 428px; padding: 14px 17px 16px; }
+.eligibilityColumns section > p { margin-top: 2px; font-size: 12px; }
+.itemList { display: grid; gap: 8px; margin-top: 8px; }
+.itemList button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  min-height: 58px;
+  padding: 8px 13px 8px 10px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: white;
+}
+.itemList button[aria-pressed=true] { background: #ebf5ff; border-color: #a8cef3; }
+.itemList span { display: grid; gap: 4px; }
+.itemList small { color: var(--muted); font-size: 12px; }
+.comparison { margin-top: 16px; }
+.comparison header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; max-width: 718px; min-height: 30px; }
+.comparison h3 { font-size: 20px; line-height: 30px; }
+.comparison header > span { min-width: 172px; background: #f3f0ff; color: #59437e; }
+.sourceGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; max-width: 704px; margin: 19px 0 24px; }
+.sourceGrid > div { min-height: 112px; border: 1px solid #d9e6f1; border-radius: 9px; background: #f4f8fc; padding: 14px 12px; }
+.sourceGrid > div:first-child { background: #ebf5ff; }
+.sourceGrid strong { display: block; margin-top: 17px; font-size: 24px; line-height: 31px; }
+.comparison > div:not(.sourceGrid) { max-width: 704px; min-height: 101px; padding: 14px; background: #f4f8fc; }
+.comparison > div:not(.sourceGrid) p { margin-top: 11px; }
+.comparison > a { margin-top: 5px; min-width: 163px; }
+.arrowButton { justify-content: space-between; gap: 12px; padding-inline: 12px; }
+.eligibility .progress { min-height: 160px; margin-bottom: 21px; padding: 11px 17px 16px; }
+.progress header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.progress header a { min-width: 152px; }
+.progress ol { display: grid; grid-template-columns: repeat(3, minmax(0, 225px) 20px) minmax(0, 225px); align-items: center; list-style: none; padding: 0; margin: 6px 0 22px; }
+.progress li:not(.stepIcon) { background: #e4f3ec; color: #17654f; border-radius: 5px; padding: 4px 8px; font-size: 12px; line-height: 18px; text-align: center; font-weight: 700; }
+.progress li:last-child { background: #e5f2fd; color: var(--blue); }
+.stepIcon { display: grid; place-items: center; }
+.eligibilityFooter { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; align-items: center; min-height: 62px; padding: 10px 17px; }
+.eligibilityFooter p { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.eligibilityFooter a:first-child { min-width: 167px; }
+.eligibilityFooter a:last-child { min-width: 177px; }
+
+.wide { padding-top: 17px; }
+.wide > header:first-child { margin-bottom: 26px; }
+.wide > header p { font-size: 14px; }
+.wide .wideColumns { gap: 18px; grid-template-columns: minmax(0, 630fr) minmax(0, 494fr); }
+.wideColumns .statusCard { gap: 4px; padding: 9px 12px 4px; }
+.statusActions { display: flex; margin-top: auto; justify-content: space-between; align-items: center; gap: 10px; }
+.statusActions b { margin: 0 5px 0 auto; }
+.statusActions a { min-width: 152px; }
+.wide .wideFooter { display: grid; grid-template-columns: 1fr 1.32fr; }
+.wideFooter > div { gap: 7px; }
+
+@media (min-width: 1051px) {
+  .compact[data-refund-framed] { position: relative; isolation: isolate; }
+  .compact[data-refund-framed]::before { content: ""; position: absolute; z-index: -1; inset: 6px -6px 23px 4px; border-radius: 14px; background: var(--canvas); }
+}
+@media (max-width: 960px) {
+  .eligibilityColumns, .wide .wideColumns { grid-template-columns: minmax(0, 1fr); }
+  .eligibilityColumns > section, .wideColumns > section { min-height: auto; }
+}
+@media (max-width: 700px) {
+  .compact, .compact[data-confirm], .eligibility, .wide { padding: 16px; }
+  .types > div, .wide .wideFooter { grid-template-columns: minmax(0, 1fr); }
+  .comparison header, .eligibilityCase { flex-wrap: wrap; }
+  .sourceGrid { gap: 9px; }
+  .sourceGrid strong { overflow-wrap: anywhere; }
+  .progress ol { grid-template-columns: repeat(3, minmax(0, 1fr) 14px) minmax(0, 1fr); }
+  .progress li:not(.stepIcon) { padding-inline: 3px; }
+}
