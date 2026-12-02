@@ -59,34 +59,34 @@ class ReviewDataServiceTest {
 
     @Test
     void 서류마다_최신_버전과_그_버전의_분류_제안을_주고_담당자가_확정한_서류는_decided다() {
-        EvidenceVersion open = latestVersion(5, 11, "OTHER", "CUSTOMER");
-        EvidenceVersion decided = latestVersion(6, 12, "POLICE_REPORT", "EMPLOYEE");
-        EvidenceVersion noSuggestion = latestVersion(7, 13, "REFUND_FORM", "CUSTOMER");
+        EvidenceVersion open = latestVersion(5, 11, "EVIDENCE", "CUSTOMER");
+        EvidenceVersion decided = latestVersion(6, 12, "INCIDENT_CONFIRMATION", "EMPLOYEE");
+        EvidenceVersion noSuggestion = latestVersion(7, 13, "RELIEF_APPLICATION", "CUSTOMER");
         when(evidences.findLatestVersions(INCIDENT)).thenReturn(List.of(open, decided, noSuggestion));
         String evidence = "[{\"evidenceVersionId\":11,\"seq\":1,\"quote\":\"사건사고사실확인원\",\"verified\":true}]";
         when(queries.classifications(INCIDENT)).thenReturn(Map.of(
-                11L, new Classified(version(21, 31, "PENDING"), new ClassifySuggestion("POLICE_REPORT", "제목이 확인원이다", "VERIFIED", evidence)),
-                12L, new Classified(version(22, 32, "PENDING"), new ClassifySuggestion("POLICE_REPORT", "제목이 확인원이다", "VERIFIED", "[]")),
+                11L, new Classified(version(21, 31, "PENDING"), new ClassifySuggestion("INCIDENT_CONFIRMATION", "제목이 확인원이다", "VERIFIED", evidence)),
+                12L, new Classified(version(22, 32, "PENDING"), new ClassifySuggestion("INCIDENT_CONFIRMATION", "제목이 확인원이다", "VERIFIED", "[]")),
                 99L, new Classified(version(23, 33, "PENDING"), new ClassifySuggestion("ID_CARD", "최신 버전이 아닌 서류", "VERIFIED", "[]"))));
 
         ReviewDataResponse response = service.get(7L, INCIDENT, "EVIDENCE");
 
         assertThat(response.evidenceFiles()).containsExactly(
-                new ReviewDataResponse.EvidenceFileItem(5, "OTHER", "CUSTOMER", 11),
-                new ReviewDataResponse.EvidenceFileItem(6, "POLICE_REPORT", "EMPLOYEE", 12),
-                new ReviewDataResponse.EvidenceFileItem(7, "REFUND_FORM", "CUSTOMER", 13));
+                new ReviewDataResponse.EvidenceFileItem(5, "EVIDENCE", "CUSTOMER", 11),
+                new ReviewDataResponse.EvidenceFileItem(6, "INCIDENT_CONFIRMATION", "EMPLOYEE", 12),
+                new ReviewDataResponse.EvidenceFileItem(7, "RELIEF_APPLICATION", "CUSTOMER", 13));
         assertThat(response.classifications()).containsExactly(
-                new ReviewDataResponse.Classification(5, 11, 21, "POLICE_REPORT", "제목이 확인원이다", "VERIFIED", evidence, false),
-                new ReviewDataResponse.Classification(6, 12, 22, "POLICE_REPORT", "제목이 확인원이다", "VERIFIED", "[]", true));
+                new ReviewDataResponse.Classification(5, 11, 21, "INCIDENT_CONFIRMATION", "제목이 확인원이다", "VERIFIED", evidence, false),
+                new ReviewDataResponse.Classification(6, 12, 22, "INCIDENT_CONFIRMATION", "제목이 확인원이다", "VERIFIED", "[]", true));
     }
 
     private static final String ISSUE_EVIDENCE = "[{\"evidenceVersionId\":10,\"seq\":3,\"quote\":\"빈 칸\",\"verified\":true}]";
 
     /** 서류 파일 5는 버전 10(옛것)과 11(최신), 파일 6은 버전 12(최신)가 있다. */
     private void givenTwoFilesWithOldVersion() {
-        EvidenceVersion old = latestVersion(5, 10, "OTHER", "CUSTOMER");
-        EvidenceVersion latest5 = latestVersion(5, 11, "OTHER", "CUSTOMER");
-        EvidenceVersion latest6 = latestVersion(6, 12, "POLICE_REPORT", "CUSTOMER");
+        EvidenceVersion old = latestVersion(5, 10, "EVIDENCE", "CUSTOMER");
+        EvidenceVersion latest5 = latestVersion(5, 11, "EVIDENCE", "CUSTOMER");
+        EvidenceVersion latest6 = latestVersion(6, 12, "INCIDENT_CONFIRMATION", "CUSTOMER");
         when(evidences.findLatestVersions(INCIDENT)).thenReturn(List.of(latest5, latest6));
         when(evidences.findAllVersions(INCIDENT)).thenReturn(List.of(old, latest5, latest6));
     }

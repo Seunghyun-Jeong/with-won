@@ -63,7 +63,7 @@ import tools.jackson.databind.json.JsonMapper;
  * 처리 순서는 텍스트 추출(OCR, PDF 텍스트 레이어) → 마스킹(코드) → 분석 작업 넷(LLM: 타임라인, 요약, 서류 점검, 태깅)이다.
  * 코드 검증은 각 작업 서비스가, 담당자 확정은 사람이 한다.
  *
- * <p>서류 분류(CLASSIFY, 직원-5)는 분석 넷과 따로 돈다. 서류 버전 하나의 READ가 성공하면 그 서류가 기타 증빙(OTHER)이고 담당자가 고친 적이 없을 때 READ와 같은 트랜잭션에서
+ * <p>서류 분류(CLASSIFY, 직원-5)는 분석 넷과 따로 돈다. 서류 버전 하나의 READ가 성공하면 그 서류가 기타 증빙(EVIDENCE)이고 담당자가 고친 적이 없을 때 READ와 같은 트랜잭션에서
  * 작업을 만든다. 분석 넷은 분류를 기다리지 않는다(분류는 종류를 제안할 뿐 분석 입력을 바꾸지 않는다). 마스킹된 줄이 하나도 없는 서류는 분석 입력 고르기(select)와 같은 규칙으로
  * 작업을 만들지 않는다. READ가 끝난 서류 버전의 마스킹된 줄은 바뀌지 않아 돌 때 다시 검사하지 않는다. 돌기 전에 담당자가 종류를 고쳤으면 LLM을 부르지 않고 DONE으로 끝내며
  * 결과 행은 만들지 않는다(사람의 결정이 먼저). 결과는 서류 종류 제안이라 evidence_files.document_type을 바꾸지 않는다(ClassifyService).
@@ -434,7 +434,7 @@ public class AiJobService {
                 "evidence_version:" + evidenceVersionId, result.ocrCalls())));
     }
 
-    // ---- 분류: 기타 증빙(OTHER) 서류 버전 하나의 종류를 제안한다 ----
+    // ---- 분류: 기타 증빙(EVIDENCE) 서류 버전 하나의 종류를 제안한다 ----
 
     /** 서류 버전이 분류 대상이고 마스킹된 줄이 하나라도 있을 때만 만든다. 같은 key의 작업이 있으면 만들지 않는다. */
     static boolean needsClassify(String documentType, String classificationSource, List<String> maskedTexts) {

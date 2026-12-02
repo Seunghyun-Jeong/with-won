@@ -233,20 +233,20 @@ class AnalysisRowsTest {
         FindingText reason = new FindingText("[피해자]의 확인원", "김우리의 확인원", EvidenceStatus.VERIFIED,
                 List.of(new Evidence(2L, "피해일시", true), new Evidence(9L, "없는 번호", false)), List.of(), List.of());
 
-        String data = AnalysisRows.classifyData("classify-v1", "fake-1", 10, new ClassifyResult(DocumentType.POLICE_REPORT, reason,
+        String data = AnalysisRows.classifyData("classify-v1", "fake-1", 10, new ClassifyResult(DocumentType.INCIDENT_CONFIRMATION, reason,
                 null, List.of()), table);
 
         JsonNode json = JsonMapper.shared().readTree(data);
         assertThat(json.path("type").stringValue()).isEqualTo("CLASSIFY");
         assertThat(json.path("promptVersion").stringValue()).isEqualTo("classify-v1");
         assertThat(json.path("evidenceVersionIds").get(0).longValue()).isEqualTo(10);
-        assertThat(json.path("documentType").stringValue()).isEqualTo("POLICE_REPORT");
+        assertThat(json.path("documentType").stringValue()).isEqualTo("INCIDENT_CONFIRMATION");
         assertThat(json.path("reason").path("text").stringValue()).isEqualTo("[피해자]의 확인원");
         assertThat(json.path("reason").path("evidence").get(0).path("seq").intValue()).isEqualTo(3);
         assertThat(json.path("reason").path("evidence").get(1).path("seq").isNull()).isTrue();
 
         ClassifySuggestion suggestion = AnalysisRows.classification(data);
-        assertThat(suggestion.documentType()).isEqualTo("POLICE_REPORT");
+        assertThat(suggestion.documentType()).isEqualTo("INCIDENT_CONFIRMATION");
         assertThat(suggestion.reason()).isEqualTo("김우리의 확인원");
         assertThat(suggestion.status()).isEqualTo("VERIFIED");
         assertThat(JsonMapper.shared().readTree(suggestion.evidence()).get(0).path("evidenceVersionId").longValue()).isEqualTo(10);
