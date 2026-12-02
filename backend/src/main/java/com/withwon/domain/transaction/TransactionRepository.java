@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 
 public interface TransactionRepository extends JpaRepository<BankTransaction, Long> {
@@ -89,4 +90,35 @@ public interface TransactionRepository extends JpaRepository<BankTransaction, Lo
             ORDER BY t.occurred_at, t.id
             """, nativeQuery = true)
     List<OutgoingTransactionProjection> findSelectedOutgoing(@Param("incidentId") Long incidentId);
+
+    // EMP-21: 확정하려는 거래가 그 사건 고객 소유의 출금 거래인지 검증하면서 금액도 같이 가져온다.
+    @Query(value = """
+            SELECT t.id AS transactionId,
+                   t.amount AS amount,
+                   t.occurred_at AS occurredAt,
+                   t.counterparty_bank AS counterpartyBank,
+                   t.counterparty_account AS counterpartyAccount
+            FROM transactions t
+            JOIN accounts a ON a.id = t.account_id
+            WHERE t.id IN (:transactionIds)
+              AND a.customer_id = :customerId
+              AND t.direction = 'OUT'
+            """, nativeQuery = true)
+    List<OutgoingTransactionProjection> findByIdsAndCustomer(
+            @Param("transactionIds") Collection<Long> transactionIds, @Param("customerId") Long customerId);
+
+    // EMP-21: 확정된 거래 목록과 금액. confirmedDamageAmount 합산에 쓴다.
+    @Query(value = """
+            SELECT t.id AS transactionId,
+                   t.amount AS amount,
+                   t.occurred_at AS occurredAt,
+                   t.counterparty_bank AS counterpartyBank,
+                   t.counterparty_account AS counterpartyAccount
+            FROM incident_transactions it
+            JOIN transactions t ON t.id = it.transaction_id
+            WHERE it.incident_id = :incidentId
+              AND it.review_status = 'CONFIRMED'
+            ORDER BY t.occurred_at, t.id
+            """, nativeQuery = true)
+    List<OutgoingTransactionProjection> findConfirmed(@Param("incidentId") Long incidentId);
 }
