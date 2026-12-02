@@ -7,6 +7,7 @@ type ScreenLayoutProps = {
   largeTitle?: boolean
   variant?: 'home' | 'menu' | 'submission'
   onBack?: () => void
+  backIcon?: ReactNode
   headerAction?: ReactNode
   footer?: ReactNode
   mainRef?: Ref<HTMLElement>
@@ -33,6 +34,7 @@ export function ScreenLayout({
   largeTitle,
   variant,
   onBack,
+  backIcon,
   headerAction,
   footer,
   mainRef,
@@ -84,7 +86,7 @@ export function ScreenLayout({
               onClick={onBack ?? back}
               className={`absolute flex size-11 items-center justify-center rounded-xl focus-visible:ring-2 focus-visible:ring-blue-600 ${isSubmission ? 'left-[clamp(8px,3vw,13px)]' : 'left-2'}`}
             >
-              <Icon name="back" size={21} />
+              {backIcon ?? <Icon name="back" size={21} />}
             </button>
             {isSubmission ? (
               <Logo />

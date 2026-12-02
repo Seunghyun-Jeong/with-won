@@ -1,34 +1,43 @@
 import { useState, type ReactNode } from 'react'
 import {
-  evidenceDocuments,
   selectedTransactions,
   transactions,
   won,
   type Draft,
+  type SaveApplicationDraft,
 } from '@/application'
 import { useNavigation } from '@/navigation'
 import { demandAccounts } from '@/screens/bank/demoAccounts'
+import { ApplicationPrivacyConsentScreen } from './ApplicationPrivacyConsentScreen'
 import { ApplicationStepLayout, applicationButton } from './ApplicationStepLayout'
+import { DocumentSubmissionFlow } from './DocumentSubmissionFlow'
+import { FieldInput } from './DocumentForm'
+import { ApplicationDatePicker } from './ApplicationDatePicker'
+import {
+  awarenessDateHelp,
+  awarenessDateIssue,
+  awarenessDateLabel,
+  compensationDateIssue,
+  earliestAwarenessDate,
+  validApplicationDate,
+} from './applicationDates'
+import { demoApplicant, earlierFields, type TestPackages } from './submissionDocuments'
 
 type ApplyScreenProps = {
   draft: Draft
   update: (value: Partial<Draft>) => void
-  save: () => void
-  submitApplication: () => void
-  chooseFile: (target: string) => void
+  save: SaveApplicationDraft
+  submitApplication: (packages: TestPackages, transactionCount: number, total: number) => void
+  submitted: TestPackages
   phone: string
 }
 
 const titles = [
   '피해금이 빠져나간 계좌를 선택해 주세요',
   '피해 거래를 선택해 주세요',
-  '사기이용계좌를 확인해 주세요',
-  '피해자 정보를 확인해 주세요',
+  '사기이용계좌와 피해자 정보를 확인해 주세요',
   '피해 경위를 작성해 주세요',
   '환급받을 계좌를 선택해 주세요',
-  '증빙서류를 첨부해 주세요',
-  '신청 내용을 마지막으로 확인해 주세요',
-  '전자서명하고 신청서를 제출해 주세요',
 ]
 
 const panel = 'rounded-xl bg-[#f4f5f7] p-4'
@@ -38,7 +47,6 @@ const focus =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#126ac0]'
 const field =
   'mt-2 block min-h-11 w-full min-w-0 rounded-[10px] border border-[#d9dee4] bg-white px-3 py-2.5 text-base font-normal focus:border-[#2086e7] focus:outline-2 focus:outline-[#2086e7]'
-const action = `min-h-11 shrink-0 rounded-[10px] px-3 text-sm font-semibold text-[#0864ba] hover:bg-[#edf5fd] ${focus}`
 const choiceCard =
   'flex items-center gap-3 rounded-[10px] border-2 border-[#d9dee4] bg-white px-3.5 py-3 has-checked:border-[#2086e7] has-checked:bg-[#edf5fd]'
 const refundAccounts = demandAccounts.filter((account) => !account.status)
@@ -91,41 +99,16 @@ function DetailList({ items }: { items: readonly (readonly [string, ReactNode])[
   )
 }
 
-function ReviewSection({
-  title,
-  edit,
-  children,
-}: {
-  title: string
-  edit?: () => void
-  children: ReactNode
-}) {
-  return (
-    <section className={panel}>
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <h3 className={sectionTitle}>{title}</h3>
-        {edit && (
-          <button type="button" className={action} aria-label={`${title} 수정`} onClick={edit}>
-            수정
-          </button>
-        )}
-      </div>
-      {children}
-    </section>
-  )
-}
-
 export function ApplyScreen({
   draft,
   update,
   save,
   submitApplication,
-  chooseFile,
+  submitted,
   phone,
 }: ApplyScreenProps) {
   const { back, setModal } = useNavigation()
-  const [editing, setEditing] = useState(false)
-  const [agreed, setAgreed] = useState(false)
+  const [victimConfirmed, setVictimConfirmed] = useState(false)
   const { step } = draft
   const selected = selectedTransactions(draft)
   const total = selected.reduce((sum, entry) => sum + entry.amount, 0)
@@ -135,64 +118,49 @@ export function ApplyScreen({
   const recipients = [...new Set(selected.map((entry) => entry.recipient))]
   const debitAccount = demandAccounts.find(({ number }) => number === draft.debitAccount)
   const refundAccount = refundAccounts.find(({ number }) => number === draft.refundAccount)
+  const { documents } = draft
   const applicant = [
-    ['이름', '김다은'],
-    ['생년월일', '1993. 04. 12.'],
-    ['주소', '서울특별시 중구 소공로 51'],
-    ['연락처', phone],
+    ['이름', documents.values.name ?? demoApplicant.name],
+    ['생년월일', documents.values.birth ?? demoApplicant.birth],
+    ['주소', documents.values.address ?? demoApplicant.address],
+    ['연락처', documents.values.mobile ?? phone],
   ] as const
-  const evidence = evidenceDocuments.filter(({ name }) => draft.files[name])
-  const hasIncident = !!draft.incident && !!draft.story.trim()
-  const hasRequiredEvidence = evidenceDocuments.every(
-    ({ name, required }) => !required || draft.files[name],
-  )
-  const readyToSubmit =
-    !!debitAccount && selected.length > 0 && hasIncident && !!refundAccount && hasRequiredEvidence
+  const occurrenceDate = documents.values.occurrenceDate ?? documents.earlier.occurrenceDate ?? draft.occurrenceDate
+  const incident = (documents.values.incident ?? documents.earlier.incident ?? draft.incident).slice(0, 10)
+  const awarenessMin = earliestAwarenessDate(occurrenceDate, selected)
+  const awarenessIssue = awarenessDateIssue(incident, awarenessMin)
+  const story = documents.values.story ?? draft.story
+  const hasIncident = validApplicationDate(occurrenceDate) && validApplicationDate(incident, awarenessMin) && Boolean(story.trim())
+  const compensationIssue = compensationDateIssue(occurrenceDate, incident)
   const stageReady = [
     !!debitAccount,
     selected.length > 0,
-    recipients.length > 0,
-    true,
+    recipients.length > 0 && victimConfirmed,
     hasIncident,
     !!refundAccount,
-    hasRequiredEvidence,
-    readyToSubmit,
-    readyToSubmit && agreed,
-  ][step - 2]
+  ][step - 3]
 
-  function edit(next: number) {
-    setEditing(true)
-    update({ step: next })
-  }
-
-  function returnToReview() {
-    setEditing(false)
-    update({ step: 9 })
-  }
-
-  function advance() {
-    if (step === 10) submitApplication()
-    else if (editing && step >= 4) returnToReview()
-    else update({ step: step + 1 })
-  }
-
-  function previous() {
-    if (editing) returnToReview()
-    else {
-      setAgreed(false)
-      back()
-    }
-  }
-
-  function removeFile(name: string) {
-    const files = { ...draft.files }
-    delete files[name]
-    update({ files })
+  function updateEarlier(key: string, value: string) {
+    if (key === 'incident' && value === incident) return
+    const values = { ...documents.values }
+    delete values[key]
+    if (key === 'incident') values.incidentTime = ''
+    update({
+      documents: {
+        ...documents,
+        values,
+        earlier: { ...documents.earlier, [key]: value },
+        questionnaireConfirmed: ['checkedAt', 'checkChannel', 'bankCheck'].includes(key)
+          ? undefined
+          : documents.questionnaireConfirmed,
+      },
+      ...(key === 'occurrenceDate' || key === 'incident' || key === 'story' || key === 'notes' ? { [key]: value } : {}),
+    })
   }
 
   function renderStep() {
     switch (step) {
-      case 2:
+      case 3:
         return (
           <fieldset className="space-y-2.5">
             <legend className={`mb-4 ${sectionTitle}`}>내 출금계좌</legend>
@@ -210,7 +178,7 @@ export function ApplyScreen({
             ))}
           </fieldset>
         )
-      case 3:
+      case 4:
         return (
           <div className="space-y-4">
             <fieldset className="space-y-2.5">
@@ -258,54 +226,78 @@ export function ApplyScreen({
             </div>
           </div>
         )
-      case 4:
-        return (
-          <div className="space-y-3">
-            <p className={description}>선택한 피해금이 입금된 상대 계좌예요.</p>
-            {recipients.map(({ bank, account }) => (
-              <div key={account} className={panel}>
-                <DetailList
-                  items={[
-                    ['상대 금융회사', bank],
-                    ['계좌번호', account],
-                  ]}
-                />
-              </div>
-            ))}
-          </div>
-        )
       case 5:
         return (
-          <div className="space-y-3">
-            <p className={description}>신청서에 들어갈 정보예요. 등록된 정보를 확인해 주세요.</p>
-            <div className={panel}>
-              <DetailList items={applicant} />
-            </div>
+          <div className="space-y-5">
+            <section aria-labelledby="recipient-heading" className="space-y-2">
+              <h3 id="recipient-heading" className={sectionTitle}>사기이용계좌 정보</h3>
+              <p className={description}>선택한 피해금이 입금된 상대 계좌예요.</p>
+              {recipients.map(({ bank, account }) => (
+                <div key={account} className={panel}>
+                  <DetailList
+                    items={[
+                      ['상대 금융회사', bank],
+                      ['계좌번호', account],
+                    ]}
+                  />
+                </div>
+              ))}
+            </section>
+            <section aria-labelledby="victim-heading" className="space-y-2">
+              <h3 id="victim-heading" className={sectionTitle}>피해자 정보</h3>
+              <p className={description}>신청서에 들어갈 정보예요. 등록된 정보를 확인해 주세요.</p>
+              <div className={panel}>
+                <DetailList items={applicant} />
+              </div>
+              <label className={`${choiceCard} min-h-13`}>
+                <input
+                  type="checkbox"
+                  checked={victimConfirmed}
+                  onChange={(event) => setVictimConfirmed(event.target.checked)}
+                  className={`size-5 shrink-0 accent-[#1975ce] ${focus}`}
+                />
+                <span className="text-sm font-semibold break-keep">위 피해자 정보가 맞아요</span>
+              </label>
+            </section>
           </div>
         )
       case 6:
         return (
           <div className="space-y-6">
-            <label className={`block ${sectionTitle}`}>
-              최초 피해 인지 일시
-              <input
-                type="datetime-local"
+            <div className={sectionTitle}>
+              <p>사고 발생일 · 필수</p>
+              <ApplicationDatePicker
+                label="사고 발생일"
                 required
                 className={field}
-                value={draft.incident}
-                onChange={(event) => update({ incident: event.target.value })}
+                value={occurrenceDate}
+                onChange={(value) => updateEarlier('occurrenceDate', value)}
               />
-            </label>
+            </div>
+            <div className={sectionTitle}>
+              <p>{awarenessDateLabel} · 필수</p>
+              <ApplicationDatePicker
+                label={awarenessDateLabel}
+                required
+                className={field}
+                min={awarenessMin}
+                value={incident}
+                onChange={(value) => updateEarlier('incident', value)}
+              />
+              <p className={`mt-2 font-normal ${description}`}>{awarenessDateHelp}</p>
+              {awarenessIssue && <p role="alert" className="mt-2 text-sm break-keep text-[#a23a19]">{awarenessIssue}</p>}
+            </div>
+            {compensationIssue && <p role="status" className="text-sm break-keep text-[#a23a19]">{compensationIssue}</p>}
             <label className={`block ${sectionTitle}`}>
-              피해 경위
+              피해 경위 · 필수
               <textarea
                 rows={5}
                 required
                 maxLength={2000}
                 className={field}
-                value={draft.story}
-                onChange={(event) => update({ story: event.target.value })}
-                placeholder="어떤 연락을 받았고 어떤 경위로 이체했는지 작성해 주세요."
+                value={story}
+                onChange={(event) => updateEarlier('story', event.target.value)}
+                placeholder="어떤 연락을 받았고 거래를 어떻게 알게 됐는지 작성해 주세요."
               />
             </label>
             <label className={`block ${sectionTitle}`}>
@@ -314,10 +306,24 @@ export function ApplyScreen({
                 rows={3}
                 maxLength={1000}
                 className={field}
-                value={draft.notes}
-                onChange={(event) => update({ notes: event.target.value })}
+                value={documents.values.notes ?? draft.notes}
+                onChange={(event) => updateEarlier('notes', event.target.value)}
               />
             </label>
+            <details className={panel}>
+              <summary className="cursor-pointer text-sm font-bold">신고 및 거래 확인 정보 (선택)</summary>
+              <div className="mt-4 space-y-4">
+                <p className={description}>입력한 내용은 신청서와 문진표에 반영돼요. 서류 작성 화면에서도 입력할 수 있어요.</p>
+                {earlierFields.map((item) => (
+                  <FieldInput
+                    key={item.key}
+                    item={{ ...item, optional: true }}
+                    value={documents.values[item.key] ?? documents.earlier[item.key] ?? ''}
+                    onChange={(value) => updateEarlier(item.key, value)}
+                  />
+                ))}
+              </div>
+            </details>
           </div>
         )
       case 7:
@@ -338,148 +344,34 @@ export function ApplyScreen({
             ))}
           </fieldset>
         )
-      case 8:
-        return (
-          <div className="space-y-3">
-            <p className={description}>
-              JPG·PNG는 10MB, PDF는 20MB까지 첨부할 수 있어요. 미리보기에는 파일 이름과 크기만
-              저장돼요.
-            </p>
-            {evidenceDocuments.map(({ name, required }) => (
-              <section key={name} className={panel}>
-                <div className="flex flex-wrap items-center justify-between gap-x-2">
-                  <div className="min-w-0">
-                    <h3 className={sectionTitle}>{name}</h3>
-                    <p className={description}>{required ? '필수' : '제출을 요청받은 경우'}</p>
-                  </div>
-                  <button
-                    type="button"
-                    className={action}
-                    aria-label={`${name} ${draft.files[name] ? '교체' : '첨부'}`}
-                    onClick={() => chooseFile(name)}
-                  >
-                    {draft.files[name] ? '교체' : '첨부'}
-                  </button>
-                </div>
-                {draft.files[name] && (
-                  <div className="mt-2 flex items-center justify-between gap-2 border-t border-[#d9dee4] pt-2">
-                    <p className={`min-w-0 [overflow-wrap:anywhere] ${description}`}>
-                      {draft.files[name]}
-                    </p>
-                    <button
-                      type="button"
-                      className={action}
-                      aria-label={`${name} 삭제`}
-                      onClick={() => removeFile(name)}
-                    >
-                      삭제
-                    </button>
-                  </div>
-                )}
-              </section>
-            ))}
-          </div>
-        )
-      case 9:
-        return (
-          <div className="space-y-3">
-            <ReviewSection title="피해 출금계좌" edit={() => edit(2)}>
-              <p className={description}>
-                {debitAccount
-                  ? `${debitAccount.title} · ${debitAccount.number}`
-                  : '선택한 계좌가 없어요.'}
-              </p>
-            </ReviewSection>
-            <ReviewSection title="피해 거래 및 사기이용계좌" edit={() => edit(3)}>
-              <DetailList items={[[`피해 거래 ${selected.length}건`, won(total)]]} />
-              <ul className={`mt-2 space-y-2 ${description}`}>
-                {selected.map((entry) => (
-                  <li key={`${entry.date}-${entry.time}`}>
-                    <p>
-                      {entry.date.replace(/-/g, '.')} {entry.time} · {won(entry.amount)}
-                    </p>
-                    <p>
-                      {entry.recipient.bank} {entry.recipient.account}
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            </ReviewSection>
-            <ReviewSection title="피해자 정보">
-              <DetailList items={applicant} />
-            </ReviewSection>
-            <ReviewSection title="피해 경위" edit={() => edit(6)}>
-              <DetailList
-                items={[['최초 피해 인지', draft.incident.replace('T', ' ') || '미입력']]}
-              />
-              <p className={`mt-2 whitespace-pre-wrap [overflow-wrap:anywhere] ${description}`}>
-                {draft.story || '작성한 피해 경위가 없어요.'}
-              </p>
-              {draft.notes && (
-                <p className={`mt-2 whitespace-pre-wrap [overflow-wrap:anywhere] ${description}`}>
-                  기타 참고사항 · {draft.notes}
-                </p>
-              )}
-            </ReviewSection>
-            <ReviewSection title="환급받을 계좌" edit={() => edit(7)}>
-              <p className={description}>
-                {refundAccount
-                  ? `${refundAccount.title} · ${refundAccount.number}`
-                  : '선택한 계좌가 없어요.'}
-              </p>
-            </ReviewSection>
-            <ReviewSection title="증빙서류" edit={() => edit(8)}>
-              {evidence.length ? (
-                <DetailList items={evidence.map(({ name }) => [name, draft.files[name]])} />
-              ) : (
-                <p className={description}>첨부한 서류가 없어요.</p>
-              )}
-            </ReviewSection>
-          </div>
-        )
-      case 10:
-        return (
-          <div className="space-y-4">
-            <div className={panel}>
-              <DetailList
-                items={[
-                  ['신청인', applicant[0][1]],
-                  [`피해 거래 ${selected.length}건`, won(total)],
-                  ['증빙서류', `${evidence.length}건`],
-                ]}
-              />
-            </div>
-            <label className={`${choiceCard} min-h-12`}>
-              <input
-                type="checkbox"
-                checked={agreed}
-                onChange={(event) => setAgreed(event.target.checked)}
-                className={`size-5 shrink-0 accent-[#1975ce] ${focus}`}
-              />
-              <span className="text-sm font-semibold break-keep">
-                신청 내용을 확인했으며 전자서명에 동의해요.
-              </span>
-            </label>
-            <p className={description}>
-              미리보기용 전자서명이에요. 신청 내역은 이 브라우저에 저장돼요.
-            </p>
-          </div>
-        )
     }
+  }
+
+  if (step === 2 || !draft.privacyConsent) {
+    return (
+      <ApplicationPrivacyConsentScreen
+        accepted={draft.privacyConsent}
+        onContinue={() => update({ privacyConsent: true, step: Math.max(3, step) })}
+      />
+    )
+  }
+
+  if (step >= 8) {
+    return <DocumentSubmissionFlow draft={draft} phone={phone} update={update} save={save} submitted={submitted} onSubmit={submitApplication} />
   }
 
   return (
     <ApplicationStepLayout
       step={step}
-      title={titles[step - 2]}
-      onBack={previous}
+      title={titles[step - 3]}
+      onBack={back}
       onExit={() => setModal('exit')}
       footer={
         <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2.5">
           <button
             type="button"
             className={`min-h-13 rounded-[14px] border border-[#cbd9e7] bg-white px-3.5 py-2 text-sm font-bold whitespace-nowrap text-[#345071] hover:bg-[#f4f8fe] ${focus}`}
-            onClick={save}
+            onClick={() => save()}
           >
             임시 저장
           </button>
@@ -487,9 +379,12 @@ export function ApplyScreen({
             type="button"
             className={applicationButton}
             disabled={!stageReady}
-            onClick={advance}
+            onClick={() => {
+              if (step === 5) setVictimConfirmed(false)
+              update({ step: step + 1 })
+            }}
           >
-            {step === 10 ? '전자서명하고 제출' : editing && step >= 4 ? '확인하고 돌아가기' : '다음'}
+            {step === 7 ? '서류 준비하기' : '다음'}
           </button>
         </div>
       }

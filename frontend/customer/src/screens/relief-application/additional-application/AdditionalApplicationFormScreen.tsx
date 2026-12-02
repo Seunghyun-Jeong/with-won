@@ -2,6 +2,8 @@ import { ScreenLayout } from '@/components/ScreenLayout'
 import { button, field, Card, Notice, Heading } from '@/components/ui'
 import { type Draft } from '@/application'
 import { useNavigation } from '@/navigation'
+import { ApplicationDatePicker } from '../application/ApplicationDatePicker'
+import { compensationDateIssue, compensationStartDate, validApplicationDate } from '../application/applicationDates'
 
 type AdditionalApplicationFormScreenProps = {
   draft: Draft
@@ -15,13 +17,16 @@ export function AdditionalApplicationFormScreen({
   save,
 }: AdditionalApplicationFormScreenProps) {
   const { go } = useNavigation()
+  const compensationIssue = compensationDateIssue(draft.occurrenceDate, draft.incident)
+  const valid = validApplicationDate(draft.occurrenceDate, compensationStartDate)
+    && validApplicationDate(draft.incident) && Boolean(draft.story.trim()) && !compensationIssue
   return (
     <ScreenLayout
       title="추가 절차 작성"
       footer={
         <button
           className={button}
-          disabled={!draft.story.trim() || !draft.incident}
+          disabled={!valid}
           onClick={() => go('additionalReview')}
         >
           추가 신청 확인
@@ -37,16 +42,29 @@ export function AdditionalApplicationFormScreen({
           <Notice title="기존 제출 자료 · 읽기 전용">
             이미 제출한 거래와 필수 서류를 그대로 사용해요.
           </Notice>
-          <label className="block text-sm font-bold">
-            최초 사고 인지 일시 · 필수
-            <input
-              type="datetime-local"
-              aria-label="최초 사고 인지 일시"
-              value={draft.incident}
-              onChange={(e) => update({ incident: e.target.value })}
+          <div className="text-sm font-bold">
+            <p>사고 발생일 · 필수</p>
+            <ApplicationDatePicker
+              label="사고 발생일"
+              value={draft.occurrenceDate}
+              min={compensationStartDate}
+              onChange={(occurrenceDate) => update({ occurrenceDate })}
               className={field}
+              required
             />
-          </label>
+          </div>
+          <div className="text-sm font-bold">
+            <p>최초 사고 인지 일시 · 필수</p>
+            <ApplicationDatePicker
+              label="최초 사고 인지 일시"
+              type="datetime-local"
+              value={draft.incident}
+              onChange={(incident) => update({ incident })}
+              className={field}
+              required
+            />
+          </div>
+          {compensationIssue && <p role="status" className="text-sm break-keep text-[#a23a19]">{compensationIssue}</p>}
           <label className="block text-sm font-bold">
             사고 경위 · 필수
             <textarea

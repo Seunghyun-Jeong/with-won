@@ -8,6 +8,7 @@ export const applicationButton =
 
 type ApplicationStepLayoutProps = {
   step: number
+  screenKey?: string
   title: string
   footer: ReactNode
   onBack?: () => void
@@ -17,6 +18,7 @@ type ApplicationStepLayoutProps = {
 
 export function ApplicationStepLayout({
   step,
+  screenKey,
   title,
   footer,
   onBack,
@@ -25,12 +27,14 @@ export function ApplicationStepLayout({
 }: ApplicationStepLayoutProps) {
   const content = useRef<HTMLElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
+  const completed = step === steps.length
+  const documentStep = step >= 8 && !completed
 
   useEffect(() => {
     if (step === 1) return
     content.current?.scrollTo({ top: 0 })
     heading.current?.focus({ preventScroll: true })
-  }, [step])
+  }, [step, screenKey])
 
   return (
     <ScreenLayout
@@ -38,6 +42,17 @@ export function ApplicationStepLayout({
       variant="menu"
       mainRef={content}
       onBack={onBack}
+      hideScrollbar={completed}
+      backIcon={
+        completed ? (
+          <img
+            src={`${import.meta.env.BASE_URL}images/history/application-back.svg`}
+            width={21}
+            height={21}
+            alt=""
+          />
+        ) : undefined
+      }
       headerAction={
         onExit && (
           <button
@@ -56,9 +71,10 @@ export function ApplicationStepLayout({
         <div className="flex items-center gap-2.5">
           <p
             aria-hidden="true"
-            className="shrink-0 text-sm font-bold tabular-nums text-[#424b53]"
+            className={`shrink-0 text-sm font-bold tabular-nums text-[#424b53] ${completed ? 'min-w-14 leading-[1.5]' : ''}`}
           >
-            {String(step).padStart(2, '0')} <span className="text-[#68727b]">/ {steps.length}</span>
+            {String(step).padStart(2, '0')}{' '}
+            <span className={completed ? undefined : 'text-[#68727b]'}>/ {steps.length}</span>
           </p>
           <progress
             aria-label="피해구제 신청 진행률"
@@ -71,7 +87,7 @@ export function ApplicationStepLayout({
         <h2
           ref={heading}
           tabIndex={-1}
-          className="mt-8 mb-8 text-[25px] leading-snug font-extrabold tracking-[-0.025em] break-keep outline-none"
+          className={`text-[25px] break-keep outline-none ${documentStep ? 'mt-5 mb-4' : 'mt-8 mb-8'} ${completed ? 'leading-[1.37] font-bold' : 'leading-snug font-extrabold tracking-[-0.025em]'}`}
         >
           {title}
         </h2>

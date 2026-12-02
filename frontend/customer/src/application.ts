@@ -1,41 +1,65 @@
 import { configureStore, createSlice, type PayloadAction } from '@reduxjs/toolkit'
 import { demandAccounts, stoppedAccount } from './screens/bank/demoAccounts'
+import type { DocumentDraft, TestPackages } from './screens/relief-application/application/submissionDocuments'
+
+export const procedureNames = {
+  refund: '피해금 환급',
+  compensation: '자율배상',
+} as const
+
+export type Procedure = keyof typeof procedureNames
+
+export const applicationProcedures = ['refund', 'compensation'] as const satisfies readonly Procedure[]
+export const applicationProcedureLabel = applicationProcedures.map((id) => procedureNames[id]).join(' · ')
 
 type Draft = {
   step: number
-  procedures: string[]
+  privacyConsent: boolean
+  procedures: typeof applicationProcedures
   debitAccount: string
   refundAccount: string
   transactions: number[]
+  occurrenceDate: string
   incident: string
   story: string
   notes: string
-  files: Record<string, string>
   confirmed: boolean
+  documents: DocumentDraft
 }
 
 type Submission = {
   submittedAt: string | null
   receiptNumber?: string
+  testPackages?: TestPackages
   summary?: {
     procedures: string[]
     transactionCount: number
     total: number
     documentCount: number
   }
+  form?: {
+    incident: string
+    story: string
+    directTransfer?: 'yes' | 'no'
+    evidence: { title: string; name: string }[]
+  }
 }
+
+const emptyDocuments: DocumentDraft = { values: {}, earlier: {}, attachments: {}, supplements: {} }
 
 const initialDraft: Draft = {
   step: 2,
-  procedures: ['환급'],
+  privacyConsent: false,
+  procedures: applicationProcedures,
   debitAccount: '',
   refundAccount: '',
   transactions: [],
-  incident: '2026-11-18T14:40',
+  occurrenceDate: '',
+  incident: '',
   story: '',
   notes: '',
-  files: {},
   confirmed: false,
+  documents: emptyDocuments,
 }
 
 const slice = createSlice({
@@ -43,7 +67,10 @@ const slice = createSlice({
   initialState: initialDraft,
   reducers: {
     update: (state, action: PayloadAction<Partial<Draft>>) => ({ ...state, ...action.payload }),
-    reset: () => ({ ...initialDraft }),
+    reset: (_state, action: PayloadAction<string>) => ({
+      ...initialDraft,
+      documents: { ...emptyDocuments, submissionId: action.payload },
+    }),
   },
 })
 
@@ -51,27 +78,21 @@ const store = configureStore({ reducer: { application: slice.reducer } })
 
 const steps = [
   '신청 자격 확인',
+  '개인정보 수집·이용 동의',
   '피해 출금계좌 선택',
   '피해 거래 선택',
-  '사기이용계좌 확인',
-  '피해자 정보 확인',
+  '사기이용계좌 및 피해자 정보 확인',
   '피해 경위 작성',
   '환급받을 계좌 확인',
-  '증빙서류 첨부',
+  '서류 준비',
   '신청 내용 최종 확인',
   '전자서명 및 제출',
-  '접수 완료',
-] as const
-
-const evidenceDocuments = [
-  { name: '신분증 사본', required: true },
-  { name: '사건사고사실확인원', required: false },
-  { name: '본인서명사실확인서', required: false },
+  '신청 완료',
 ] as const
 
 type Transaction = {
   amount: number
-  time: string
+  time?: string
   date: string
   account: string
   recipient: { bank: string; account: string }
@@ -98,12 +119,25 @@ const transactions: Transaction[] = [
   },
 ]
 
-function restoreDraft(saved: Partial<Draft>): Draft {
+function restoreDraft(saved: Partial<Draft> & { files?: Record<string, string> }): Draft {
+  const legacy = saved.privacyConsent === undefined
+  const savedStep = saved.debitAccount === undefined ? 2 : (saved.step ?? 2)
+
   return {
     ...initialDraft,
     ...saved,
-    step: saved.debitAccount === undefined ? 2 : (saved.step ?? 2),
+    procedures: applicationProcedures,
+    step: legacy && savedStep < 5 ? savedStep + 1 : Math.min(savedStep, saved.documents ? 9 : 8),
+    privacyConsent: saved.privacyConsent === true,
     debitAccount: saved.debitAccount ?? transactions[saved.transactions?.[0] ?? -1]?.account ?? '',
+    incident: !saved.documents && saved.incident === '2026-11-18T14:40' && !saved.story
+      ? ''
+      : saved.incident ?? '',
+    documents: {
+      ...emptyDocuments,
+      legacyAttachmentNames: { id: saved.files?.['신분증 사본'], police: saved.files?.['사건사고사실확인원'] },
+      ...saved.documents,
+    },
   }
 }
 
@@ -114,6 +148,8 @@ function selectedTransactions(draft: Draft) {
 }
 
 const won = (amount: number) => `${amount.toLocaleString('ko-KR')}원`
+export const displayReceiptNumber = (number: string) => number.replace(/^WO-TEST-/, 'WO-')
+export type SaveApplicationDraft = (next?: Draft, showConfirmation?: boolean) => boolean
 
 function recentSubmissions(submissions: Submission[], now = new Date()) {
   const cutoff = new Date(now.getFullYear(), now.getMonth() - 6, 1)
@@ -130,7 +166,6 @@ export {
   slice,
   store,
   steps,
-  evidenceDocuments,
   transactions,
   selectedTransactions,
   restoreDraft,

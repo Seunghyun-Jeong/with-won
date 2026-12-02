@@ -18,6 +18,7 @@ export function Icon({ name, size = 22 }: { name: string; size?: number }) {
     arrow: <path d="m9 5 7 7-7 7" />,
     up: <path d="M12 20V5m-6 6 6-6 6 6" />,
     check: <path d="m5 12 4 4L19 6" />,
+    clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l4 2" /></>,
     file: (
       <>
         <path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h6" />
