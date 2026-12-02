@@ -575,3 +575,14 @@
     flex-wrap: wrap;
   }
 }
+.expandRecord { padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.expandRecord summary strong { margin-inline: 5px 10px; }
+.expandRecord summary span { color: var(--blue); font-size: 13px; }
+.expandRecord p { margin-block: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.historySelect { display: flex; align-items: center; gap: 8px; margin-block: 10px; }
+.historySelect select { border: 1px solid var(--line); border-radius: 6px; padding: 6px; }
+.reportEditing { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.reportEditing .editorColumns { grid-template-columns: minmax(0, 1fr); }
+.reportEditing textarea { resize: vertical; min-height: 108px; }
+.reportEditing :is(dd, details p) { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 1050px) { .reportEditing { grid-template-columns: minmax(0, 1fr); } }

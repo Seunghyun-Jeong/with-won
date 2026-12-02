@@ -6,8 +6,8 @@ import { useRef, useState } from "react";
 import { caseReviewHref, dailyWorkHref, periodicReportHref } from "../../case-review-routes";
 import styles from "../../page.module.css";
 import { supplementHref } from "../../supplement-routes";
-import { ActionLink, WorkspaceTitle } from "../workspace";
-import { saveReviewValue, useReviewValue } from "../review-ui/review-session";
+import { ActionLink, TextLink, WorkspaceTitle } from "../workspace";
+import { saveReviewValue, useReviewDraft, useReviewValue } from "../review-ui/review-session";
 import work from "../workspace.module.css";
 import css from "./case-review.module.css";
 
@@ -40,8 +40,8 @@ export function DailyWork() {
         <div className={`${work.infoCard} ${css.delayed}`}><b>지연 1건 · 피해구제</b>
           <strong>RF-2026-0125 · 고객 증빙 보완 대기</strong>
           <p>보완 요청과 재제출 여부를 확인합니다.</p>
-          <div className={styles.actions}><ActionLink href="/incidents/125">사건 상세</ActionLink>
-            <ActionLink href={supplementHref("125", "history")}>재제출 확인</ActionLink></div>
+          <div className={styles.actions}><TextLink href="/incidents/125">사건 상세</TextLink>
+            <TextLink href={supplementHref("125", "history")}>재제출 확인</TextLink></div>
         </div>
         <p className={css.tableNote}>집계 기준은 화면 상단의 날짜입니다.</p>
       </section>
@@ -80,33 +80,32 @@ function exampleDraft(period: Period) {
 
 export function PeriodicReport() {
   const [period, setPeriod] = useState<Period>("월간");
-  const [drafts, setDrafts] = useState<Partial<Record<Period, string>>>({});
   const [message, setMessage] = useState("");
   const preview = useRef<HTMLDialogElement>(null);
   const key = `periodic-report.${period}`;
   const stored = useReviewValue("department", key);
-  const draft = drafts[period] ?? stored;
+  const [working, setWorking] = useReviewDraft("department", `${key}.draft`);
+  const draft = working ? JSON.parse(working) as string : stored;
   const data = periods[period];
 
   function update(value: string) {
-    setDrafts((current) => ({ ...current, [period]: value }));
+    setWorking(JSON.stringify(value));
     setMessage("");
   }
 
   return <main className={`${styles.main} ${css.wide} ${css.periodic}`}>
     <WorkspaceTitle trail="업무 보고 / 정기 보고서" title="정기 업무 보고서 작성"
       description="월간을 기본으로 선택하고, 필요한 기간의 집계로 Word 보고서 초안을 작성합니다.">
-      <ActionLink href={dailyWorkHref}>업무 현황으로</ActionLink>
+      <TextLink href={dailyWorkHref}>업무 현황으로</TextLink>
     </WorkspaceTitle>
-    <ol className={`${work.panel} ${css.reportSteps}`}>
-      <li>보고 기간 선택</li><li>AI 초안 생성·검토</li><li>초안 저장·Word 미리보기</li>
-    </ol>
     <div className={`${css.split} ${css.reportColumns}`}>
       <section className={work.panel}>
         <h2>보고 기간</h2>
-        <div className={css.periodButtons}>{(Object.keys(periods) as Period[]).map((option) =>
-          <button type="button" key={option} className={option === period ? styles.primary : styles.button} aria-pressed={option === period}
-            onClick={() => { setPeriod(option); setMessage(""); }}>{option}</button>)}</div>
+        <label className={css.historySelect}>기간
+          <select value={period} onChange={(event) => { setPeriod(event.target.value as Period); setMessage(""); }}>
+            {(Object.keys(periods) as Period[]).map((option) => <option key={option}>{option}</option>)}
+          </select>
+        </label>
         <div className={css.periodMeta}><strong>{data.label}</strong><p>금융소비자보호센터 · 부서 집계 예시</p></div>
         <h3>보고서에 반영할 지표</h3>
         <div className={css.periodMetrics}>{metricLabels.map((label, index) =>
@@ -115,20 +114,20 @@ export function PeriodicReport() {
       </section>
       <section className={work.panel}>
         <h2>보고서 초안</h2>
-        {drafts[period] !== undefined || stored ? <div className={css.generated}>
-          <label>편집 가능한 초안<textarea value={draft} onChange={(event) => update(event.target.value)} /></label>
+        <div className={css.generated}>
+          <label>본문<textarea rows={12} value={draft} onChange={(event) => update(event.target.value)}
+            placeholder="개요, 처리 성과, 지연 원인, 다음 조치를 작성해 주세요." /></label>
           <div className={styles.actions}>
             <button type="button" className={styles.primary} disabled={!draft.trim()} onClick={() => {
               saveReviewValue("department", key, draft.trim());
+              setWorking("");
               setMessage("이 기간의 초안을 저장했습니다.");
             }}>초안 저장</button>
             <button type="button" className={styles.button} disabled={!draft.trim()} onClick={() => preview.current?.showModal()}>Word 미리보기</button>
+            {!draft.trim() && <button type="button" className={styles.button} onClick={() => update(exampleDraft(period))}>AI 초안 생성</button>}
           </div>
-          {message && <p role="status">{message}</p>}
-        </div> : <div className={css.emptyDraft}>
-          <h3>{period} 업무 보고서를 작성하세요</h3><p>개요, 처리 성과, 지연 원인, 다음 조치와 비용을 포함합니다.</p>
-          <button type="button" className={styles.primary} onClick={() => update(exampleDraft(period))}>AI 초안 생성</button>
-        </div>}
+          <p role="status">{message || (working ? "작성 중인 내용은 이 탭에서 유지됩니다." : "")}</p>
+        </div>
       </section>
     </div>
     <p className={css.reportFootnote}>시연용 집계와 AI 초안입니다. 초안 저장과 Word 미리보기는 이 브라우저에서 확인할 수 있습니다.</p>

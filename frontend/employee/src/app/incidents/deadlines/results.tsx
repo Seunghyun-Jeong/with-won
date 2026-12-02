@@ -6,7 +6,7 @@ import { EmployeeApiError, isDemo, listEmployeeIncidents } from "../../employee-
 import { demoDetail } from "../../figma-links";
 import { fromEmployeeIncident, type Incident } from "../../incident-data";
 import styles from "../../page.module.css";
-import { ActionLink, CaseBanner, InfoCard } from "../workspace";
+import { CaseBanner, InfoCard, TextLink } from "../workspace";
 import work from "../workspace.module.css";
 
 export function DeadlineResults() {
@@ -34,11 +34,12 @@ export function DeadlineResults() {
       <section className={work.panel}>
         <h2>기한 초과 및 임박</h2>
         {isDemo ? <>
-          <InfoCard label="RF-2026-0113 · 기한 초과" description="추가 제출 · 12.04 · 직원 검토 대기" />
-          <InfoCard label="RF-2026-0125 · 오늘 마감" description="추가 제출 · 12.07 · 보완 대기" />
-          <InfoCard label="RF-2026-0143 · D-11" description="최초 제출 · 12.18 · 제출 대기" />
+          <div className={work.infoCard}><TextLink href="/incidents/113">RF-2026-0113 · 기한 초과</TextLink><p>추가 제출 · 12.04 · 직원 검토 대기</p></div>
+          <div className={work.infoCard}><TextLink href={demoDetail}>RF-2026-0125 · 오늘 마감</TextLink><p>추가 제출 · 12.07 · 보완 대기</p></div>
+          <div className={work.infoCard}><TextLink href="/incidents/143">RF-2026-0143 · D-11</TextLink><p>최초 제출 · 12.18 · 제출 대기</p></div>
         </> : entries?.length ? entries.map((row) => (
-          <InfoCard key={row.id} label={row.number} description={row.deadline.replaceAll("-", ".")} />
+          <div key={row.id} className={work.infoCard}><TextLink href={`/incidents/${encodeURIComponent(row.id)}`}>{row.number}</TextLink>
+            <p>{row.deadline.replaceAll("-", ".")}</p></div>
         )) : <p>{entries ? "표시할 사건이 없습니다." : "처리 중"}</p>}
       </section>
       <section className={work.panel}>
@@ -49,9 +50,7 @@ export function DeadlineResults() {
       </section>
     </div>
     <div className={styles.actions}>
-      <ActionLink href="/">사건 목록</ActionLink>
-      {isDemo ? <ActionLink href={demoDetail} primary>RF-2026-0125 상세</ActionLink>
-        : first && <ActionLink href={`/incidents/${encodeURIComponent(first.id)}`} primary>{first.number} 상세</ActionLink>}
+      <TextLink href="/">사건 목록</TextLink>
     </div>
   </>;
 }

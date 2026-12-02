@@ -33,3 +33,14 @@ export function ActionLink({ href, children, primary = false }: {
 }) {
   return <Link href={href} className={primary ? styles.primary : styles.button}>{children}</Link>;
 }
+
+export function TextLink({ href, children }: { href: string; children: ReactNode }) {
+  return <Link href={href} className={work.textLink}>{children}</Link>;
+}
+
+export function MoreActions({ children, label = "더보기" }: { children: ReactNode; label?: string }) {
+  return <details className={work.moreActions}>
+    <summary>{label}</summary>
+    <div>{children}</div>
+  </details>;
+}

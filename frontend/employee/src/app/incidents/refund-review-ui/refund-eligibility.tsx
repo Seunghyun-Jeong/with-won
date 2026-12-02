@@ -47,8 +47,8 @@ export function RefundEligibility({ incidentId, decision }: { incidentId: string
   return <main className={`${styles.main} ${css.eligibility}`}>
     <WorkspaceTitle title="환급 자격·증빙 심사" description="항목별 증빙을 대조하고 금감원 제출 이후 상태를 확인합니다." />
     <nav className={`${work.panel} ${css.related}`} aria-label="연관 업무">
-      <Link href={refundReviewHref(incidentId)} aria-current="page" className={styles.button}>피해구제 심사</Link>
-      <Link href={refundReviewHref(incidentId, "objection")} className={styles.button}>참고 · 이의제기</Link>
+      <span aria-current="page">피해구제 심사</span>
+      <Link href={refundReviewHref(incidentId, "objection")} className={styles.soft}>이의제기</Link>
       <Link href={compensationApplicationHref(incidentId)} className={styles.soft}>자율배상 신청서</Link>
     </nav>
     <section className={`${work.panel} ${css.eligibilityCase}`} aria-label="사건 정보">

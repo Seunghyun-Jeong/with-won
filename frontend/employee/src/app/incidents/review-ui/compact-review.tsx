@@ -2,13 +2,13 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { analysisHref, analysisScreens, type AnalysisScreen, type CompactScreen } from "../../analysis-routes";
 import styles from "../../page.module.css";
-import { ActionLink, CaseBanner, InfoCard, WorkspaceTitle } from "../workspace";
+import { ActionLink, CaseBanner, InfoCard, MoreActions, TextLink, WorkspaceTitle } from "../workspace";
 import work from "../workspace.module.css";
 import css from "./review.module.css";
-import { saveReviewValue, useReviewValue } from "./review-session";
+import { saveReviewValue, useReviewDraft, useReviewValue } from "./review-session";
 
 type Row = readonly [label: string, value: ReactNode];
 type Panel = readonly [heading: string, rows: readonly Row[]];
@@ -26,8 +26,14 @@ function Cards({ panels }: { panels: readonly Panel[] }) {
   </div>;
 }
 
-function Field({ name, label, value }: { name: string; label: string; value: string }) {
-  return <input className={css.cardInput} name={name} aria-label={label} defaultValue={value} required />;
+function Field({ incidentId, screen, name, label, value }: {
+  incidentId: string; screen: string; name: string; label: string; value: string;
+}) {
+  const [draft, setDraft] = useReviewDraft(incidentId, `compact.${screen}.${name}`);
+  const props = { className: css.cardInput, name, "aria-label": label, value: draft ? JSON.parse(draft) as string : value, required: true };
+  return name === "reason"
+    ? <textarea {...props} rows={4} onChange={(event) => setDraft(JSON.stringify(event.target.value))} />
+    : <input {...props} onChange={(event) => setDraft(JSON.stringify(event.target.value))} />;
 }
 
 const defaultAddition = "11.23 11:52 · 추가 이체 확인";
@@ -43,9 +49,14 @@ export function CompactReview({ incidentId, screen }: { incidentId: string; scre
   const edited = useReviewValue(incidentId, "edited");
   const decided = useReviewValue(incidentId, "decision");
   const amended = useReviewValue(incidentId, "classification");
-  const [addedItem, addedEvidence] = added ? added.split("\n") : [defaultAddition, "은행 거래기록 TR-003"];
-  const [editedItem, editedReason] = edited ? edited.split("\n") : [defaultEdit, editReason];
+  const [addedItem, addedEvidence, ...addedReason] = added ? added.split("\n") : [defaultAddition, "은행 거래기록 TR-003"];
+  const [editedItem, ...editedReasonLines] = edited ? edited.split("\n") : [defaultEdit, editReason];
+  const editedReason = editedReasonLines.join("\n");
   const title = analysisScreens[screen].title;
+  const classificationReason = useReviewValue(incidentId, "classification.reason");
+  const [feedback, setFeedback] = useState("");
+  const field = (name: string, label: string, value: string) =>
+    <Field key={name} incidentId={incidentId} screen={screen} name={name} label={label} value={value} />;
 
   function go(next: AnalysisScreen, field?: string, names?: string[]) {
     return (event: FormEvent<HTMLFormElement>) => {
@@ -53,6 +64,7 @@ export function CompactReview({ incidentId, screen }: { incidentId: string; scre
       if (field && names) {
         const data = new FormData(event.currentTarget);
         saveReviewValue(incidentId, field, names.map((name) => String(data.get(name) ?? "").trim()).join("\n"));
+        names.forEach((name) => saveReviewValue(incidentId, `compact.${screen}.${name}`, ""));
       }
       router.push(href(next));
     };
@@ -98,10 +110,22 @@ export function CompactReview({ incidentId, screen }: { incidentId: string; scre
       description = "AI가 분류한 문서 유형을 원본과 대조하고 담당자가 수정합니다.";
       panels = [
         ["증빙 원본 정보", [["문서", "재제출 증빙 v2"], ["AI 분류", "대화 캡처"], ["확인 근거", "거래 시각, 금액, 수취 계좌가 포함된 이체확인증"]]],
-        ["문서 유형 수정", [["변경할 유형", amended || "이체확인증 ▾"], ["변경 사유", "원본에 표시된 거래 항목 확인"], ["저장 결과", "담당자 수정값과 AI 원본 분류를 이력으로 보관합니다."]]],
+        ["문서 유형 수정", [["변경할 유형", <select key="classification" name="classification" defaultValue={amended || "이체확인증"}>
+          <option>이체확인증</option><option>기타 증빙</option>
+        </select>], ["변경 사유", field("reason", "변경 사유", classificationReason || "원본에 표시된 거래 항목 확인")],
+        ["저장된 분류", amended || "아직 저장한 변경이 없습니다."]]],
       ];
-      actions = <><ActionLink href={detail}>사건 상세</ActionLink><ActionLink href={href("classification-confirm")} primary>분류 변경 저장 확인</ActionLink></>;
-      sideActions = <Link className={styles.soft} href={href("classification-type")}>문서 유형 선택 · 기타 증빙</Link>;
+      submit = (event) => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        saveReviewValue(incidentId, "classification", String(data.get("classification")));
+        saveReviewValue(incidentId, "classification.reason", String(data.get("reason")).trim());
+        saveReviewValue(incidentId, "compact.classification.reason", "");
+        setFeedback("분류 변경을 저장했습니다.");
+      };
+      actions = <><TextLink href={detail}>사건 상세</TextLink><button className={styles.primary}>분류 변경 저장</button></>;
+      sideActions = <MoreActions label="분류 화면 옵션"><TextLink href={href("classification-type")}>기타 증빙 분류 화면</TextLink>
+        <TextLink href={href("classification-confirm")}>이체확인증 분류 확인 화면</TextLink></MoreActions>;
       break;
     case "classification-type":
       trail = "AI 검토 / 증빙자료";
@@ -129,14 +153,25 @@ export function CompactReview({ incidentId, screen }: { incidentId: string; scre
           ...(added ? [[addedItem.replace(/^11\.23 /, ""), addedEvidence]] as const : []),
         ]],
         ["항목 편집", [
-          ["동작", "추가 / 수정 / 제외"], ["일시 및 사건 설명", <Field key={editedItem} name="event" label="일시 및 사건 설명" value={editedItem} />],
+          ["일시 및 사건 설명", field("event", "일시 및 사건 설명", editedItem)],
           ["근거", <Link key="evidence" className={css.inlineLink} href={href("transfer") + "?from=timeline"}>이체확인증 TR-001 · 원본 열기</Link>],
-          ["변경 사유 · 필수", <Field key={editedReason} name="reason" label="변경 사유" value={editedReason} />],
+          ["변경 사유 · 필수", field("reason", "변경 사유", editedReason)],
         ]],
       ];
-      submit = go("timeline-confirm", "timeline-draft", ["event", "reason"]);
-      actions = <><ActionLink href={href("reanalysis")}>AI 재분석</ActionLink><button className={styles.primary}>변경 저장 확인</button></>;
-      sideActions = <><Link className={styles.soft} href={href("timeline-add")}>항목 추가</Link><Link className={styles.soft} href={href("timeline-remove")}>항목 제외</Link></>;
+      submit = (event) => {
+        if ((event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "preview") {
+          go("timeline-confirm", "timeline-draft", ["event", "reason"])(event);
+          return;
+        }
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        saveReviewValue(incidentId, "edited", `${String(data.get("event")).trim()}\n${String(data.get("reason")).trim()}`);
+        ["event", "reason"].forEach((name) => saveReviewValue(incidentId, `compact.timeline.${name}`, ""));
+        setFeedback("타임라인 변경을 저장했습니다.");
+      };
+      actions = <><TextLink href={href("reanalysis")}>AI 재분석</TextLink><button className={styles.primary}>타임라인 저장</button></>;
+      sideActions = <MoreActions label="타임라인 작업"><TextLink href={href("timeline-add")}>항목 추가</TextLink>
+        <TextLink href={href("timeline-remove")}>항목 제외</TextLink><button type="submit" value="preview">저장 전 확인</button></MoreActions>;
       break;
     case "timeline-confirm":
       trail = "검토 및 확인";
@@ -154,9 +189,9 @@ export function CompactReview({ incidentId, screen }: { incidentId: string; scre
       description = "사건 시각과 내용을 입력하고 근거를 연결합니다.";
       panels = [
         ["추가 항목", [
-          ["일시 및 설명", <Field key="event" name="event" label="일시 및 설명" value={defaultAddition} />],
-          ["근거 · 필수", <Field key="evidence" name="evidence" label="근거" value="은행 거래기록 TR-003" />],
-          ["추가 사유 · 필수", <Field key="reason" name="reason" label="추가 사유" value="새 거래 기록에서 추가 이체를 확인했습니다." />],
+          ["일시 및 설명", field("event", "일시 및 설명", defaultAddition)],
+          ["근거 · 필수", field("evidence", "근거", "은행 거래기록 TR-003")],
+          ["추가 사유 · 필수", field("reason", "추가 사유", "새 거래 기록에서 추가 이체를 확인했습니다.")],
         ]],
         ["저장 예정", [["변경 유형", "신규 항목 추가"], ["변경 이력", "기존 타임라인을 보존하고 새 이력을 기록합니다."]]],
       ];
@@ -166,7 +201,7 @@ export function CompactReview({ incidentId, screen }: { incidentId: string; scre
     case "timeline-added":
       trail = "AI 검토 / 저장 결과";
       description = "새 항목을 확정 타임라인에 추가했습니다.";
-      panels = [["추가된 항목", [[addedItem, addedEvidence]]], ["변경 이력", [["처리 결과", "담당 직원이 변경 사유와 근거를 기록했습니다."]]]];
+      panels = [["추가된 항목", [[addedItem, addedEvidence]]], ["변경 이력", [["추가 사유", addedReason.join("\n") || "기록된 사유가 없습니다."]]]];
       actions = <><ActionLink href={href("history")}>AI 분석 변경 이력</ActionLink><ActionLink href={href("reanalysis")} primary>AI 재분석</ActionLink></>;
       break;
     case "timeline-remove":
@@ -174,7 +209,7 @@ export function CompactReview({ incidentId, screen }: { incidentId: string; scre
       panels = [
         ["제외 항목", [
           ["일시 및 설명", "11.23 11:47 · 2차 피해 이체"], ["근거", "은행 거래기록 · 중복 대조 결과"],
-          ["제외 사유 · 필수", <Field key="reason" name="reason" label="제외 사유" value="동일 거래가 타임라인에 중복으로 등록됐습니다." />],
+          ["제외 사유 · 필수", field("reason", "제외 사유", "동일 거래가 타임라인에 중복으로 등록됐습니다.")],
         ]],
         ["저장 예정", [["표시 결과", "확정 타임라인에서 제외"], ["변경 이력", "기존 항목과 제외 사유를 보관합니다."]]],
       ];
@@ -184,13 +219,14 @@ export function CompactReview({ incidentId, screen }: { incidentId: string; scre
     case "timeline-removed":
       trail = "AI 검토 / 저장 결과";
       description = "중복 항목을 확정 타임라인에서 제외했습니다.";
-      panels = [["제외된 항목", [["11.23 11:47 · 2차 피해 이체", "동일 거래 중복 등록"]]], ["변경 이력", [["처리 결과", "기존 항목과 제외 사유를 변경 이력에 보관합니다."]]]];
+      panels = [["제외된 항목", [["11.23 11:47 · 2차 피해 이체", "은행 거래기록"]]], ["변경 이력", [["제외 사유", removed || "동일 거래 중복 등록"]]]];
       actions = <><ActionLink href={href("history")}>AI 분석 변경 이력</ActionLink><ActionLink href={href("reanalysis")} primary>AI 재분석</ActionLink></>;
       break;
   }
 
   const body = <>
     {confirmation ?? <Cards panels={panels} />}
+    {feedback && <p role="status">{feedback}</p>}
     <div className={css.compactActions}>
       <div>{actions}</div>{sideActions && <div>{sideActions}</div>}
     </div>

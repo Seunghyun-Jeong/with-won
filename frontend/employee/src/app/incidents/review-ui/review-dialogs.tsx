@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { analysisHref, type AnalysisScreen, type DialogScreen } from "../../analysis-routes";
 import { supplementHref } from "../../supplement-routes";
 import styles from "../../page.module.css";
 import { ReviewIcon, Tag } from "./review-shared";
+import { CaseNotes } from "./case-notes";
 import { saveReviewValue, useReviewValue } from "./review-session";
 import css from "./review.module.css";
 
@@ -35,38 +36,9 @@ function Dialog({ title, subtitle, icon, kind, closeTo, footer, children, wide =
     {children}
     <footer className={css.dialogFooter}>
       <p>사건 RF-2026-0125 · {icon ? "증빙자료 원본 열람" : "직원 전용"}</p>
-      {footer ?? <Link href={closeTo} className={styles.button}>닫기</Link>}
+      {footer}
     </footer>
   </dialog>;
-}
-
-export function MemoContent({ incidentId }: { incidentId: string }) {
-  const [text, setText] = useState("");
-  const stored = useReviewValue(incidentId, "memo");
-  const notes: { text: string; time: string }[] = stored ? JSON.parse(stored) : [];
-
-  function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!text.trim()) return;
-    const time = new Intl.DateTimeFormat("ko-KR", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Seoul" }).format(new Date());
-    saveReviewValue(incidentId, "memo", JSON.stringify([{ text: text.trim(), time }, ...notes]));
-    setText("");
-  }
-
-  return <div className={css.memoGrid}>
-    <form className={css.dialogPanel} onSubmit={save}>
-      <h2>메모 작성</h2>
-      <textarea aria-label="메모 작성" required value={text} onChange={(event) => setText(event.target.value)}
-        placeholder="검토 의견과 다음 확인 사항을 작성해 주세요." />
-      <div className={css.rowBetween}><small>내부 검토용 메모</small><button className={styles.primary}>메모 저장</button></div>
-    </form>
-    <section className={css.dialogPanel}>
-      <div className={css.rowBetween}><h2>메모 이력</h2><Tag>{notes.length + 1}건</Tag></div>
-      {[...notes, { text: "실제 거래 로그를 받아 확인할 예정입니다.", time: "12.07 15:45" }].map(({ text, time }, index) => (
-        <div className={css.memoRecord} key={`${time}-${index}`}><div className={css.rowBetween}><p>김다은</p><strong>{time}</strong></div><div>{text}</div></div>
-      ))}
-    </section>
-  </div>;
 }
 
 const waveHeights = [9, 35, 12, 66, 71, 27, 60, 44, 42, 54, 17, 57, 48, 53, 9, 42, 26, 24, 36, 62, 39, 30, 35, 54, 24, 71, 69, 18, 44, 21, 12, 17, 36, 69, 53, 51, 63, 26, 66, 57, 62, 18, 51, 35, 33, 45, 71, 48, 39, 44, 63, 33, 17, 15, 27, 53, 30, 21, 26, 45, 15];
@@ -114,6 +86,18 @@ const original = {
   audio: { file: "통화녹음_01.mp3", kind: "녹음", icon: "audio", heading: "통화 녹음", side: "통화 기록",
     notes: ["구간 02:14–02:26", "송금 요청이 언급된 부분을", "재생 위치에 표시합니다."] },
 } as const;
+
+export function EvidencePreview({ screen }: { screen: keyof typeof original }) {
+  const document = original[screen];
+  return <section className={`${css.dialogPanel} ${css.bluePanel}`} aria-label={document.file}>
+    {screen === "audio" ? <AudioPreview /> : <>
+      <div className={css.rowBetween}><strong>{document.heading}</strong><div className={css.inlineGroup}>
+        {screen === "pdf" && <Tag>1 / 1 페이지</Tag>}<Tag>100%</Tag>
+      </div></div>
+      <div className={css.documentStage}><div className={css.document} data-document={screen}><OriginalPreview screen={screen} /></div></div>
+    </>}
+  </section>;
+}
 
 function OriginalPreview({ screen }: { screen: "pdf" | "transfer" | "chat" }) {
   if (screen === "pdf") return <>
@@ -170,27 +154,13 @@ function IdentityReview({ incidentId, application }: { incidentId: string; appli
 const choices = [["은행 기록 채택", "11:47"], ["고객 증빙 채택", "11:42"], ["추가 확인", "보완 요청"]] as const;
 
 function Discrepancy({ incidentId, highlighted, closeTo }: { incidentId: string; highlighted: boolean; closeTo: string }) {
-  const choice = useReviewValue(incidentId, "discrepancy-choice");
-  const draftReason = useReviewValue(incidentId, "discrepancy-draft");
-  const [reason, setReason] = useState<string>();
-  const selected = Number(choice || "0");
   const router = useRouter();
   const toggle = analysisHref(incidentId, highlighted ? "discrepancy-plain" : "discrepancy");
-  function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const value = (reason ?? draftReason).trim();
-    if (!value) return;
-    saveReviewValue(incidentId, "discrepancy-result", `${choices[selected][0]} · ${value}`);
-    saveReviewValue(incidentId, "discrepancy-draft", "");
-    router.push(closeTo);
-  }
 
-  return <Dialog title="증빙 불일치 검토" subtitle="고객 증빙과 은행 기록을 나란히 대조합니다." wide closeTo={closeTo}
-    footer={<div className={css.smallActions}><Link className={styles.button} href={closeTo}>취소</Link><button form="discrepancy-review" className={styles.primary}>검토 결과 저장</button></div>}>
+  return <Dialog title="증빙 불일치 검토" subtitle="고객 증빙과 은행 기록을 나란히 대조합니다." wide closeTo={closeTo}>
     <div className={css.rowBetween}>
       <strong className={css.inlineGroup}><Tag tone="amber">시각 불일치</Tag> 거래 TR-002</strong>
-      <Link className={css.switchLink} href={toggle} role="switch" aria-checked={highlighted}
-        onClick={() => saveReviewValue(incidentId, "discrepancy-draft", reason ?? draftReason)}>
+      <Link className={css.switchLink} href={toggle + (closeTo.includes("/analysis/") ? `?from=${closeTo.split("/").at(-1)}` : "")} role="switch" aria-checked={highlighted}>
         근거 강조 {highlighted ? "켜짐" : "꺼짐"} <span />
       </Link>
     </div>
@@ -206,33 +176,52 @@ function Discrepancy({ incidentId, highlighted, closeTo }: { incidentId: string;
         </div>
       </section>)}
     </div>
-    <form className={`${css.dialogPanel} ${css.bluePanel}`} id="discrepancy-review" onSubmit={save}>
-      <div className={css.rowBetween}><div className={css.smallActions}><strong>담당자 판단 <small>필수</small></strong>
-        {choices.map(([label, value], index) => <button key={label} type="button" aria-pressed={index === selected}
-          className={index === selected ? styles.primary : styles.button} onClick={() => saveReviewValue(incidentId, "discrepancy-choice", String(index))}>
-          {index === selected && <ReviewIcon name="checked" />}{label} <small>{value}</small></button>)}</div><Tag tone="amber">5분 차이</Tag></div>
-      <label className={css.blockLabel}>판단 사유 (필수)<input autoComplete="off" required value={reason ?? draftReason}
-        onChange={(event) => setReason(event.target.value)} placeholder="채택할 값과 원본에서 확인한 근거를 입력해 주세요." /></label>
-    </form>
+    <DiscrepancyForm incidentId={incidentId} onSaved={() => router.push(closeTo)} />
   </Dialog>;
 }
 
+export function DiscrepancyForm({ incidentId, onSaved }: { incidentId: string; onSaved?: () => void }) {
+  const choice = useReviewValue(incidentId, "discrepancy-choice");
+  const draftReason = useReviewValue(incidentId, "discrepancy-draft");
+  const selected = choices[Number(choice)] ?? choices[0];
+  const name = useId();
+  const [feedback, setFeedback] = useState("");
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const value = draftReason.trim();
+    if (!value) return;
+    saveReviewValue(incidentId, "discrepancy-result", `${selected[0]} · ${value}`);
+    saveReviewValue(incidentId, "discrepancy-draft", "");
+    setFeedback("검토 결과를 저장했습니다.");
+    onSaved?.();
+  }
+  return <form className={css.narrativeForm} onSubmit={save}>
+    <fieldset>
+      <legend>담당자 판단</legend>
+      {choices.map(([label, value], index) => <label key={label}>
+        <input type="radio" name={name} checked={label === selected[0]}
+          onChange={() => { setFeedback(""); saveReviewValue(incidentId, "discrepancy-choice", String(index)); }} />
+        {label} · {value}
+      </label>)}
+    </fieldset>
+    <label>판단 사유 (필수)<textarea rows={4} required value={draftReason}
+      onChange={(event) => { setFeedback(""); saveReviewValue(incidentId, "discrepancy-draft", event.target.value); }}
+      placeholder="채택할 값과 원본에서 확인한 근거를 입력해 주세요." /></label>
+    <div className={css.rowBetween}><small role="status">{feedback || (draftReason ? "작성 중인 내용은 이 탭에서 유지됩니다." : "")}</small>
+      <button type="submit" className={styles.primary}>검토 결과 저장</button></div>
+  </form>;
+}
 export function ReviewDialog({ incidentId, screen, from }: { incidentId: string; screen: DialogScreen; from?: AnalysisScreen }) {
   const closeTo = from ? analysisHref(incidentId, from) : `/incidents/${encodeURIComponent(incidentId)}`;
   if (screen === "discrepancy" || screen === "discrepancy-plain") return <Discrepancy incidentId={incidentId} highlighted={screen === "discrepancy"} closeTo={closeTo} />;
-  if (screen === "memo") return <Dialog title="담당자 메모" subtitle="내부 검토 의견과 이전 메모" closeTo={closeTo} wide><MemoContent incidentId={incidentId} /></Dialog>;
+  if (screen === "memo") return <Dialog title="담당자 메모" subtitle="내부 검토 의견과 이전 메모" closeTo={closeTo} wide><CaseNotes incidentId={incidentId} /></Dialog>;
   if (screen === "identity" || screen === "application") return <Dialog title="본인 신분증 대조" subtitle="본인 신청 · 신청인 김○○" closeTo={closeTo} wide>
     <IdentityReview incidentId={incidentId} application={screen === "application"} />
   </Dialog>;
   const document = original[screen];
   return <Dialog title="원본 보기" subtitle={document.file} icon={document.icon} kind={document.kind} closeTo={closeTo}>
     <div className={css.originalGrid}>
-      <section className={`${css.dialogPanel} ${css.bluePanel}`}>
-        {screen === "audio" ? <AudioPreview /> : <>
-          <div className={css.rowBetween}><strong>{document.heading}</strong><div className={css.inlineGroup}>{screen === "pdf" && <Tag>1 / 1 페이지</Tag>}<Tag>100%</Tag></div></div>
-          <div className={css.documentStage}><div className={css.document} data-document={screen}><OriginalPreview screen={screen} /></div></div>
-        </>}
-      </section>
+      <EvidencePreview screen={screen} />
       <aside className={css.dialogPanel}><h2>{document.side}</h2>{document.notes.map((line) => <p key={line}>{line}</p>)}<Tag tone="neutral">시연용 예시</Tag></aside>
     </div>
   </Dialog>;

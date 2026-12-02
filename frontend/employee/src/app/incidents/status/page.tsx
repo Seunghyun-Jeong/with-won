@@ -1,5 +1,5 @@
 import styles from "../../page.module.css";
-import { ActionLink, CaseBanner, InfoCard, WorkspaceTitle } from "../workspace";
+import { ActionLink, CaseBanner, InfoCard, TextLink, WorkspaceTitle } from "../workspace";
 import work from "../workspace.module.css";
 
 export default async function StatusPage({ searchParams }: PageProps<"/incidents/status">) {
@@ -25,7 +25,12 @@ export default async function StatusPage({ searchParams }: PageProps<"/incidents
           <InfoCard label="최종 결정 실패" description="최신 처리 상태를 확인하고 결정 화면에서 다시 시도해 주세요." active={state === "error"} />
         </section>
       </div>
-      <div className={styles.actions}><ActionLink href="/login">직원 로그인</ActionLink><ActionLink href="/" primary>사건 목록</ActionLink></div>
+      <div className={styles.actions}>
+        {state === "session" ? <><ActionLink href="/login" primary>다시 로그인</ActionLink><TextLink href="/">사건 목록</TextLink></> :
+          <><ActionLink href={state === "assignment" ? "/incidents/unassigned" : "/"} primary>
+            {state === "assignment" ? "미배정 목록 다시 보기" : "사건 목록"}
+          </ActionLink><TextLink href="/login">직원 로그인</TextLink></>}
+      </div>
     </main>
   );
 }

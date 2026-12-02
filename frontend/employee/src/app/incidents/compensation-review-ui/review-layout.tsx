@@ -1,8 +1,7 @@
-import Link from "next/link";
 import type { ReactNode } from "react";
 import styles from "../../page.module.css";
 import application from "../compensation-application-ui/compensation-application.module.css";
-import { CaseBanner, InfoCard, WorkspaceTitle } from "../workspace";
+import { CaseBanner, InfoCard, TextLink, WorkspaceTitle } from "../workspace";
 import work from "../workspace.module.css";
 import css from "./compensation-review.module.css";
 
@@ -33,5 +32,5 @@ export function Page({ trail, title, description, actions, note, children, caseN
 }
 
 export function Back({ href, children }: { href: string; children: ReactNode }) {
-  return <Link className={secondary} href={href}>{children}</Link>;
+  return <TextLink href={href}>{children}</TextLink>;
 }

@@ -209,3 +209,34 @@
     margin-top: 20px;
   }
 }
+.textLink {
+  color: var(--blue);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.infoCard p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.moreActions {
+  position: relative;
+  color: var(--blue);
+  font-weight: 700;
+}
+.moreActions summary { padding: 8px 10px; }
+.moreActions > div {
+  position: absolute;
+  top: 100%;
+  inset-inline-end: 0;
+  z-index: 5;
+  display: grid;
+  gap: 10px;
+  min-width: max-content;
+  max-width: min(18rem, 80vw);
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 6px 18px #172b451a;
+}
+.reportField { display: grid; align-content: start; gap: 7px; font-weight: 700; }
+.reportField textarea { width: 100%; resize: vertical; border: 1px solid var(--line); border-radius: 8px; padding: 10px; font-weight: 400; }
+.reportTabs button[aria-pressed="true"] { background: #e7f2fc; border-color: #aacbe7; }

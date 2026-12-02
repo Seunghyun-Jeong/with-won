@@ -1217,3 +1217,28 @@
     padding: 12px;
   }
 }
+.narrativeForm, .inlineEvidence { display: grid; gap: 10px; margin-block: 12px; }
+.narrativeForm { border: 1px solid var(--line); border-radius: 8px; padding: 12px; background: var(--surface); }
+.narrativeForm fieldset { display: flex; flex-wrap: wrap; gap: 8px 12px; margin: 0; border: 0; padding: 0; min-width: 0; }
+.narrativeForm legend { font-weight: 700; margin-bottom: 6px; }
+.narrativeForm fieldset label { display: flex; gap: 5px; align-items: center; }
+.narrativeForm > label { display: grid; gap: 6px; font-weight: 700; }
+.narrativeForm textarea {
+  width: 100%;
+  resize: vertical;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  font-weight: 400;
+}
+.savedNarrative { white-space: pre-wrap; overflow-wrap: anywhere; }
+.savedNarrative strong { display: block; }
+.evidenceQueue button.evidenceItem {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--blue);
+  text-align: left;
+}
+.evidenceQueue button.evidenceItem[aria-pressed="true"] { background: #e8f2fc; }
+.evidenceQueue button.evidenceItem small { display: block; color: var(--muted); }

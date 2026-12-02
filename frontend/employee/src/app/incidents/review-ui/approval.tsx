@@ -1,12 +1,12 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 import { analysisHref } from "../../analysis-routes";
 import styles from "../../page.module.css";
-import { ActionLink } from "../workspace";
+import { ActionLink, TextLink } from "../workspace";
 import { ReviewIcon, Tag } from "./review-shared";
-import { saveReviewValue, useReviewValue } from "./review-session";
+import { saveReviewValue, useReviewDraft, useReviewValue } from "./review-session";
+import { EvidencePreview } from "./review-dialogs";
 import css from "./review.module.css";
 
 const sources = [
@@ -42,8 +42,11 @@ export function ApprovalReview({ incidentId }: { incidentId: string }) {
   const stored = useReviewValue(incidentId, "evidence-decisions");
   const decisions: Record<number, string> = stored ? JSON.parse(stored) : {};
   const source = sources[active];
+  const [draftReason, setDraftReason] = useReviewDraft(incidentId, `evidence-reason-draft.${active}`);
+  const savedReason = useReviewValue(incidentId, `evidence-reason.${active}`);
   function decide(value: string) {
     saveReviewValue(incidentId, "evidence-decisions", JSON.stringify({ ...decisions, [active]: value }));
+    saveReviewValue(incidentId, `evidence-reason.${active}`, draftReason.trim());
   }
 
   return <main className={`${styles.main} ${css.approval}`}>
@@ -58,9 +61,6 @@ export function ApprovalReview({ incidentId }: { incidentId: string }) {
           <span className={css.rowBetween}><strong>{item.title}</strong><Tag tone={index === 2 ? "red" : "amber"}>{decisions[index] ?? "직원 대기"}</Tag></span>
           <small>{item.file}</small><span className={css.inlineGroup}><small>{item.source}</small><Tag tone={item.tone}>{item.label}</Tag></span>
         </button>)}
-        <section className={css.instructions}>
-          <h3>검토 순서</h3><ol><li>하이라이트 출처 확인</li><li>해당 근거와 은행 기록 대조</li><li>승인 또는 보류</li></ol>
-        </section>
         <p>승인은 해당 자료를 심사 근거로 채택한 상태입니다.</p>
       </section>
       <section className={css.reviewPanel}>
@@ -69,14 +69,16 @@ export function ApprovalReview({ incidentId }: { incidentId: string }) {
           <h3>AI가 표시한 구간을 원본에서 확인해 주세요</h3>
           <div className={css.rowBetween}>
             <div className={css.inlineGroup}><mark>{source.time}</mark><mark>{source.quote}</mark></div>
-            <button type="button" className={styles.button} onClick={() => setConfirmed([...new Set([...confirmed, active])])}>
-              {confirmed.includes(active) ? "하이라이트 확인 완료" : "하이라이트 확인"} <ReviewIcon name="locate" />
-            </button>
+            <TextLink href={analysisHref(incidentId, source.screen) + "?from=approval"}>원본 전체 보기</TextLink>
           </div>
           <p>출처 · {source.location}</p><p>{source.note}</p>
-          {confirmed.includes(active) && <Link href={analysisHref(incidentId, source.screen) + "?from=approval"} className={css.inlineLink}>원본 보기</Link>}
+          <EvidencePreview key={source.screen} screen={source.screen} />
+          <label><input type="checkbox" checked={confirmed.includes(active)} onChange={(event) =>
+            setConfirmed(event.target.checked ? [...confirmed, active] : confirmed.filter((index) => index !== active))}
+          /> 원본의 근거를 확인했습니다</label>
         </section>
-        <div className={css.rowBetween}><h3 className={css.inlineGroup}><ReviewIcon name="spark" />참고 · 유사 사례</h3><Tag tone="purple">검색 완료 · 예시 2건</Tag></div>
+        <details className={css.relatedExample}>
+        <summary>참고 · 유사 사례 (2건)</summary>
         <p>원본에서 이체 응답 메시지와 옆에 표시된 시각을 확인하세요.</p>
         <div className={css.casePair}>
           {[anonymousCases[0], anonymousCases[2]].map((item, index) => <article className={css.dialogPanel} key={item.id}>
@@ -85,9 +87,13 @@ export function ApprovalReview({ incidentId }: { incidentId: string }) {
             <p>{index === 0 ? "차이점 · 예시에서는 알림 시각으로 확인됨" : "차이점 · 예시에서는 거래번호 대조 완료"}</p>
           </article>)}
         </div>
+        <TextLink href={analysisHref(incidentId, "similar")}>유사 사례 비교</TextLink>
+        </details>
         <section className={css.approvalDecision}>
           <div className={css.inlineGroup}><h3>담당자 판단</h3><p>출처에 표시된 시각입니다. 원장의 실제 송금 처리 시각은 별도로 대조합니다.</p></div>
-          <p aria-live="polite">{decisions[active] ?? "하이라이트 출처 확인 후 승인할 수 있습니다."}</p>
+          <p className={css.savedNarrative} aria-live="polite">{decisions[active] ?? "원본 확인 후 승인할 수 있습니다."}{savedReason && ` · ${savedReason}`}</p>
+          <div className={css.narrativeForm}><label>판단 사유<textarea rows={3} value={draftReason}
+            onChange={(event) => setDraftReason(event.target.value)} placeholder="확인한 내용이나 보류 사유를 남겨 주세요." /></label></div>
           <div className={css.rowBetween}><p>채택할 근거 · {active === 0 ? "대화에 표시된 시각과 문구" : source.quote}</p>
             <div className={css.smallActions}><button type="button" className={styles.button} onClick={() => decide("직원 보류")}>보류</button>
               <button type="button" className={styles.primary} disabled={!confirmed.includes(active)} onClick={() => decide("직원 승인")}>근거 승인</button></div>
@@ -98,8 +104,7 @@ export function ApprovalReview({ incidentId }: { incidentId: string }) {
     <footer className={css.approvalFooter}>
       <p className={css.inlineGroup}><ReviewIcon name="info" />유사사례를 참고하되, 현재 사건의 원본 증빙을 기준으로 판단하세요.</p>
       <div className={css.smallActions}>
-        <Link className={styles.button} href={analysisHref(incidentId, "similar")}>참고 · 유사 사례 <ReviewIcon name="arrow" /></Link>
-        <Link className={styles.button} href={analysisHref(incidentId)}>AI 자료 분석 열기 <ReviewIcon name="arrow" /></Link>
+        <TextLink href={analysisHref(incidentId)}>AI 분석 결과로 돌아가기</TextLink>
       </div>
     </footer>
   </main>;
@@ -122,7 +127,7 @@ export function SimilarCases({ incidentId }: { incidentId: string }) {
       <ActionLink href={analysisHref(incidentId, "approval")}>‹ 이전 화면으로</ActionLink>
     </header>
     <section className={css.similarTimes}>
-      <div><b>현재 사건 · RF-2026-0144</b><h2>송금 시각 불일치</h2></div>
+      <div><b>현재 사건 · RF-2026-{incidentId.padStart(4, "0")}</b><h2>송금 시각 불일치</h2></div>
       <div><p>대화 캡처 표시 시각</p><h2>11:42</h2></div>
       <div><p>은행 원장 처리 시각</p><h2>11:47</h2></div>
     </section>
