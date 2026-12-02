@@ -4,10 +4,10 @@ import Link from "next/link";
 import { analysisHref } from "../../analysis-routes";
 import { caseReviewHref, completedCasesHref } from "../../case-review-routes";
 import { compensationReviewHref } from "../../compensation-review-routes";
-import { prototype } from "../../figma-links";
 import styles from "../../page.module.css";
 import { refundReviewHref } from "../../refund-review-routes";
 import { supplementHref } from "../../supplement-routes";
+import { supportHref } from "../../support-routes";
 import { Back, Page, Panel, primary, type ReviewItem } from "../compensation-review-ui/review-layout";
 import { useSupplementRequest } from "../supplement-ui/supplement-workflow";
 import { ActionLink, CaseBanner, InfoCard, WorkspaceTitle } from "../workspace";
@@ -107,7 +107,7 @@ export function CaseHistory({ incidentId, one }: { incidentId: string; one?: boo
     <footer className={`${work.panel} ${css.footer}`}>
       <p>시연용 예시 · 입력한 결과는 이 브라우저 탭에서 확인할 수 있습니다.</p>
       <div className={styles.actions}>
-        <ActionLink href={prototype("399:229")}>권한·보안 안내</ActionLink>
+        <ActionLink href={`${supportHref("permissions")}?incident=${encodeURIComponent(incidentId)}`}>권한·보안 안내</ActionLink>
         <ActionLink href={completedCasesHref} primary>처리 완료 목록</ActionLink>
       </div>
     </footer>

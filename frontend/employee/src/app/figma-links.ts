@@ -18,10 +18,3 @@ export const employeeMenu = [
   ["결과 통지·종결", caseReviewHref("125")],
 ] as const;
 
-export const expertMenu = [
-  ["업무 지침·서식", "399:8"],
-  ["법령·판례 조회", "399:134"],
-  ["권한·보안 안내", "399:229"],
-  ["관련 사이트 바로가기", "399:338"],
-] as const;
-
