@@ -102,6 +102,9 @@ import tools.jackson.databind.json.JsonMapper;
  * 프롬프트를 바꾼 작업만 fingerprint가 바뀌어 그 작업만 다시 돈다. review_status도 결과마다 따로다(타임라인 확정과 태깅 판정은 화면이 다르다).
  * 대신 version_no는 사건 안에서 종류를 가리지 않고 늘어나는 순번이고, 종류는 analysis_data.type, 같은 서류 묶음인지는 analysis_data.evidenceVersionIds로 안다.
  *
+ * <p>작업이 대기하는 사이 고객이 작성 중(DRAFT)인 서류를 지워 입력 서류 버전이 없어지면, 읽기와 분류와 사전 점검은 건너뛰고 DONE으로 끝낸다
+ * (result_data의 skipped, 결과 행 없음). 고객이 직접 지운 것은 실패가 아니고, 종류가 바뀐 서류를 건너뛰는 기존 방식과 결과 조회를 그대로 쓰려는 것이다.
+ *
  * <p>LLM 입력은 masked_chunks만 읽어 만든다. 원문(extracted_chunks)이 LLM 쪽 코드로 갈 길이 구조적으로 없게 한 것이다.
  *
  * <p>일시적 실패(TransientCallException: CLOVA, LLM의 시간 초과, 호출 한도 초과, 서버 오류)는 RetryPolicy 횟수까지 다시 시도한다(직원-8).
@@ -397,7 +400,11 @@ public class AiJobService {
             failRead(job, evidenceVersionId, JobError.INTERNAL_ERROR, null, e);
             return;
         }
-        String storageKey = tx.execute(status -> versions.findById(evidenceVersionId).orElseThrow().getStorageKey());
+        String storageKey = tx.execute(status -> versions.findById(evidenceVersionId).map(EvidenceVersion::getStorageKey).orElse(null));
+        if (storageKey == null) {
+            skipJob(job, deletedReason(evidenceVersionId), job.getCallHistory());
+            return;
+        }
         ReadResult result;
         try {
             result = reader.read(storage.load(storageKey).getContentAsByteArray());
@@ -435,7 +442,12 @@ public class AiJobService {
     /** 읽기를 끝맺는다. 서류 버전에 결과를 저장하고 READ를 끝내고, 이어지는 분류와 사전 점검 작업을 같은 트랜잭션에서 만든다. */
     private void finishRead(AiJob job, long evidenceVersionId, String extractedChunks, String maskedChunks, List<String> maskedTexts,
             String history, String resultData) {
-        EvidenceVersion version = versions.findById(evidenceVersionId).orElseThrow();
+        EvidenceVersion version = versions.findById(evidenceVersionId).orElse(null);
+        if (version == null) {
+            // OCR을 부르는 사이 지워진 경우다. 이미 부른 호출은 기록에 남긴다.
+            skipJob(job, deletedReason(evidenceVersionId), history);
+            return;
+        }
         version.completeExtraction(extractedChunks, maskedChunks);
         jobs.findById(job.getId()).orElseThrow()
                 .complete(ChunkJson.maskingStatus(maskedTexts), history, resultData, LocalDateTime.now());
@@ -449,7 +461,11 @@ public class AiJobService {
      */
     private boolean copyIfAlreadyRead(AiJob job, long evidenceVersionId) {
         return Boolean.TRUE.equals(tx.execute(status -> {
-            EvidenceVersion version = versions.findById(evidenceVersionId).orElseThrow();
+            EvidenceVersion version = versions.findById(evidenceVersionId).orElse(null);
+            if (version == null) {
+                skipJob(job, deletedReason(evidenceVersionId), job.getCallHistory());
+                return true;
+            }
             EvidenceVersion source = evidences.findFirstByEvidenceFile_Incident_IdAndSha256AndExtractionStatusAndIdNotOrderByIdAsc(
                     job.getIncidentId(), version.getSha256(), ExtractionStatus.DONE.name(), evidenceVersionId).orElse(null);
             if (source == null) {
@@ -468,11 +484,23 @@ public class AiJobService {
         return JSON.readTree(job.getRequestData()).path("evidenceVersionId").longValue();
     }
 
+    private static String deletedReason(long evidenceVersionId) {
+        return "입력 서류 버전이 지워짐: " + evidenceVersionId;
+    }
+
+    /** 결과 행 없이 DONE으로 끝낸다. 읽기, 분류, 사전 점검이 건너뛸 때 같이 쓴다. */
+    private void skipJob(AiJob job, String reason, String callHistory) {
+        log.info("{} 작업 {} 건너뜀: {}", job.getJobType(), job.getId(), reason);
+        tx.executeWithoutResult(status -> jobs.findById(job.getId()).orElseThrow().complete(job.getMaskingStatus(), callHistory,
+                JSON.writeValueAsString(Map.of("skipped", reason)), LocalDateTime.now()));
+    }
+
     // 어떤 이유로 실패하든 서류를 FAILED로 바꿔, 추출 대기 서류가 남아 그 사건의 타임라인을 막지 않게 한다(직원-8).
     private void failRead(AiJob job, long evidenceVersionId, JobError error, String newHistory, Exception cause) {
         log.warn("서류 버전 {} 텍스트 추출 실패 {}", evidenceVersionId, error, cause);
         tx.executeWithoutResult(status -> {
-            versions.findById(evidenceVersionId).orElseThrow().failExtraction("텍스트 추출 실패: " + error.reason());
+            // 서류가 지워졌어도 작업은 끝나야 한다. 못 끝나면 RUNNING으로 남아 그 사건의 분석 생성을 막는다(isReadingEvidence).
+            versions.findById(evidenceVersionId).ifPresent(v -> v.failExtraction("텍스트 추출 실패: " + error.reason()));
             jobs.findById(job.getId()).orElseThrow().fail(error, appendHistory(job.getCallHistory(), newHistory),
                     cause == null ? null : errorData(cause), LocalDateTime.now());
         });
@@ -531,7 +559,10 @@ public class AiJobService {
     private void precheck(AiJob job) {
         long evidenceVersionId = evidenceVersionId(job);
         PrecheckInput input = tx.execute(status -> {
-            EvidenceVersion version = versions.findById(evidenceVersionId).orElseThrow();
+            EvidenceVersion version = versions.findById(evidenceVersionId).orElse(null);
+            if (version == null) {
+                return null;
+            }
             List<String> texts = ChunkJson.maskedTexts(version.getMaskedChunks());
             List<FragmentRef> table = select(List.of(version)).table();
             return new PrecheckInput(DocumentType.valueOf(version.getEvidenceFile().getDocumentType()),
@@ -541,11 +572,13 @@ public class AiJobService {
                             texts.get(ref.seq() - 1))).toList(),
                     texts.contains(null) ? MaskingStatus.PARTIAL : MaskingStatus.DONE);
         });
+        if (input == null) {
+            skipJob(job, deletedReason(evidenceVersionId), job.getCallHistory());
+            return;
+        }
         if (!UploadPrecheckService.isTarget(input.type().name())) {
             // 만든 뒤에 담당자가 종류를 고친 서류다. 점검할 종류가 아니라 결과 없이 끝낸다.
-            log.info("서류 버전 {} 사전 점검 작업 {} 건너뜀: 서류 종류가 {}로 바뀜", evidenceVersionId, job.getId(), input.type());
-            tx.executeWithoutResult(status -> jobs.findById(job.getId()).orElseThrow().complete(job.getMaskingStatus(),
-                    job.getCallHistory(), JSON.writeValueAsString(Map.of("skipped", "서류 종류가 바뀜: " + input.type())), LocalDateTime.now()));
+            skipJob(job, "서류 종류가 바뀜: " + input.type(), job.getCallHistory());
             return;
         }
         PrecheckAppInput app = PrecheckAppInput.of(knownReader.read(job.getIncidentId()),
@@ -570,7 +603,10 @@ public class AiJobService {
     }
 
     private ClassifyInput classifyInput(long evidenceVersionId) {
-        EvidenceVersion version = versions.findById(evidenceVersionId).orElseThrow();
+        EvidenceVersion version = versions.findById(evidenceVersionId).orElse(null);
+        if (version == null) {
+            return new ClassifyInput(deletedReason(evidenceVersionId), null, null, null);
+        }
         EvidenceFile file = version.getEvidenceFile();
         if (!ClassifyService.isTarget(file.getDocumentType(), file.getClassificationSource())) {
             return new ClassifyInput("서류 종류가 이미 정해짐: " + file.getDocumentType() + ", " + file.getClassificationSource(),
@@ -587,9 +623,7 @@ public class AiJobService {
         long evidenceVersionId = evidenceVersionId(job);
         ClassifyInput input = tx.execute(status -> classifyInput(evidenceVersionId));
         if (input.skippedReason() != null) {
-            log.info("서류 버전 {} 분류 작업 {} 건너뜀: {}", evidenceVersionId, job.getId(), input.skippedReason());
-            tx.executeWithoutResult(status -> jobs.findById(job.getId()).orElseThrow().complete(job.getMaskingStatus(),
-                    job.getCallHistory(), JSON.writeValueAsString(Map.of("skipped", input.skippedReason())), LocalDateTime.now()));
+            skipJob(job, input.skippedReason(), job.getCallHistory());
             return;
         }
         var result = classifier.classify(input.fragments(), labelStore.labels(job.getIncidentId()));
@@ -714,6 +748,7 @@ public class AiJobService {
             Map<String, Long> versionIdByDocument) {
     }
 
+    // 제출한 뒤에는 서류를 지울 수 없어 분석 입력 서류 버전은 지워지지 않는다(c4bc52a: DRAFT는 분석하지 않고 삭제는 DRAFT에서만). 그래서 없을 때를 따로 처리하지 않는다.
     private AnalysisInput analysisInput(AiJob job, List<Long> evidenceVersionIds, List<FragmentRef> table) {
         Map<Long, EvidenceVersion> byId = new LinkedHashMap<>();
         versions.findAllById(evidenceVersionIds).forEach(v -> byId.put(v.getId(), v));
