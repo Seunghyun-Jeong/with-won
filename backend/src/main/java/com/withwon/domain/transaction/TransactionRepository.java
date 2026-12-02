@@ -138,4 +138,18 @@ public interface TransactionRepository extends JpaRepository<BankTransaction, Lo
             ORDER BY t.occurred_at, t.id
             """, nativeQuery = true)
     List<CompensationTransactionProjection> findConfirmedForCompensation(@Param("incidentId") Long incidentId);
+
+    // EMP-29: 점검 결과로 거래별 배상 대상 금액을 가르려면 incident_transactions.id(itemCode의 짝)와 금액이 같이 필요하다.
+    @Query(value = """
+            SELECT it.id AS incidentTransactionId,
+                   t.id AS transactionId,
+                   t.amount AS amount
+            FROM incident_transactions it
+            JOIN transactions t ON t.id = it.transaction_id
+            WHERE it.incident_id = :incidentId
+              AND it.review_status = 'CONFIRMED'
+              AND it.compensation_target = TRUE
+            ORDER BY t.occurred_at, t.id
+            """, nativeQuery = true)
+    List<CompensationTargetTransaction> findConfirmedCompensationTargets(@Param("incidentId") Long incidentId);
 }
