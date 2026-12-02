@@ -49,7 +49,36 @@ public class SupplementRequest {
     @Column(name = "created_at", nullable = false, updatable = false, insertable = false)
     private LocalDateTime createdAt;
 
+    @Column(name = "request_key", length = 100, unique = true)
+    private String requestKey;
+
+    @Column(name = "request_hash", length = 64)
+    private String requestHash;
+
     protected SupplementRequest() {
+    }
+
+    public SupplementRequest(Incident incident, boolean refundTarget, boolean compensationTarget,
+                             String message, String requiredItems, String status, LocalDateTime dueAt,
+                             LocalDateTime sentAt, String requestKey, String requestHash) {
+        this.incident = incident;
+        this.refundTarget = refundTarget;
+        this.compensationTarget = compensationTarget;
+        this.message = message;
+        this.requiredItems = requiredItems;
+        this.status = status;
+        this.dueAt = dueAt;
+        this.sentAt = sentAt;
+        this.requestKey = requestKey;
+        this.requestHash = requestHash;
+    }
+
+    public String getRequestKey() {
+        return requestKey;
+    }
+
+    public String getRequestHash() {
+        return requestHash;
     }
 
     public Long getId() {
