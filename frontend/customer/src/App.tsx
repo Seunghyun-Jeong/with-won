@@ -167,6 +167,15 @@ function Workspace() {
     ? submissions.find((item) => item.receiptNumber === draft.documents.submissionId)
     : undefined
   const latestResult = submissions.find((item) => item.receiptNumber === lastResultId)
+  const submissionOptions = (submission: Submission) => ({
+    onContinue: submission.receiptNumber && savedDraft?.documents.submissionId === submission.receiptNumber
+      ? resumeApplication
+      : undefined,
+    pendingCompensation: savedDraft?.documents.submissionId === submission.receiptNumber
+      ? Object.entries(savedDraft?.documents.supplements.compensation ?? {}).flatMap(([name, file]) => file ? [] : [name])
+      : [],
+  })
+
   const submitApplication = (packages: TestPackages, transactionCount: number, total: number) => {
     const now = new Date().toISOString()
     const receiptNumber = draft.documents.submissionId ?? newReceiptNumber()
@@ -255,7 +264,7 @@ function Workspace() {
         )
       case 'complete':
         return latestResult && (
-          <ApplicationCompleteScreen submission={latestResult} />
+          <ApplicationCompleteScreen submission={latestResult} {...submissionOptions(latestResult)} onBack={exitApplication} />
         )
       case 'profile':
         return <ProfileScreen phone={phone} />
