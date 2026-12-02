@@ -6,6 +6,7 @@ import org.springframework.data.repository.query.Param;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
 public interface AiAnalysisVersionRepository extends JpaRepository<AiAnalysisVersion, Long> {
 
@@ -14,4 +15,6 @@ public interface AiAnalysisVersionRepository extends JpaRepository<AiAnalysisVer
     int maxVersionNo(@Param("incidentId") Long incidentId);
 
     List<AiAnalysisVersion> findAllByAiJobIdIn(Collection<Long> aiJobIds);
+
+    Optional<AiAnalysisVersion> findTopByIncidentIdOrderByVersionNoDesc(Long incidentId);
 }

@@ -1,12 +1,32 @@
 package com.withwon.employee.incident.service;
 
+import com.withwon.domain.ai.AiAnalysisVersionRepository;
+import com.withwon.domain.amendment.AmendmentRequestRepository;
+import com.withwon.domain.application.ApplicationFormVersionRepository;
+import com.withwon.domain.application.ApplicationRepository;
 import com.withwon.domain.employee.Employee;
 import com.withwon.domain.employee.EmployeeRepository;
 import com.withwon.domain.incident.Incident;
 import com.withwon.domain.incident.IncidentRepository;
+import com.withwon.domain.refund.RefundResultRecordRepository;
+import com.withwon.domain.review.ApplicationReviewRepository;
 import com.withwon.domain.supplement.SupplementRequestRepository;
+import com.withwon.employee.incident.controller.IncidentNotFoundException;
+import com.withwon.employee.incident.dto.AmendmentRequestSummaryResponse;
+import com.withwon.employee.incident.dto.AnalysisSummaryResponse;
+import com.withwon.employee.incident.dto.ApplicationFormVersionSummaryResponse;
+import com.withwon.employee.incident.dto.ApplicationSummaryResponse;
+import com.withwon.employee.incident.dto.EmployeeCustomerProfileResponse;
+import com.withwon.employee.incident.dto.EmployeeIncidentDetailResponse;
 import com.withwon.employee.incident.dto.EmployeeIncidentListItemResponse;
 import com.withwon.employee.incident.dto.EmployeeIncidentListResponse;
+import com.withwon.employee.incident.dto.IncidentSummaryResponse;
+import com.withwon.employee.incident.dto.NoteResponse;
+import com.withwon.employee.incident.dto.PermissionsResponse;
+import com.withwon.employee.incident.dto.RefundResultSummaryResponse;
+import com.withwon.employee.incident.dto.ReportDetailResponse;
+import com.withwon.employee.incident.dto.ReportSummaryResponse;
+import com.withwon.employee.incident.dto.SupplementRequestSummaryResponse;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -14,24 +34,43 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 
 @Service
 @Transactional(readOnly = true)
 public class EmployeeIncidentService {
 
-    // "임박" 기준: 명세서에 수치가 없어 협의로 정한 값(직원-3/30 문서 정리 시 합의).
+    // 보완요청 마감까지 이 시간 이내로 남으면 "임박"으로 집계한다.
     private static final long URGENT_WINDOW_HOURS = 24;
 
     private final EmployeeRepository employeeRepository;
     private final IncidentRepository incidentRepository;
+    private final ApplicationRepository applicationRepository;
     private final SupplementRequestRepository supplementRequestRepository;
+    private final AmendmentRequestRepository amendmentRequestRepository;
+    private final ApplicationFormVersionRepository applicationFormVersionRepository;
+    private final ApplicationReviewRepository applicationReviewRepository;
+    private final AiAnalysisVersionRepository aiAnalysisVersionRepository;
+    private final RefundResultRecordRepository refundResultRecordRepository;
 
     public EmployeeIncidentService(EmployeeRepository employeeRepository,
                                    IncidentRepository incidentRepository,
-                                   SupplementRequestRepository supplementRequestRepository) {
+                                   ApplicationRepository applicationRepository,
+                                   SupplementRequestRepository supplementRequestRepository,
+                                   AmendmentRequestRepository amendmentRequestRepository,
+                                   ApplicationFormVersionRepository applicationFormVersionRepository,
+                                   ApplicationReviewRepository applicationReviewRepository,
+                                   AiAnalysisVersionRepository aiAnalysisVersionRepository,
+                                   RefundResultRecordRepository refundResultRecordRepository) {
         this.employeeRepository = employeeRepository;
         this.incidentRepository = incidentRepository;
+        this.applicationRepository = applicationRepository;
         this.supplementRequestRepository = supplementRequestRepository;
+        this.amendmentRequestRepository = amendmentRequestRepository;
+        this.applicationFormVersionRepository = applicationFormVersionRepository;
+        this.applicationReviewRepository = applicationReviewRepository;
+        this.aiAnalysisVersionRepository = aiAnalysisVersionRepository;
+        this.refundResultRecordRepository = refundResultRecordRepository;
     }
 
     public EmployeeIncidentListResponse search(
@@ -65,6 +104,75 @@ public class EmployeeIncidentService {
                 incidentRepository.countByStatusNotAndAssignedEmployeeIsNull("DRAFT"),
                 content,
                 page);
+    }
+
+    // 담당 직원이 아니면 사건 요약·권한 정보만 내려주고 고객 정보/신청서/기한/이력은 비운다.
+    public EmployeeIncidentDetailResponse getDetail(Long incidentId, Long requesterEmployeeId,
+                                                    Set<String> includes, Long applicationId, Long versionId,
+                                                    Long reportId) {
+        Incident incident = incidentRepository.findById(incidentId)
+                .orElseThrow(IncidentNotFoundException::new);
+        boolean assignedToMe = incident.getAssignedEmployee() != null
+                && incident.getAssignedEmployee().getId().equals(requesterEmployeeId);
+
+        IncidentSummaryResponse summary = IncidentSummaryResponse.from(incident);
+        if (!assignedToMe) {
+            return new EmployeeIncidentDetailResponse(
+                    summary, null, List.of(), null, PermissionsResponse.notAssigned(),
+                    List.of(), List.of(), List.of(), List.of(), List.of(), null, null, List.of(),
+                    incident.getVersion());
+        }
+
+        EmployeeCustomerProfileResponse customerProfile =
+                EmployeeCustomerProfileResponse.from(incident.getCustomer());
+        List<ApplicationSummaryResponse> applications = applicationRepository
+                .findAllByIncident_IdOrderByIdAsc(incidentId).stream()
+                .map(ApplicationSummaryResponse::from)
+                .toList();
+        LocalDateTime deadline = supplementRequestRepository.findEarliestPendingDueAt(incidentId);
+
+        List<SupplementRequestSummaryResponse> supplementRequests = includes.contains("SUPPLEMENTS")
+                ? supplementRequestRepository.findAllByIncident_IdOrderByCreatedAtDesc(incidentId).stream()
+                        .map(SupplementRequestSummaryResponse::from).toList()
+                : List.of();
+        List<AmendmentRequestSummaryResponse> amendmentRequests = includes.contains("AMENDMENTS")
+                ? amendmentRequestRepository.findAllByIncident_IdOrderByCreatedAtDesc(incidentId).stream()
+                        .map(AmendmentRequestSummaryResponse::from).toList()
+                : List.of();
+        List<ApplicationFormVersionSummaryResponse> applicationFormVersions = includes.contains("APPLICATION_VERSIONS")
+                ? applicationFormVersionRepository
+                        .findAllByApplication_Incident_IdOrderByApplication_IdAscVersionNoDesc(incidentId).stream()
+                        .filter(version -> applicationId == null || version.getApplication().getId().equals(applicationId))
+                        .filter(version -> versionId == null || version.getId().equals(versionId))
+                        .map(ApplicationFormVersionSummaryResponse::from).toList()
+                : List.of();
+        List<NoteResponse> notes = includes.contains("NOTES")
+                ? applicationReviewRepository.findAllByIncidentIdAndReviewTypeOrderByIdAsc(incidentId, "NOTE").stream()
+                        .map(NoteResponse::from).toList()
+                : List.of();
+        List<ReportSummaryResponse> reports = includes.contains("REPORTS")
+                ? applicationReviewRepository.findAllByIncidentIdAndReviewTypeOrderByIdAsc(incidentId, "REPORT").stream()
+                        .map(ReportSummaryResponse::from).toList()
+                : List.of();
+        ReportDetailResponse reportDetail = reportId == null ? null
+                : applicationReviewRepository.findById(reportId)
+                        .filter(review -> review.getIncidentId().equals(incidentId) && "REPORT".equals(review.getReviewType()))
+                        .map(ReportDetailResponse::from)
+                        .orElse(null);
+
+        AnalysisSummaryResponse analysisSummary = aiAnalysisVersionRepository
+                .findTopByIncidentIdOrderByVersionNoDesc(incidentId)
+                .map(AnalysisSummaryResponse::from)
+                .orElse(null);
+        List<RefundResultSummaryResponse> refund = refundResultRecordRepository
+                .findAllByIncident_IdOrderByVersionNoDesc(incidentId).stream()
+                .map(RefundResultSummaryResponse::from)
+                .toList();
+
+        return new EmployeeIncidentDetailResponse(
+                summary, customerProfile, applications, deadline, PermissionsResponse.assigned(),
+                applicationFormVersions, supplementRequests, amendmentRequests,
+                notes, reports, reportDetail, analysisSummary, refund, incident.getVersion());
     }
 
     private Boolean toAssignedFlag(String assignmentStatus) {

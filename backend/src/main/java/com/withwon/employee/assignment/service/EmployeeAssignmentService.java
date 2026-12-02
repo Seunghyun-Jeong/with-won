@@ -31,8 +31,6 @@ public class EmployeeAssignmentService {
 
     // EMP-04/직원-13: 조건부 UPDATE로 먼저 선점을 시도한다. 실패(row=0)하면 DB를 다시 읽어서
     // "이미 나에게 배정돼 있다 = 재시도"인지, "남에게 뺏겼다/배정 불가 상태 = 진짜 충돌"인지 가른다.
-    // Idempotency-Key 값 자체는 저장하지 않는다 — 이 동작은 몇 번을 호출해도 "결국 내가 담당자"인
-    // 업무적으로 멱등한 동작이라, 키를 저장/대조하는 실익이 적다고 판단함(사용자 확인 완료).
     public AssignIncidentResponse assign(Long incidentId, Long requesterEmployeeId) {
         if (!incidentRepository.existsById(incidentId)) {
             throw new IncidentNotFoundException();
