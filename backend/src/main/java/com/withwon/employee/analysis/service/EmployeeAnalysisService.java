@@ -8,7 +8,9 @@ import com.withwon.domain.ai.AiJobRepository;
 import com.withwon.domain.ai.JobError;
 import com.withwon.domain.ai.JobStatus;
 import com.withwon.domain.ai.JobType;
+import com.withwon.domain.bank.BankSecurityEventRepository;
 import com.withwon.domain.incident.EmployeeIncidentAccessService;
+import com.withwon.domain.incident.Incident;
 import com.withwon.employee.analysis.controller.AiJobResponse;
 import com.withwon.employee.analysis.controller.AiJobStatusResponse;
 import com.withwon.employee.analysis.controller.IncidentAnalysisResponse;
@@ -30,23 +32,26 @@ public class EmployeeAnalysisService {
     private final AiJobRepository jobs;
     private final AiAnalysisVersionRepository analyses;
     private final DiscrepancyReviewService discrepancies;
+    private final BankSecurityEventRepository bankSecurityEvents;
 
     public EmployeeAnalysisService(EmployeeIncidentAccessService access, AnalysisQueryService queries,
             AiJobService jobService, AiJobRepository jobs, AiAnalysisVersionRepository analyses,
-            DiscrepancyReviewService discrepancies) {
+            DiscrepancyReviewService discrepancies, BankSecurityEventRepository bankSecurityEvents) {
         this.access = access;
         this.queries = queries;
         this.jobService = jobService;
         this.jobs = jobs;
         this.analyses = analyses;
         this.discrepancies = discrepancies;
+        this.bankSecurityEvents = bankSecurityEvents;
     }
 
     public IncidentAnalysisResponse get(Long employeeId, Long incidentId, Long versionId) {
-        access.getAssignedIncident(employeeId, incidentId);
+        Incident incident = access.getAssignedIncident(employeeId, incidentId);
         IncidentAnalysis analysis = queries.find(incidentId, versionId);
-        return IncidentAnalysisResponse.from(analysis, analysis.summary() == null ? List.of()
-                : discrepancies.view(incidentId, analysis.summary().version()));
+        return IncidentAnalysisResponse.from(analysis,
+                analysis.summary() == null ? List.of() : discrepancies.view(incidentId, analysis.summary().version()),
+                bankSecurityEvents.findAllByCustomerIdOrderByOccurredAtAsc(incident.getCustomer().getId()));
     }
 
     /**
