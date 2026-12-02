@@ -149,4 +149,15 @@ public class AmendmentRequest {
     public Long getIncidentVersion() {
         return incident.getVersion();
     }
+
+    public Incident getIncident() {
+        return incident;
+    }
+
+    // EMP-25: 승인/반려 결정. 승인 시에만 반영되는 쪽(신청서 변경·철회)은 호출한 서비스가 따로 처리한다.
+    public void decide(String status, String reviewReason, LocalDateTime reviewedAt) {
+        this.status = status;
+        this.reviewReason = reviewReason;
+        this.reviewedAt = reviewedAt;
+    }
 }
