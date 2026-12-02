@@ -123,7 +123,7 @@ public final class KimWooriCase {
                 && f.maskedText().contains(part)).findFirst().orElseThrow(() -> new AssertionError(part)).id();
     }
 
-    private KimWooriCase addTexts(String document, List<String> texts) {
+    KimWooriCase addTexts(String document, List<String> texts) {
         return addMasked(document, texts.stream().map(t -> new MaskInput(null, t)).toList());
     }
 

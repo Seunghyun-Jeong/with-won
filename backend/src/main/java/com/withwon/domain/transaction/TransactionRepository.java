@@ -70,4 +70,23 @@ public interface TransactionRepository extends JpaRepository<BankTransaction, Lo
             @Param("customerId") Long customerId,
             @Param("from") LocalDateTime from,
             @Param("to") LocalDateTime to);
+
+    /**
+     * 사건에 고른 출금 거래(incident_transactions)의 시각순 목록. 담당자가 거절한 거래(REJECTED)는 뺀다. 이 규칙이 "고른 거래"의 정의라
+     * 보유 정보의 받은 계좌(CaseKnownReader)와 업로드 사전 점검이 같이 쓴다.
+     */
+    @Query(value = """
+            SELECT t.id AS transactionId,
+                   t.amount AS amount,
+                   t.occurred_at AS occurredAt,
+                   t.counterparty_bank AS counterpartyBank,
+                   t.counterparty_account AS counterpartyAccount
+            FROM incident_transactions it
+            JOIN transactions t ON t.id = it.transaction_id
+            WHERE it.incident_id = :incidentId
+              AND it.review_status <> 'REJECTED'
+              AND t.direction = 'OUT'
+            ORDER BY t.occurred_at, t.id
+            """, nativeQuery = true)
+    List<OutgoingTransactionProjection> findSelectedOutgoing(@Param("incidentId") Long incidentId);
 }

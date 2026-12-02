@@ -15,9 +15,11 @@ public enum JobType {
     /** 사건의 마스킹된 서류들에서 점검 항목에 해당하는 행위를 찾아 태그를 붙인다 */
     TAGGING,
     /** 서류 버전 하나의 마스킹된 글로 서류 종류(기타 증빙 EVIDENCE)를 제안한다. 읽기가 끝난 서류마다 따로 돌아 분석 작업(아래 ANALYSIS_TYPES)과 서로 기다리지 않는다. */
-    CLASSIFY;
+    CLASSIFY,
+    /** 고객이 올린 서류 버전 하나(신청서, 확인원)가 올바른 서류인지 점검한다(피해-27). 다음 단계로 갈 수 있는지만 정하고 담당자 분석에는 섞이지 않는다. */
+    PRECHECK;
 
-    /** 사건의 서류들로 만드는 분석 작업 넷(READ와 CLASSIFY는 서류 버전 하나 단위라 뺌). 응답과 작업 생성이 이 순서를 쓴다. */
+    /** 사건의 서류들로 만드는 분석 작업 넷(READ, CLASSIFY, PRECHECK는 서류 버전 하나 단위라 뺌). 응답과 작업 생성이 이 순서를 쓴다. */
     public static final List<JobType> ANALYSIS_TYPES = List.of(TIMELINE, SUMMARY, DOC_CHECK, TAGGING);
 
     /** 담당자가 요청문과 함께 다시 만들 수 있는 작업(EMP-06). 서류 점검과 태깅은 요청문을 입력에 넣지 않는다. 보고서와 보완 초안은 그 기능을 만들 때 더한다. */

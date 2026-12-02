@@ -167,6 +167,11 @@ final class LlmTask {
         if (!text.isString() || text.stringValue().isBlank()) {
             errors.add(at + "." + textField + "은 빈 칸이 아닌 문자열이어야 함");
         }
+        evidenceErrors(item, at, errors);
+    }
+
+    /** 응답 항목 하나의 evidence 필드 구조에서 틀린 점을 errors에 더한다. 텍스트 필드가 없는 항목(칸 확인)도 쓴다. */
+    static void evidenceErrors(JsonNode item, String at, List<String> errors) {
         if (!item.path("evidence").isArray()) {
             errors.add(at + ".evidence 배열이 없음");
             return;
