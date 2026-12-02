@@ -1,0 +1,13 @@
+package com.withwon.employee.refund.controller;
+
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+
+import java.util.List;
+
+public record RegisterRefundResultsRequest(
+        @NotEmpty @Valid List<RefundResultItem> refundResults,
+        @NotNull Long version
+) {
+}
