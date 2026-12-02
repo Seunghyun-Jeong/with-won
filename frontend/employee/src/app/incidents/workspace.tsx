@@ -4,10 +4,10 @@ import styles from "../page.module.css";
 import work from "./workspace.module.css";
 
 export function WorkspaceTitle({ trail, title, description, children }: {
-  trail: ReactNode; title: string; description?: string; children?: ReactNode;
+  trail?: ReactNode; title: string; description?: string; children?: ReactNode;
 }) {
   return <header className={work.heading}>
-    <div><div className={styles.eyebrow}>{trail}</div><h1>{title}</h1>{description && <p>{description}</p>}</div>
+    <div>{trail && <div className={styles.eyebrow}>{trail}</div>}<h1>{title}</h1>{description && <p>{description}</p>}</div>
     {children}
   </header>;
 }

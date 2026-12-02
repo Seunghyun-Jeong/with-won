@@ -1,0 +1,201 @@
+.actions {
+  flex-wrap: wrap;
+}
+
+.formCard {
+  display: grid;
+  gap: 5px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--canvas);
+}
+
+.formCard:not(:first-of-type), .formCard + .formCard {
+  margin-top: 14px;
+}
+
+.formCard input:not([type="checkbox"]), .formCard select, .formCard textarea {
+  width: 100%;
+  min-height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 4px 7px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+
+.formCard textarea {
+  min-height: 56px;
+  resize: vertical;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.field {
+  display: grid;
+  gap: 4px;
+}
+
+.checks {
+  display: grid;
+  gap: 5px;
+}
+
+.checks label {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.checks input {
+  accent-color: var(--blue);
+}
+
+.summary {
+  padding: 22px;
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.summary > header {
+  display: grid;
+  gap: 5px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--line);
+}
+
+.summary > header > span, .summary dd {
+  color: var(--muted);
+}
+
+.summary > header > strong {
+  font-size: 32px;
+  line-height: 1.2;
+}
+
+.summary[data-rejected] > header > strong {
+  color: #bc2118;
+  font-size: 24px;
+}
+
+.summary dl {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 0;
+}
+
+.summary dt {
+  font-weight: 700;
+}
+
+.summary dd {
+  margin: 4px 0 0;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+
+.danger {
+  min-height: 37px;
+  background: #c9211f;
+  color: white;
+}
+
+.actions > .outline {
+  min-width: 152px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--blue);
+}
+
+.scenario {
+  margin-left: auto;
+}
+
+.exampleLink {
+  padding: 5px 9px;
+  border-radius: 5px;
+  background: var(--inset);
+  color: var(--blue);
+  font-weight: 700;
+}
+
+.error {
+  margin-block: 8px;
+  color: #aa221b;
+}
+
+.dialog {
+  position: fixed;
+  width: min(834px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  color: var(--ink);
+  background: var(--surface);
+}
+
+.dialog::backdrop {
+  background: rgb(24 40 61 / 50%);
+}
+
+.dialogHeader, .dialogBody, .dialogFooter {
+  padding: 17px 23px;
+}
+
+.dialogHeader, .dialogFooter {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.dialogHeader {
+  border-bottom: 1px solid var(--line);
+}
+
+.dialogHeader h1 {
+  margin: 0 0 5px;
+  font-size: 24px;
+}
+
+.dialogBody {
+  display: grid;
+  gap: 16px;
+}
+
+.dialogBody .formCard {
+  margin: 0;
+}
+
+.dialogBody .fields .formCard {
+  background: var(--inset);
+}
+
+.dialogFooter {
+  align-items: center;
+  border-top: 1px solid var(--line);
+}
+
+.dialogFooter > div {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 540px) {
+  .fields {
+    grid-template-columns: 1fr;
+  }
+
+  .dialogFooter {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}

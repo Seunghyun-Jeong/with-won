@@ -1,0 +1,247 @@
+.page {
+  max-width: 1170px;
+  padding-top: 34px;
+}
+
+.page[data-confirm] {
+  padding-top: 38px;
+}
+
+.page > header:first-child {
+  margin-bottom: 22px;
+}
+
+.trail {
+  display: block;
+  line-height: 17px;
+}
+
+.page > header h1 {
+  margin-top: 7px;
+  line-height: 38px;
+}
+
+.page > header p {
+  margin-top: 7px;
+  line-height: 19px;
+}
+
+.page .panel {
+  padding: 22px 20px 22px 22px;
+  border-color: #d5e2ef;
+  border-radius: 14px;
+}
+
+.page h2 {
+  margin-bottom: 15px;
+  line-height: 24px;
+}
+
+.panel > div, .field, .scope {
+  display: grid;
+  gap: 4px;
+  padding: 9px 12px;
+  line-height: 17px;
+  overflow-wrap: anywhere;
+}
+
+.panel > div + div, .page .field, .page .field + div {
+  margin-top: 15px;
+}
+
+.panel > .field:first-of-type {
+  margin-top: 0;
+}
+
+.page fieldset + .field:first-of-type {
+  margin-top: 15px;
+}
+
+.field, .scope {
+  min-width: 0;
+}
+
+.scope {
+  border: 0;
+  margin: 0;
+}
+
+.scope > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  color: var(--muted);
+}
+
+.scope label {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+}
+
+.scope input {
+  margin: 0;
+  accent-color: #7c8288;
+}
+
+.field :is(input, select, textarea) {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--muted);
+  line-height: inherit;
+}
+
+.field select {
+  appearance: none;
+}
+
+.field textarea {
+  resize: none;
+  field-sizing: content;
+  min-height: 17px;
+  max-height: 180px;
+}
+
+.dateField {
+  display: block;
+  position: relative;
+}
+
+.dateField > span {
+  position: absolute;
+  inset: 0;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.dateField:not(:focus-within) input {
+  color: transparent;
+}
+
+.dateField:focus-within > span {
+  visibility: hidden;
+}
+
+.dateField:not(:focus-within, :hover) input::-webkit-calendar-picker-indicator {
+  opacity: 0;
+}
+
+.confirmCard {
+  display: grid;
+  gap: 8px;
+  background: var(--surface);
+  border-radius: 12px;
+  padding: 22px;
+  line-height: 17px;
+  overflow-wrap: anywhere;
+}
+
+.confirmCard p {
+  margin-top: 8px;
+  font-size: 16px;
+  line-height: 19px;
+  white-space: pre-wrap;
+}
+
+.confirmCard .confirmEmphasis {
+  display: grid;
+  gap: 4px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #dce7f0;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.confirmEmphasis strong {
+  color: var(--ink);
+  font-size: 24px;
+  line-height: 29px;
+}
+
+.confirmCard[data-tight] {
+  gap: 0;
+  padding-right: 0;
+}
+
+.confirmCard[data-tight] .confirmEmphasis {
+  padding-bottom: 0;
+}
+
+.confirmCard[data-tight] p {
+  margin-top: 0;
+}
+
+.note {
+  margin: 22px 0;
+  line-height: 17px;
+}
+
+.page .error {
+  margin: -8px 0 12px;
+  color: #ad222d;
+}
+
+.actions {
+  gap: 20px;
+}
+
+.actions > :is(a, button) {
+  min-width: 0;
+}
+
+.actions > :is(a, button):not(.primaryAction, .soloAction) {
+  min-width: 152px;
+  padding-inline: 10px;
+  font-size: 13px;
+}
+
+.actions .primaryAction {
+  min-height: 37px;
+  padding-inline: 17px;
+  font-size: 14px;
+  letter-spacing: -.22px;
+}
+
+.actions .soloAction {
+  margin-left: clamp(0px, calc(100vw - 1344px), 96px);
+  transform: translateY(15px);
+  min-height: 33px;
+  padding-inline: 14px;
+  border: 0;
+  background: #e7f3ff;
+  font-size: 14px;
+  letter-spacing: -.2px;
+}
+
+@media (min-width: 1051px) {
+  .page[data-supplement-compose] {
+    position: relative;
+    isolation: isolate;
+  }
+
+  .page[data-supplement-compose]::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 6px -6px 23px 4px;
+    border-radius: 14px;
+    background: var(--canvas);
+  }
+}
+
+@media (max-width: 1050px) {
+  .actions .soloAction {
+    transform: none;
+  }
+}
+
+@media (max-width: 700px) {
+  .page, .page[data-confirm] {
+    padding: 16px;
+  }
+}
