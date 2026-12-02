@@ -1,0 +1,136 @@
+.card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 18px;
+  background: #fff;
+}
+
+.viewport {
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: none;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  overscroll-behavior-x: contain;
+  user-select: none;
+
+  &[data-dragging] {
+    cursor: grabbing;
+    scroll-behavior: auto;
+    scroll-snap-type: none;
+  }
+}
+
+.slide {
+  display: flex;
+  flex: 0 0 100%;
+  min-width: 0;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+
+.content {
+  display: flex;
+  width: 100%;
+  min-height: 82px;
+  align-items: center;
+  gap: clamp(9px, 3vw, 14px);
+  padding: 13px 44px 13px 15px;
+  text-align: start;
+}
+
+button.content {
+  cursor: pointer;
+}
+
+.icon {
+  display: flex;
+  width: 43px;
+  height: 43px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 13px;
+  background: #fceaf0;
+  font-size: 22px;
+  line-height: 1;
+}
+
+.message {
+  min-width: 0;
+  color: #30363a;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.title,
+.description {
+  display: block;
+  font-size: calc(15px + var(--home-text-increase, 0px));
+  line-height: 1.45;
+}
+
+.title {
+  font-weight: 700;
+}
+
+.description {
+  margin-top: 2px;
+}
+
+.close {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border-radius: 11px;
+  color: #69747d;
+}
+
+.pagination {
+  display: flex;
+  justify-content: center;
+  padding-top: 2px;
+}
+
+.dot {
+  display: grid;
+  min-width: 23px;
+  height: 27px;
+  place-items: center;
+  border-radius: 8px;
+
+  span {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: #788a96;
+    box-shadow: 0 0 0 1px rgb(255 255 255 / 75%);
+    transition: width 160ms ease;
+  }
+
+  &[aria-pressed='true'] span {
+    width: 18px;
+    background: #30363a;
+  }
+}
+
+.content:focus-visible,
+.close:focus-visible,
+.dot:focus-visible {
+  outline: 2px solid #2186e9;
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .viewport {
+    scroll-behavior: auto;
+  }
+
+  .dot span {
+    transition: none;
+  }
+}
