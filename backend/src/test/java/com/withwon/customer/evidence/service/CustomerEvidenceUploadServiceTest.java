@@ -102,6 +102,19 @@ class CustomerEvidenceUploadServiceTest {
     }
 
     @Test
+    void rejectsRemovedDocumentTypeIdCopy() {
+        Incident incident = mock(Incident.class);
+        when(incident.isDraft()).thenReturn(true);
+        when(incidentRepository.findByIdAndCustomer_Id(11L, 7L)).thenReturn(Optional.of(incident));
+
+        var file = new MockMultipartFile("file", "id.jpg", "image/jpeg", new byte[]{1});
+
+        assertThrows(IllegalArgumentException.class,
+                () -> service.upload(7L, 11L, "ID_COPY", false, false, file));
+        verify(evidenceStorage, never()).store(any());
+    }
+
+    @Test
     void rejectsEvidenceWhenConsentFileIsNotUploaded() {
         Incident incident = mock(Incident.class);
         when(incident.isDraft()).thenReturn(true);

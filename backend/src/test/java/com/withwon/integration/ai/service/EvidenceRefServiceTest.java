@@ -46,7 +46,7 @@ class EvidenceRefServiceTest {
     }
 
     private static EvidenceVersion version(Incident incident, long id) {
-        EvidenceFile file = new EvidenceFile(incident, "OTHER", true, true, "UPLOADED", "CUSTOMER");
+        EvidenceFile file = new EvidenceFile(incident, "EVIDENCE", true, true, "UPLOADED", "CUSTOMER");
         EvidenceVersion version = new EvidenceVersion(file, 1, "k" + id, "a.pdf", "application/pdf", 1L, "s", "UPLOADED", "PENDING");
         ReflectionTestUtils.setField(version, "id", id);
         return version;

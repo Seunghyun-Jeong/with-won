@@ -8,6 +8,7 @@ import com.withwon.domain.application.Application;
 import com.withwon.domain.application.ApplicationFormVersion;
 import com.withwon.domain.application.ApplicationFormVersionRepository;
 import com.withwon.domain.application.ApplicationRepository;
+import com.withwon.domain.evidence.DocumentType;
 import com.withwon.domain.evidence.EvidenceFileRepository;
 import com.withwon.domain.incident.Incident;
 import com.withwon.domain.incident.IncidentRepository;
@@ -65,7 +66,7 @@ public class CustomerIncidentSubmitService {
         if (!request.version().equals(incident.getVersion())) {
             throw new IncidentVersionConflictException();
         }
-        if (!evidenceFileRepository.existsByIncident_IdAndDocumentType(incidentId, "PRIVACY_CONSENT")) {
+        if (!evidenceFileRepository.existsByIncident_IdAndDocumentType(incidentId, DocumentType.PRIVACY_CONSENT.name())) {
             throw new IllegalArgumentException("PRIVACY_CONSENT file must be uploaded before submission.");
         }
         if (request.applicationIds().isEmpty()

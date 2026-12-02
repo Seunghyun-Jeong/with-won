@@ -1,6 +1,7 @@
 package com.withwon.customer.incident.controller;
 
 import com.withwon.customer.intake.controller.CreatedApplicationResponse;
+import com.withwon.domain.evidence.DocumentType;
 import com.withwon.domain.incident.Incident;
 
 import java.time.LocalDateTime;
@@ -31,12 +32,12 @@ public record CustomerIncidentDetailResponse(
         Long confirmedFormVersionId
 ) {
 
-    private static final List<String> REQUIRED_CUSTOMER_DOCUMENT_TYPES = List.of(
-            "RELIEF_APPLICATION",
-            "ID_CARD",
-            "INCIDENT_CONFIRMATION",
-            "TRANSFER_HISTORY",
-            "PRIVACY_CONSENT");
+    private static final List<DocumentType> REQUIRED_CUSTOMER_DOCUMENT_TYPES = List.of(
+            DocumentType.RELIEF_APPLICATION,
+            DocumentType.ID_CARD,
+            DocumentType.INCIDENT_CONFIRMATION,
+            DocumentType.TRANSFER_HISTORY,
+            DocumentType.PRIVACY_CONSENT);
 
     public static CustomerIncidentDetailResponse from(Incident incident,
                                                       List<CreatedApplicationResponse> applications,
@@ -61,7 +62,7 @@ public record CustomerIncidentDetailResponse(
         List<CustomerIncidentDocumentChecklistItem> documentChecklist =
                 REQUIRED_CUSTOMER_DOCUMENT_TYPES.stream()
                         .map(documentType -> new CustomerIncidentDocumentChecklistItem(
-                                documentType, true, submittedDocumentTypes.contains(documentType)))
+                                documentType.name(), true, submittedDocumentTypes.contains(documentType.name())))
                         .toList();
         int totalRequiredDocuments = (int) documentChecklist.stream()
                 .filter(item -> item.required())

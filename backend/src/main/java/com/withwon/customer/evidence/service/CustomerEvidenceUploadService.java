@@ -2,6 +2,7 @@ package com.withwon.customer.evidence.service;
 
 import com.withwon.customer.incident.controller.DraftUpdateNotAllowedException;
 import com.withwon.customer.incident.controller.IncidentNotFoundException;
+import com.withwon.domain.evidence.DocumentType;
 import com.withwon.domain.evidence.EvidenceFile;
 import com.withwon.domain.evidence.EvidenceFileRepository;
 import com.withwon.domain.evidence.EvidenceVersion;
@@ -52,13 +53,6 @@ public class CustomerEvidenceUploadService {
 
     private static final Set<String> BLOCKED_EXTENSIONS = Set.of(
             "exe", "dll", "com", "bat", "cmd", "ps1", "sh", "msi", "scr", "jar", "class", "js", "vbs");
-    private static final Set<String> ALLOWED_DOCUMENT_TYPES = Set.of(
-            "PRIVACY_CONSENT",
-            "ID_COPY", "ID_CARD",
-            "INCIDENT_CONFIRMATION",
-            "TRANSFER_HISTORY",
-            "RELIEF_APPLICATION",
-            "PHOTO", "CALL_RECORDING", "TRANSCRIPT", "EVIDENCE");
 
     private final IncidentRepository incidentRepository;
     private final EvidenceFileRepository evidenceFileRepository;
@@ -84,8 +78,8 @@ public class CustomerEvidenceUploadService {
             throw new DraftUpdateNotAllowedException();
         }
         String normalizedDocumentType = documentType == null ? "" : documentType.trim().toUpperCase(Locale.ROOT);
-        if (!"PRIVACY_CONSENT".equals(normalizedDocumentType)
-                && !evidenceFileRepository.existsByIncident_IdAndDocumentType(incidentId, "PRIVACY_CONSENT")) {
+        if (!DocumentType.PRIVACY_CONSENT.name().equals(normalizedDocumentType)
+                && !evidenceFileRepository.existsByIncident_IdAndDocumentType(incidentId, DocumentType.PRIVACY_CONSENT.name())) {
             throw new IllegalStateException("PRIVACY_CONSENT file must be uploaded first.");
         }
         validate(normalizedDocumentType, file);
@@ -123,7 +117,7 @@ public class CustomerEvidenceUploadService {
         if (documentType == null || documentType.isBlank()) {
             throw new IllegalArgumentException("documentType must not be blank.");
         }
-        if (!ALLOWED_DOCUMENT_TYPES.contains(documentType)) {
+        if (DocumentType.find(documentType).isEmpty()) {
             throw new IllegalArgumentException("This document type is not supported.");
         }
         if (file == null || file.isEmpty()) {

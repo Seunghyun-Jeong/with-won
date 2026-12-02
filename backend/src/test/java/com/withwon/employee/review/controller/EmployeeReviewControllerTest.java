@@ -183,19 +183,19 @@ class EmployeeReviewControllerTest {
     void 검수_자료_조회는_section을_안_주면_EVIDENCE이고_서류와_분류_결과를_준다() throws Exception {
         String evidence = "[{\"evidenceVersionId\":11,\"seq\":1,\"quote\":\"사건사고사실확인원\",\"verified\":true}]";
         when(data.get(7L, 1L, "EVIDENCE")).thenReturn(new ReviewDataResponse(
-                List.of(new ReviewDataResponse.EvidenceFileItem(5, "OTHER", "CUSTOMER", 11)),
-                List.of(new ReviewDataResponse.Classification(5, 11, 21, "POLICE_REPORT", "제목이 확인원이다", "VERIFIED", evidence, false)),
+                List.of(new ReviewDataResponse.EvidenceFileItem(5, "EVIDENCE", "CUSTOMER", 11)),
+                List.of(new ReviewDataResponse.Classification(5, 11, 21, "INCIDENT_CONFIRMATION", "제목이 확인원이다", "VERIFIED", evidence, false)),
                 List.of(new ReviewDataResponse.DocumentCheckItem(5, 11, 40, true,
                         List.of(new ReviewDataResponse.DocumentIssue("빈 칸이 있다", "VERIFIED", evidence)), true))));
 
         mvc.perform(get(DATA_URL).header("Authorization", EMPLOYEE))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.evidenceFiles[0].evidenceFileId").value(5))
-                .andExpect(jsonPath("$.evidenceFiles[0].documentType").value("OTHER"))
+                .andExpect(jsonPath("$.evidenceFiles[0].documentType").value("EVIDENCE"))
                 .andExpect(jsonPath("$.evidenceFiles[0].classificationSource").value("CUSTOMER"))
                 .andExpect(jsonPath("$.evidenceFiles[0].evidenceVersionId").value(11))
                 .andExpect(jsonPath("$.classifications[0].analysisVersionId").value(21))
-                .andExpect(jsonPath("$.classifications[0].suggestedType").value("POLICE_REPORT"))
+                .andExpect(jsonPath("$.classifications[0].suggestedType").value("INCIDENT_CONFIRMATION"))
                 .andExpect(jsonPath("$.classifications[0].reason").value("제목이 확인원이다"))
                 .andExpect(jsonPath("$.classifications[0].status").value("VERIFIED"))
                 .andExpect(jsonPath("$.classifications[0].evidence[0].seq").value(1))
