@@ -10,6 +10,8 @@ public interface ApplicationFormVersionRepository extends JpaRepository<Applicat
 
     Optional<ApplicationFormVersion> findTopByApplication_IdOrderByVersionNoDesc(Long applicationId);
 
+    Optional<ApplicationFormVersion> findByIdAndApplication_Id(Long id, Long applicationId);
+
     List<ApplicationFormVersion> findAllByApplication_Incident_IdOrderByApplication_IdAscVersionNoDesc(
             Long incidentId);
 
