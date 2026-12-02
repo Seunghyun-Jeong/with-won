@@ -62,6 +62,16 @@ final class ChunkJson {
         return failed == texts.size() ? MaskingStatus.FAILED : MaskingStatus.PARTIAL;
     }
 
+    /** extracted_chunks를 줄 순서(seq 1부터)의 ReadLine 목록으로 읽는다. */
+    static List<ReadLine> extractedLines(String extractedChunks) {
+        List<ReadLine> lines = new ArrayList<>();
+        for (JsonNode fragment : JSON.readTree(extractedChunks).path("fragments")) {
+            lines.add(new ReadLine(fragment.path("page").intValue(), JSON.treeToValue(fragment.path("bbox"), Bbox.class),
+                    fragment.path("text").stringValue()));
+        }
+        return lines;
+    }
+
     /** 원문 fragment(extracted_chunks)에 seq인 줄이 있는지. 아직 추출하지 않은 서류(null)는 줄이 없다. */
     static boolean hasSeq(String extractedChunks, int seq) {
         return extractedChunks != null && JSON.readTree(extractedChunks).path("fragments").valueStream()

@@ -14,7 +14,7 @@ final class JobKeys {
     private JobKeys() {
     }
 
-    /** AiEvidenceRepository.findPendingWithoutReadJob 쿼리도 이 앞부분으로 READ 작업을 찾는다. */
+    /** AiEvidenceRepository.findPendingWithConsentWithoutReadJob 쿼리도 이 앞부분으로 READ 작업을 찾는다. */
     static final String READ_KEY_PREFIX = JobType.READ.name() + ":";
 
     /** 추출 작업(READ)은 서류 버전마다 하나다. */
@@ -38,6 +38,16 @@ final class JobKeys {
     /** 분류 작업은 서류 버전마다 하나다. request_key는 100자 안이다(CLASSIFY: 9자 + 서류 버전 id 최대 19자 + : + fingerprint 64자). */
     static String classifyKey(long evidenceVersionId, String fingerprint) {
         return JobType.CLASSIFY.name() + ":" + evidenceVersionId + ":" + fingerprint;
+    }
+
+    /** 사전 점검 작업(PRECHECK)의 fingerprint. inputVersion은 점검 규칙과 분류 프롬프트(UploadPrecheckService.inputVersion)다. */
+    static String precheckFingerprint(String inputVersion, String fileSha256) {
+        return Hashes.sha256("PRECHECK\n" + inputVersion + "\n" + fileSha256);
+    }
+
+    /** 사전 점검 작업은 서류 버전마다 하나다. request_key는 100자 안이다(PRECHECK: 9자 + 서류 버전 id 최대 19자 + : + fingerprint 64자). */
+    static String precheckKey(long evidenceVersionId, String fingerprint) {
+        return JobType.PRECHECK.name() + ":" + evidenceVersionId + ":" + fingerprint;
     }
 
     /**

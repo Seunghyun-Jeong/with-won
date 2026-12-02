@@ -5,6 +5,7 @@ import com.withwon.domain.incident.IncidentRepository;
 import com.withwon.domain.transaction.OutgoingTransactionProjection;
 import com.withwon.domain.transaction.TransactionRepository;
 import com.withwon.global.util.AccountNumbers;
+import com.withwon.global.util.BankNames;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,7 +22,7 @@ import java.util.List;
  * <p>규칙
  * <ul>
  *   <li>금액은 정확히 같아야 일치. 시각은 서류가 분 단위라 같은 분이면 일치.</li>
- *   <li>계좌는 숫자만 비교. 은행은 공백, "은행", 앞 영문 약칭(KB, NH, IBK, SC, KEB)을 떼고 비교.</li>
+ *   <li>계좌는 숫자만 비교. 은행은 BankNames 규칙(공백, "은행", 앞 영문 약칭을 떼고 비교, 업로드 사전 점검도 같이 씀).</li>
  *   <li>후보는 시각 차이 30분 안에서 금액이나 계좌 중 하나라도 맞는 거래. 서류 시각은 피해자 기억이나 캡처라 몇 분 어긋날 수 있고,
  *       30분을 넘기면 같은 날 다른 송금과 헷갈릴 수 있어 이 폭으로 정했다.</li>
  *   <li>네 필드가 모두 맞으면 MATCH, 아니면 PARTIAL. 필드마다 맞았는지를 같이 내어 직원이 어디가 다른지 본다.</li>
@@ -92,7 +93,7 @@ public class LedgerMatchService {
         boolean amount = claim.amount().compareTo(row.getAmount()) == 0;
         boolean time = claim.at().truncatedTo(ChronoUnit.MINUTES)
                 .equals(row.getOccurredAt().truncatedTo(ChronoUnit.MINUTES));
-        boolean bank = sameKnown(bank(claim.bank()), bank(row.getCounterpartyBank()));
+        boolean bank = BankNames.same(claim.bank(), row.getCounterpartyBank());
         boolean account = sameKnown(AccountNumbers.digits(claim.account()), AccountNumbers.digits(row.getCounterpartyAccount()));
         Grade grade = amount && time && bank && account ? Grade.MATCH : Grade.PARTIAL;
         return new Candidate(row, grade, amount, time, bank, account);
@@ -105,9 +106,5 @@ public class LedgerMatchService {
 
     private static Duration gap(ClaimedTransfer claim, OutgoingTransactionProjection row) {
         return Duration.between(claim.at(), row.getOccurredAt()).abs();
-    }
-
-    private static String bank(String name) {
-        return name == null ? null : name.replaceAll("\\s", "").replace("은행", "").replaceFirst("^[A-Z]+", "");
     }
 }

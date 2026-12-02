@@ -1,0 +1,252 @@
+package com.withwon.integration.ai.service;
+
+import com.withwon.integration.ai.dto.Found;
+import com.withwon.integration.ai.dto.PoliceReportFields;
+import com.withwon.integration.ai.dto.PoliceReportFields.PoliceTransfer;
+import com.withwon.integration.ai.dto.ReadLine;
+import com.withwon.integration.ai.dto.ReliefFormFields;
+import com.withwon.integration.ai.dto.ReliefFormFields.ReliefFormTransfer;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.function.Predicate;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * 피해구제신청서와 사건사고사실확인원의 OCR 줄에서 값을 코드(위치와 정규식)만으로 뽑는다. LLM을 부르지 않는다.
+ * 규칙은 김우리 서류 5개와 과거 사건 25건(신청서 33파일, 확인원 27파일)으로 검증했고, 한계는 FormFieldExtractorSamplesTest에 있다.
+ * 못 찾은 값은 null이고 기본값으로 채우지 않는다. 줄 번호(seq)는 ReadLine 목록 순서(1부터)다.
+ *
+ * <p>신청서는 줄의 위치로 읽는다. 쪽마다 사기이용계좌가 한 곳이고, "명의인" 라벨을 세로로 놓으면 첫째가 피해자 계좌,
+ * 둘째가 사기이용계좌, 셋째가 환급계좌다. 같은 행 판정은 세로 가운데 차이가 두 줄 높이 중 큰 값보다 작은 것이다.
+ * 촬영본은 기울어 같은 행의 줄도 y가 어긋나서 엄격하게 묶으면 이름이 33파일 중 29개만 맞았다.
+ *
+ * <p>확인원은 줄의 위치를 쓰지 않고 읽는 순서 그대로 쓴다. 세로 위치로 다시 정렬하면 사고개요 줄 순서가 깨진다.
+ * 줄이 낱말 가운데서 끊기므로("KB국|민은행", "3|,500,000원") 사고개요는 공백 없이 이어 붙여 읽는다.
+ * 금액은 AmountNormalizer, 시각은 TimeNormalizer가 읽는다.
+ */
+public final class FormFieldExtractor {
+
+    private static final Pattern ACCOUNT = Pattern.compile("\\d{2,6}(-\\d{1,8}){1,3}");
+    private static final Pattern BANK = Pattern.compile("^[가-힣A-Za-z]*(은행|뱅크|금고|농협|우체국|증권)$");
+    private static final Pattern NAME = Pattern.compile("^[가-힣]{2,5}$");
+    // 촬영본은 "2026."과 "11. 18. 15:10"처럼 두 줄로 나뉘므로 줄을 이은 글에서 찾는다.
+    private static final Pattern DATE_TIME = Pattern.compile("(\\d{4}\\.\\s*\\d{1,2}\\.\\s*\\d{1,2}\\.)\\s*(\\d{2}:\\d{2})");
+    private static final Pattern ISSUE_NUMBER = Pattern.compile("제\\d{4}-\\d+호");
+    private static final Pattern ISSUER = Pattern.compile("\\S+경찰서장");
+    // "사건"이 "접수번호"와 다른 줄로 나뉘는 서류가 있어 "사건"은 요구하지 않는다.
+    private static final Pattern CASE_NUMBER = Pattern.compile("접수번호\\s*(\\S+경찰서)\\s*(\\d{4}-\\d{4,6})");
+    private static final Pattern DAMAGE = Pattern.compile("금\\s*([\\d,]+원)");
+    private static final Pattern VICTIM_ACCOUNT = Pattern.compile("계좌\\((\\d[\\d-]+\\d)\\)");
+    // OCR이 "예금주" 앞 "(" 를 빠뜨리기도 해서 선택으로 둔다.
+    private static final Pattern TRANSFER = Pattern.compile(
+            "(?:(?<=에서)|(?<=원,))\\s*([A-Za-z가-힣]+?)\\s*(\\d[\\d-]+\\d)\\(?예금주\\s*([가-힣]+)\\)로\\s*(?:(\\d+)회\\s*합계\\s*)?([\\d,]+원)");
+
+    private FormFieldExtractor() {
+    }
+
+    // ---- 신청서 ----
+
+    public static ReliefFormFields reliefForm(List<ReadLine> lines) {
+        Found<String> name = null;
+        Found<String> victimAccount = null;
+        Found<String> victimBank = null;
+        List<ReliefFormTransfer> transfers = new ArrayList<>();
+        List<Indexed> all = indexed(lines);
+        for (int page : lines.stream().map(ReadLine::page).distinct().sorted().toList()) {
+            List<Indexed> pageLines = all.stream().filter(l -> l.page() == page).toList();
+            List<Indexed> holders = pageLines.stream().filter(l -> compact(l).equals("명의인"))
+                    .sorted(Comparator.comparingDouble(FormFieldExtractor::centerY)).toList();
+            if (name == null) {
+                name = pageLines.stream().filter(l -> compact(l).equals("성명")).findFirst()
+                        .map(label -> rightOf(pageLines, label, NAME)).orElse(null);
+            }
+            if (victimBank == null) {
+                victimBank = pageLines.stream().filter(l -> compact(l).equals("개설점포")).findFirst()
+                        .flatMap(branch -> pageLines.stream()
+                                .filter(l -> compact(l).equals("금융회사등") && sameRow(l, branch)).findFirst())
+                        .map(label -> rightOf(pageLines, label, BANK)).orElse(null);
+            }
+            if (victimAccount == null && !holders.isEmpty()) {
+                victimAccount = accountInRow(pageLines, holders.get(0));
+            }
+            if (holders.size() >= 2) {
+                transfers.add(transfer(page, pageLines, holders.get(0), holders.get(1)));
+            }
+        }
+        return new ReliefFormFields(name, victimAccount, victimBank, List.copyOf(transfers));
+    }
+
+    private static ReliefFormTransfer transfer(int page, List<Indexed> pageLines, Indexed victimHolder, Indexed fraudHolder) {
+        Found<String> bank = pageLines.stream().filter(l -> sameRow(l, fraudHolder) && BANK.matcher(l.text()).find())
+                .findFirst().map(l -> new Found<>(l.text(), l.seq())).orElse(null);
+        // 첫째와 둘째 명의인 사이 띠에 첫 거래 일시와 합계 금액이 있다(라벨 줄 자체는 빼려고 줄 높이만큼 안쪽에서 자른다).
+        double top = centerY(victimHolder) + victimHolder.line().bbox().h();
+        double bottom = centerY(fraudHolder) - fraudHolder.line().bbox().h();
+        List<Indexed> band = pageLines.stream().filter(l -> centerY(l) > top && centerY(l) < bottom)
+                .sorted(Comparator.comparingDouble((Indexed l) -> Math.round(centerY(l) * 100) / 100.0)
+                        .thenComparingDouble(l -> l.line().bbox().x()))
+                .toList();
+        Joined joined = join(band, " ");
+        return new ReliefFormTransfer(page, bank, accountInRow(pageLines, fraudHolder),
+                rightOf(pageLines, fraudHolder, NAME), dateTime(joined), firstAmount(joined));
+    }
+
+    private static Found<String> accountInRow(List<Indexed> pageLines, Indexed holder) {
+        return pageLines.stream().filter(l -> sameRow(l, holder) && ACCOUNT.matcher(l.text().strip()).matches())
+                .findFirst().map(l -> new Found<>(l.text().strip(), l.seq())).orElse(null);
+    }
+
+    private static Found<LocalDateTime> dateTime(Joined joined) {
+        Matcher m = DATE_TIME.matcher(joined.text());
+        if (!m.find()) {
+            return null;
+        }
+        LocalDate date = TimeNormalizer.date(m.group(1), 0);
+        LocalTime time = TimeNormalizer.time(m.group(2));
+        return date == null || time == null ? null : new Found<>(LocalDateTime.of(date, time), joined.seqAt(m.start()));
+    }
+
+    private static Found<Long> firstAmount(Joined joined) {
+        return AmountNormalizer.find(joined.text()).stream().findFirst()
+                .map(a -> new Found<>(a.won(), joined.seqAt(joined.text().indexOf(a.text())))).orElse(null);
+    }
+
+    // ---- 확인원 ----
+
+    public static PoliceReportFields policeReport(List<ReadLine> lines) {
+        List<Indexed> all = indexed(lines);
+        Found<String> issueNumber = whole(all, ISSUE_NUMBER);
+        Found<String> issuer = whole(all, ISSUER);
+        Found<String> name = all.stream().filter(l -> compact(l).equals("성명")).findFirst()
+                .map(label -> rightOf(all, label, NAME)).orElse(null);
+
+        Joined flat = join(all, " ");
+        Matcher caseNumber = CASE_NUMBER.matcher(flat.text());
+        Matcher damage = DAMAGE.matcher(flat.text());
+
+        Joined body = join(overview(all), "");
+        Matcher victimAccount = VICTIM_ACCOUNT.matcher(body.text());
+        List<PoliceTransfer> transfers = new ArrayList<>();
+        Matcher transfer = TRANSFER.matcher(body.text());
+        while (transfer.find()) {
+            transfers.add(new PoliceTransfer(body.seqAt(transfer.start(1)), transfer.group(1), transfer.group(2), transfer.group(3),
+                    transfer.group(4) == null ? 1 : Integer.parseInt(transfer.group(4)), won(transfer.group(5))));
+        }
+        return new PoliceReportFields(issueNumber, issuer, name,
+                caseNumber.find() ? new Found<>(caseNumber.group(2), flat.seqAt(caseNumber.start(2))) : null,
+                damage.find() ? new Found<>(won(damage.group(1)), flat.seqAt(damage.start(1))) : null,
+                victimAccount.find() ? new Found<>(victimAccount.group(1), body.seqAt(victimAccount.start(1))) : null,
+                List.copyOf(transfers));
+    }
+
+    /** "(신고내용)" 다음 줄부터 "신고임."으로 끝나는 줄까지. 라벨 줄이 없으면 사고개요를 못 찾은 것이라 빈 목록이다. */
+    private static List<Indexed> overview(List<Indexed> all) {
+        int start = -1;
+        for (int i = 0; i < all.size(); i++) {
+            if (all.get(i).text().equals("(신고내용)")) {
+                start = i + 1;
+                break;
+            }
+        }
+        if (start < 0) {
+            return List.of();
+        }
+        int end = start;
+        while (end < all.size() && !all.get(end).text().endsWith("신고임.")) {
+            end++;
+        }
+        return all.subList(start, Math.min(end + 1, all.size()));
+    }
+
+    private static long won(String amount) {
+        return AmountNormalizer.find(amount).get(0).won();
+    }
+
+    private static Found<String> whole(List<Indexed> all, Pattern pattern) {
+        return all.stream().filter(l -> pattern.matcher(l.text()).matches()).findFirst()
+                .map(l -> new Found<>(l.text(), l.seq())).orElse(null);
+    }
+
+    // ---- 위치 ----
+
+    /** 라벨 오른쪽, 같은 행에서 pattern에 맞는 가장 가까운 줄(같은 쪽만). */
+    private static Found<String> rightOf(List<Indexed> candidates, Indexed label, Pattern pattern) {
+        Predicate<Indexed> right = l -> l.page() == label.page()
+                && l.line().bbox().x() > label.line().bbox().x() + label.line().bbox().w() * 0.5
+                && sameRow(l, label) && pattern.matcher(l.text()).find();
+        return candidates.stream().filter(right).min(Comparator.comparingDouble(l -> l.line().bbox().x()))
+                .map(l -> new Found<>(l.text(), l.seq())).orElse(null);
+    }
+
+    private static boolean sameRow(Indexed a, Indexed b) {
+        return sameRow(a.line(), b.line());
+    }
+
+    /** 같은 행인지: 세로 가운데 차이가 두 줄 높이 중 큰 값보다 작다(쪽이 같은지는 부르는 쪽이 본다). 필수 칸 라벨 확인(PrecheckFieldsService)도 같이 쓴다. */
+    static boolean sameRow(ReadLine a, ReadLine b) {
+        return Math.abs(centerY(a) - centerY(b)) < Math.max(a.bbox().h(), b.bbox().h());
+    }
+
+    private static double centerY(ReadLine l) {
+        return l.bbox().y() + l.bbox().h() / 2;
+    }
+
+    private static double centerY(Indexed l) {
+        return centerY(l.line());
+    }
+
+    private static String compact(Indexed l) {
+        return l.text().replace(" ", "");
+    }
+
+    // ---- 줄 번호 ----
+
+    private record Indexed(int seq, ReadLine line) {
+        int page() {
+            return line.page();
+        }
+
+        String text() {
+            return line.text();
+        }
+    }
+
+    private static List<Indexed> indexed(List<ReadLine> lines) {
+        List<Indexed> out = new ArrayList<>();
+        for (int i = 0; i < lines.size(); i++) {
+            out.add(new Indexed(i + 1, lines.get(i)));
+        }
+        return out;
+    }
+
+    /** 줄들을 구분자로 이은 글. 글 속 위치가 몇 번 줄인지 알기 위해 줄마다 시작 위치를 둔다. */
+    private record Joined(String text, List<Integer> starts, List<Integer> seqs) {
+        int seqAt(int offset) {
+            int found = 0;
+            for (int i = 0; i < starts.size() && starts.get(i) <= offset; i++) {
+                found = seqs.get(i);
+            }
+            return found;
+        }
+    }
+
+    private static Joined join(List<Indexed> lines, String separator) {
+        StringBuilder text = new StringBuilder();
+        List<Integer> starts = new ArrayList<>();
+        List<Integer> seqs = new ArrayList<>();
+        for (Indexed l : lines) {
+            if (!text.isEmpty()) {
+                text.append(separator);
+            }
+            starts.add(text.length());
+            seqs.add(l.seq());
+            text.append(l.text());
+        }
+        return new Joined(text.toString(), starts, seqs);
+    }
+}

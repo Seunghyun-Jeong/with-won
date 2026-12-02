@@ -19,6 +19,8 @@ import com.withwon.domain.ai.JobError;
 import com.withwon.domain.ai.JobStatus;
 import com.withwon.domain.ai.JobType;
 import com.withwon.domain.ai.MaskingStatus;
+import com.withwon.domain.application.ConsentType;
+import com.withwon.domain.evidence.DocumentType;
 import com.withwon.domain.evidence.EvidenceFile;
 import com.withwon.domain.evidence.EvidenceVersion;
 import com.withwon.domain.evidence.EvidenceVersionRepository;
@@ -26,6 +28,7 @@ import com.withwon.domain.incident.Incident;
 import com.withwon.domain.incident.IncidentRepository;
 import com.withwon.domain.timeline.TimelineEvent;
 import com.withwon.domain.timeline.TimelineEventRepository;
+import com.withwon.domain.transaction.TransactionRepository;
 import com.withwon.global.util.Hashes;
 import com.withwon.integration.ai.dto.AiJobRequest;
 import com.withwon.integration.ai.dto.CaseKnown;
@@ -37,6 +40,8 @@ import com.withwon.integration.ai.dto.LlmFailure;
 import com.withwon.integration.ai.dto.MaskInput;
 import com.withwon.integration.ai.dto.MaskLabel;
 import com.withwon.integration.ai.dto.MaskResult;
+import com.withwon.integration.ai.dto.PrecheckAppInput;
+import com.withwon.integration.ai.dto.ReadLine;
 import com.withwon.integration.ai.dto.ReadResult;
 import com.withwon.integration.ai.service.AnalysisRows.FragmentRef;
 import java.io.IOException;
@@ -67,6 +72,13 @@ import tools.jackson.databind.json.JsonMapper;
  * 작업을 만든다. 분석 넷은 분류를 기다리지 않는다(분류는 종류를 제안할 뿐 분석 입력을 바꾸지 않는다). 마스킹된 줄이 하나도 없는 서류는 분석 입력 고르기(select)와 같은 규칙으로
  * 작업을 만들지 않는다. READ가 끝난 서류 버전의 마스킹된 줄은 바뀌지 않아 돌 때 다시 검사하지 않는다. 돌기 전에 담당자가 종류를 고쳤으면 LLM을 부르지 않고 DONE으로 끝내며
  * 결과 행은 만들지 않는다(사람의 결정이 먼저). 결과는 서류 종류 제안이라 evidence_files.document_type을 바꾸지 않는다(ClassifyService).
+ *
+ * <p>업로드 사전 점검(PRECHECK, 피해-27)도 분류처럼 따로 돈다. 신청서나 확인원 서류 버전의 READ가 성공하면 READ와 같은 트랜잭션에서 작업을 만든다.
+ * 결과는 작업의 result_data에만 두고(표를 더하지 않음) 담당자 분석 입력에는 섞지 않는다. 분석은 READ 결과만 쓴다.
+ *
+ * <p>READ는 서류 원본을 CLOVA(외부 AI)로 보내므로 그 사건에 외부 AI 동의 행(ConsentType.EXTERNAL_AI)이 있을 때만 만든다. 동의가 없으면 작업이 없는
+ * 채로 PENDING에 두고, 동의가 나중에 생기면 다음 폴링에서 만들어진다. 같은 사건에 같은 파일(sha256)을 이미 읽은 서류 버전이 있으면 CLOVA를
+ * 부르지 않고 그 추출 결과와 마스킹된 글을 복사해 끝낸다. 같은 사건이라 가명 라벨도 그대로 맞고, 고객이 같은 파일을 다시 올려도 비용이 들지 않는다.
  *
  * <p>브로커, @Async, JobRunr나 Quartz를 쓰지 않았다. 재시작 때 작업이 유실되고, 인프라가 늘고, 팀원 스키마에 테이블을 더해야 해서다.
  *
@@ -128,6 +140,8 @@ public class AiJobService {
     private final DocCheckService docCheck;
     private final TaggingService tagging;
     private final ClassifyService classifier;
+    private final UploadPrecheckService prechecker;
+    private final TransactionRepository transactions;
     private final TransactionTemplate tx;
     private final RetryPolicy retry;
 
@@ -135,7 +149,8 @@ public class AiJobService {
             IncidentRepository incidents, AiAnalysisVersionRepository analyses, TimelineEventRepository timelineEvents,
             EvidenceStorage storage, ReadService reader, MaskService masker, CaseKnownReader knownReader,
             MaskLabelStore labelStore, TimelineService timeline, SummaryService summary, DocCheckService docCheck,
-            TaggingService tagging, ClassifyService classifier, TransactionTemplate tx,
+            TaggingService tagging, ClassifyService classifier, UploadPrecheckService prechecker, TransactionRepository transactions,
+            TransactionTemplate tx,
             @Value("${withwon.ai.job-queue.retry-delays}") List<Duration> retryDelays) {
         this.jobs = jobs;
         this.evidences = evidences;
@@ -153,6 +168,8 @@ public class AiJobService {
         this.docCheck = docCheck;
         this.tagging = tagging;
         this.classifier = classifier;
+        this.prechecker = prechecker;
+        this.transactions = transactions;
         this.tx = tx;
         this.retry = new RetryPolicy(retryDelays);
     }
@@ -180,7 +197,7 @@ public class AiJobService {
      * READ는 서류가 FAILED인 채로 돌고 성공하면 completeExtraction이 DONE으로 바꾼다. 영구 실패도 막지 않는다(돌릴지는 사람이 정한다).
      *
      * <p>더 최근 작업이 있으면 재시도하지 않는다. 화면에 쓰이지 않을 결과에 LLM, CLOVA 비용만 들기 때문이다. 분석 작업은 같은 사건, 같은 종류에
-     * id가 더 큰 작업이 있을 때, READ는 그 서류 버전이 파일의 최신 버전이 아닐 때, CLASSIFY는 그 서류 버전이 최신이 아니거나 같은 서류 버전에 더 최근 CLASSIFY 작업이 있을 때다. 큐 규칙이라 어느 호출자든 같은 검사를 받게 여기 둔다.
+     * id가 더 큰 작업이 있을 때, READ는 그 서류 버전이 파일의 최신 버전이 아닐 때, CLASSIFY와 PRECHECK는 그 서류 버전이 최신이 아니거나 같은 서류 버전에 더 최근 같은 종류 작업이 있을 때다. 큐 규칙이라 어느 호출자든 같은 검사를 받게 여기 둔다.
      */
     public void retryFailed(long jobId) {
         AiJob job = jobs.findById(jobId).orElseThrow(() -> new AiJobNotFoundException(jobId));
@@ -300,10 +317,10 @@ public class AiJobService {
             return evidences.findLatestVersions(job.getIncidentId()).stream()
                     .noneMatch(v -> JobKeys.readKey(v.getId()).equals(job.getRequestKey()));
         }
-        if (job.getJobType() == JobType.CLASSIFY) {
+        if (job.getJobType() == JobType.CLASSIFY || job.getJobType() == JobType.PRECHECK) {
             long evidenceVersionId = evidenceVersionId(job);
             return evidences.findLatestVersions(job.getIncidentId()).stream().noneMatch(v -> v.getId() == evidenceVersionId)
-                    || jobs.findAllByIncidentIdAndJobTypeIn(job.getIncidentId(), List.of(JobType.CLASSIFY)).stream()
+                    || jobs.findAllByIncidentIdAndJobTypeIn(job.getIncidentId(), List.of(job.getJobType())).stream()
                             .anyMatch(j -> j.getId() > job.getId() && evidenceVersionId(j) == evidenceVersionId);
         }
         return jobs.existsByIncidentIdAndJobTypeAndIdGreaterThan(job.getIncidentId(), job.getJobType(), job.getId());
@@ -311,8 +328,8 @@ public class AiJobService {
 
     private void createReadJobs() {
         tx.executeWithoutResult(status -> {
-            for (long id : evidences.findPendingWithoutReadJob(ExtractionStatus.PENDING.name(), READABLE_MIME_TYPES,
-                    JobKeys.READ_KEY_PREFIX)) {
+            for (long id : evidences.findPendingWithConsentWithoutReadJob(ExtractionStatus.PENDING.name(), READABLE_MIME_TYPES,
+                    JobKeys.READ_KEY_PREFIX, ConsentType.EXTERNAL_AI.name())) {
                 EvidenceVersion version = versions.findById(id).orElseThrow();
                 String requestData = JSON.writeValueAsString(Map.of("evidenceVersionId", id));
                 jobs.save(new AiJob(version.getEvidenceFile().getIncident().getId(), JobType.READ,
@@ -340,6 +357,7 @@ public class AiJobService {
             switch (job.getJobType()) {
                 case READ -> read(job);
                 case CLASSIFY -> classify(job);
+                case PRECHECK -> precheck(job);
                 default -> runAnalysis(job);
             }
         } catch (RuntimeException e) {
@@ -357,6 +375,10 @@ public class AiJobService {
 
     private void read(AiJob job) {
         long evidenceVersionId = evidenceVersionId(job);
+        if (copyIfAlreadyRead(job, evidenceVersionId)) {
+            createAnalysisJobsIfReady(job.getIncidentId());
+            return;
+        }
         // 보유 정보와 기존 라벨을 OCR보다 먼저 조회한다. 조회에 실패하면 CLOVA를 부르지 않아, 이미 부른 결과를 버리고 다시 돌 때 또 부르는 일이 없다.
         // 보유 정보를 조회하지 못할 때 빈 값으로 넘기면 이름과 계좌가 그대로 나가므로 드러나게 실패시킨다(CaseKnownReader).
         CaseKnown known;
@@ -398,16 +420,41 @@ public class AiJobService {
         List<String> maskedTexts = masked.texts();
         List<MaskLabel> newLabels = masked.labels().subList(existing.size(), masked.labels().size());
 
-        MaskingStatus maskingStatus = ChunkJson.maskingStatus(maskedTexts);
-        tx.executeWithoutResult(status -> {
-            EvidenceVersion version = versions.findById(evidenceVersionId).orElseThrow();
-            version.completeExtraction(ChunkJson.extracted(result), ChunkJson.masked(maskedTexts));
-            jobs.findById(job.getId()).orElseThrow()
-                    .complete(maskingStatus, appendHistory(job.getCallHistory(), history), labelStore.resultData(newLabels),
-                            LocalDateTime.now());
-            createClassifyJob(job.getIncidentId(), version, maskedTexts);
-        });
+        tx.executeWithoutResult(status -> finishRead(job, evidenceVersionId, ChunkJson.extracted(result), ChunkJson.masked(maskedTexts),
+                maskedTexts, appendHistory(job.getCallHistory(), history), labelStore.resultData(newLabels)));
         createAnalysisJobsIfReady(job.getIncidentId());
+    }
+
+    /** 읽기를 끝맺는다. 서류 버전에 결과를 저장하고 READ를 끝내고, 이어지는 분류와 사전 점검 작업을 같은 트랜잭션에서 만든다. */
+    private void finishRead(AiJob job, long evidenceVersionId, String extractedChunks, String maskedChunks, List<String> maskedTexts,
+            String history, String resultData) {
+        EvidenceVersion version = versions.findById(evidenceVersionId).orElseThrow();
+        version.completeExtraction(extractedChunks, maskedChunks);
+        jobs.findById(job.getId()).orElseThrow()
+                .complete(ChunkJson.maskingStatus(maskedTexts), history, resultData, LocalDateTime.now());
+        createClassifyJob(job.getIncidentId(), version, maskedTexts);
+        createPrecheckJob(job.getIncidentId(), version);
+    }
+
+    /**
+     * 같은 사건에 같은 파일(sha256)을 이미 읽은 서류 버전이 있으면 그 추출 결과와 마스킹된 글을 복사해 읽기를 끝낸다. 복사했으면 true.
+     * 호출 기록의 provider는 COPY이고 input은 복사해 온 서류 버전이며 CLOVA 호출은 0이다.
+     */
+    private boolean copyIfAlreadyRead(AiJob job, long evidenceVersionId) {
+        return Boolean.TRUE.equals(tx.execute(status -> {
+            EvidenceVersion version = versions.findById(evidenceVersionId).orElseThrow();
+            EvidenceVersion source = evidences.findFirstByEvidenceFile_Incident_IdAndSha256AndExtractionStatusAndIdNotOrderByIdAsc(
+                    job.getIncidentId(), version.getSha256(), ExtractionStatus.DONE.name(), evidenceVersionId).orElse(null);
+            if (source == null) {
+                return false;
+            }
+            String history = JSON.writeValueAsString(List.of(new ReadCall(Instant.now().toString(), "COPY",
+                    "evidence_version:" + source.getId(), 0)));
+            finishRead(job, evidenceVersionId, source.getExtractedChunks(), source.getMaskedChunks(),
+                    ChunkJson.maskedTexts(source.getMaskedChunks()), appendHistory(job.getCallHistory(), history),
+                    labelStore.resultData(List.of()));
+            return true;
+        }));
     }
 
     static long evidenceVersionId(AiJob job) {
@@ -453,6 +500,61 @@ public class AiJobService {
         }
         String requestData = JSON.writeValueAsString(Map.of("evidenceVersionId", version.getId()));
         jobs.save(new AiJob(incidentId, JobType.CLASSIFY, fingerprint, key, requestData, Hashes.sha256(requestData)));
+    }
+
+    // ---- 사전 점검: 신청서와 확인원 서류 버전 하나가 올바른 서류인지 본다(피해-27) ----
+
+    private void createPrecheckJob(long incidentId, EvidenceVersion version) {
+        if (!UploadPrecheckService.isTarget(version.getEvidenceFile().getDocumentType())) {
+            return;
+        }
+        String fingerprint = JobKeys.precheckFingerprint(UploadPrecheckService.inputVersion(), version.getSha256());
+        String key = JobKeys.precheckKey(version.getId(), fingerprint);
+        if (jobs.existsByRequestKey(key)) {
+            return;
+        }
+        String requestData = JSON.writeValueAsString(Map.of("evidenceVersionId", version.getId()));
+        jobs.save(new AiJob(incidentId, JobType.PRECHECK, fingerprint, key, requestData, Hashes.sha256(requestData)));
+    }
+
+    /** 점검에 넣는 서류. type은 돌기 직전의 종류이고 fragments는 마스킹된 글(분류에만 보낸다)이다. */
+    private record PrecheckInput(DocumentType type, List<ReadLine> lines, List<EvidenceFragment> fragments, MaskingStatus maskingStatus) {
+    }
+
+    private void precheck(AiJob job) {
+        long evidenceVersionId = evidenceVersionId(job);
+        PrecheckInput input = tx.execute(status -> {
+            EvidenceVersion version = versions.findById(evidenceVersionId).orElseThrow();
+            List<String> texts = ChunkJson.maskedTexts(version.getMaskedChunks());
+            List<FragmentRef> table = select(List.of(version)).table();
+            return new PrecheckInput(DocumentType.valueOf(version.getEvidenceFile().getDocumentType()),
+                    ChunkJson.extractedLines(version.getExtractedChunks()),
+                    // 근거의 fragment ID를 서류 줄 번호(seq)로 보낸다. 필수 칸 확인이 근거 줄의 위치(bbox)를 찾아 라벨을 보기 때문이다.
+                    table.stream().map(ref -> new EvidenceFragment(ref.seq(), ClassifyService.DOCUMENT, null, null,
+                            texts.get(ref.seq() - 1))).toList(),
+                    texts.contains(null) ? MaskingStatus.PARTIAL : MaskingStatus.DONE);
+        });
+        if (!UploadPrecheckService.isTarget(input.type().name())) {
+            // 만든 뒤에 담당자가 종류를 고친 서류다. 점검할 종류가 아니라 결과 없이 끝낸다.
+            log.info("서류 버전 {} 사전 점검 작업 {} 건너뜀: 서류 종류가 {}로 바뀜", evidenceVersionId, job.getId(), input.type());
+            tx.executeWithoutResult(status -> jobs.findById(job.getId()).orElseThrow().complete(job.getMaskingStatus(),
+                    job.getCallHistory(), JSON.writeValueAsString(Map.of("skipped", "서류 종류가 바뀜: " + input.type())), LocalDateTime.now()));
+            return;
+        }
+        PrecheckAppInput app = PrecheckAppInput.of(knownReader.read(job.getIncidentId()),
+                transactions.findSelectedOutgoing(job.getIncidentId()));
+        var checked = prechecker.check(input.type(), input.lines(), input.fragments(), labelStore.labels(job.getIncidentId()), app);
+        LlmFailure transientFailure = checked.transientFailure();
+        if (transientFailure != null && retry.canRetry(job.getRetryCount())) {
+            // 다른 LLM 작업(finishLlm)처럼 일시적 실패는 재시도 횟수까지 다시 돌리고, 다 쓰면 아래에서 점검 불가로 끝낸다.
+            log.warn("{} 작업 {} LLM 일시적 실패, 다시 시도 {}회째 대기: {}", job.getJobType(), job.getId(),
+                    job.getRetryCount() + 1, transientFailure.message());
+            retryLater(job, JobError.LLM_ERROR, llmHistory(checked.calls()), errorData(transientFailure.message()));
+            return;
+        }
+        tx.executeWithoutResult(status -> jobs.findById(job.getId()).orElseThrow().complete(input.maskingStatus(),
+                appendHistory(job.getCallHistory(), llmHistory(checked.calls())), JSON.writeValueAsString(checked.verdict()),
+                LocalDateTime.now()));
     }
 
     /** skippedReason이 있으면 LLM을 부르지 않는다. 없으면 fragments, table, maskingStatus가 LLM 입력이다. */
@@ -562,7 +664,7 @@ public class AiJobService {
             case SUMMARY -> SummaryService.PROMPT_VERSION;
             case DOC_CHECK -> DocCheckService.PROMPT_VERSION;
             case TAGGING -> TaggingService.PROMPT_VERSION + "\n" + TaggingService.itemList(CheckItems.TAG_TARGETS);
-            case READ, CLASSIFY -> throw new IllegalArgumentException("분석 작업이 아님: " + type);
+            case READ, CLASSIFY, PRECHECK -> throw new IllegalArgumentException("분석 작업이 아님: " + type);
         };
     }
 

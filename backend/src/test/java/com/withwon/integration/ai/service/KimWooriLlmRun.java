@@ -5,6 +5,9 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import com.withwon.integration.ai.TestFiles;
 import com.withwon.integration.ai.client.ClaudeLlmClient;
+import com.withwon.domain.ai.PrecheckStatus;
+import com.withwon.domain.evidence.DocumentType;
+import com.withwon.integration.ai.dto.Bbox;
 import com.withwon.integration.ai.dto.CheckItems;
 import com.withwon.integration.ai.dto.ClassifyResult;
 import com.withwon.integration.ai.dto.DocCheck;
@@ -14,6 +17,8 @@ import com.withwon.integration.ai.dto.EvidenceStatus;
 import com.withwon.integration.ai.dto.FindingText;
 import com.withwon.integration.ai.dto.LlmCall;
 import com.withwon.integration.ai.dto.LlmFailure;
+import com.withwon.integration.ai.dto.PrecheckAppInput;
+import com.withwon.integration.ai.dto.ReadLine;
 import com.withwon.integration.ai.dto.SummaryResult;
 import com.withwon.integration.ai.dto.TagResult;
 import com.withwon.integration.ai.dto.TimelineEvent;
@@ -21,9 +26,12 @@ import com.withwon.integration.ai.dto.TimelineResult;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -198,5 +206,55 @@ class KimWooriLlmRun {
         }
         save("llm-classify-kim-woori", sb);
         assertThat(result.failure()).isNull();
+    }
+
+    // 업로드 사전 점검의 필수 칸 확인(PrecheckFieldsService). 확인원에서 사건번호 줄만 고쳐 정규식이 못 찾게 하고 Claude가 칸 유무를 가르는지 본다.
+    // 서식 제목 줄이 있어 분류는 부르지 않으니 호출은 한 번이다. 정규식은 "경찰서"와 번호 사이 공백이 없어도 찾으므로 하이픈 앞뒤 공백으로 끊는다.
+    private static final String CASE_LINE = "사건 접수번호 서울한빛경찰서 2026-012874 (2026.11.18)";
+
+    private static UploadPrecheckService.Checked precheckConfirmation(UnaryOperator<String> edit) throws Exception {
+        Path file = KimWooriCase.OCR.resolve("02_사건사고사실확인원.pdf.txt");
+        assumeTrue(Files.exists(file), "김우리 OCR 결과가 없어 건너뜀: " + file);
+        List<ReadLine> lines = new ArrayList<>();
+        for (String l : Files.readAllLines(file)) {
+            if (l.isBlank()) {
+                continue;
+            }
+            String[] p = l.split("\t", 3);
+            double[] b = Stream.of(p[1].split(",")).mapToDouble(Double::parseDouble).toArray();
+            String text = edit.apply(p[2]);
+            if (text != null) {
+                lines.add(new ReadLine(Integer.parseInt(p[0]), new Bbox(b[0], b[1], b[2], b[3]), text));
+            }
+        }
+        assertThat(FormFieldExtractor.policeReport(lines).caseNumber()).as("정규식이 못 찾아야 LLM을 부른다").isNull();
+        KimWooriCase kim = new KimWooriCase().addTexts(ClassifyService.DOCUMENT, lines.stream().map(ReadLine::text).toList());
+        ClaudeLlmClient claude = new ClaudeLlmClient(key());
+        var checked = new UploadPrecheckService(new ClassifyService(claude), new PrecheckFieldsService(claude)).check(
+                DocumentType.INCIDENT_CONFIRMATION, lines, kim.fragments, kim.labels,
+                new PrecheckAppInput("김우리", List.of(), List.of()));
+        StringBuilder sb = new StringBuilder("== 판정 ").append(checked.verdict()).append('\n');
+        for (LlmCall c : checked.calls()) {
+            sb.append("\n== 호출 ").append(c.provider()).append(' ').append(c.model()).append(' ').append(c.promptVersion())
+                    .append("\n-- 보낸 텍스트\n").append(c.input()).append("\n-- 응답\n").append(c.output()).append('\n');
+        }
+        save("llm-precheck-fields-kim-woori", sb);
+        assertThat(checked.calls()).hasSize(1);
+        return checked;
+    }
+
+    @Test
+    void 김우리_확인원_사건번호를_정규식이_못_찾아도_Claude가_채워진_칸으로_확인하면_통과한다() throws Exception {
+        var checked = precheckConfirmation(t -> t.equals(CASE_LINE) ? CASE_LINE.replace("2026-012874", "2026 - 012874") : t);
+
+        assertThat(checked.verdict().status()).isEqualTo(PrecheckStatus.PASSED);
+    }
+
+    @Test
+    void 김우리_확인원_사건번호_줄이_없으면_Claude가_빈_칸으로_답해_막는다() throws Exception {
+        var checked = precheckConfirmation(t -> t.equals(CASE_LINE) ? null : t);
+
+        assertThat(checked.verdict().status()).isEqualTo(PrecheckStatus.BLOCKED);
+        assertThat(checked.verdict().reasons().getFirst().message()).contains("사건번호");
     }
 }

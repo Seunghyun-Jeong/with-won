@@ -10,24 +10,26 @@ import java.util.Optional;
  * AI 자동 분류(직원-5, ClassifyService)가 모두 이 목록을 쓴다. 문자열로 같은 목록을 다시 적지 않는다.
  */
 public enum DocumentType {
-    /** 개인정보 수집 동의서 */
-    PRIVACY_CONSENT,
-    /** 신분증 */
-    ID_CARD,
-    /** 사건사고사실확인원 */
-    INCIDENT_CONFIRMATION,
-    /** 이체 내역 캡처 */
-    TRANSFER_HISTORY,
-    /** 피해구제신청서 */
-    RELIEF_APPLICATION,
-    /** 사진(문자, 카톡 등 캡처) */
-    PHOTO,
-    /** 통화 녹음 */
-    CALL_RECORDING,
-    /** 녹취록 */
-    TRANSCRIPT,
-    /** 기타 증빙 */
-    EVIDENCE;
+    PRIVACY_CONSENT("개인정보 수집 동의서"),
+    ID_CARD("신분증"),
+    INCIDENT_CONFIRMATION("사건사고사실확인원"),
+    TRANSFER_HISTORY("이체 내역 캡처"),
+    RELIEF_APPLICATION("피해구제신청서"),
+    PHOTO("사진"),
+    CALL_RECORDING("통화 녹음"),
+    TRANSCRIPT("녹취록"),
+    EVIDENCE("기타 증빙");
+
+    private final String label;
+
+    DocumentType(String label) {
+        this.label = label;
+    }
+
+    /** 고객 화면 문구에 쓰는 한국어 이름 */
+    public String label() {
+        return label;
+    }
 
     /** 목록에 없는 값이면 empty */
     public static Optional<DocumentType> find(String name) {
