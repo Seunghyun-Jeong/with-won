@@ -1,6 +1,7 @@
 package com.withwon.employee.incident.controller;
 
 import com.withwon.auth.AuthSessionService;
+import com.withwon.employee.incident.dto.EmployeeIncidentDetailResponse;
 import com.withwon.employee.incident.dto.EmployeeIncidentListResponse;
 import com.withwon.employee.incident.service.EmployeeIncidentService;
 import org.springframework.data.domain.PageRequest;
@@ -9,11 +10,14 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Set;
 
 @RestController
 @RequestMapping("/api/v1/employee/incidents")
@@ -27,8 +31,7 @@ public class EmployeeIncidentController {
         this.employeeIncidentService = employeeIncidentService;
     }
 
-    // EMP-02. 기본 정렬은 submittedAt desc — deadline은 Incident 컬럼이 아니라
-    // DB 레벨 "기한 임박 우선" 정렬은 아직 지원하지 않는다(추후 보완 필요).
+    // 기본 정렬은 submittedAt desc. deadline은 Incident 컬럼이 아니라 DB 정렬 기준으로 쓸 수 없다.
     @GetMapping
     @PreAuthorize("hasRole('EMPLOYEE')")
     public ResponseEntity<EmployeeIncidentListResponse> list(
@@ -51,6 +54,25 @@ public class EmployeeIncidentController {
         return ResponseEntity.ok(employeeIncidentService.search(
                 principal.userId(), keyword, status, applicationType, assignmentStatus,
                 startDate, endDate, pageable));
+    }
+
+    // include는 APPLICATION_VERSIONS/SUPPLEMENTS/AMENDMENTS/NOTES/REPORTS 전부 지원한다.
+    // compensation/damageSummary/review/documentChecklist는 응답에 없다 — 해당 요구사항(자율배상 계산,
+    // BankTransaction 금액 컬럼, 서류 점검 규칙 직원-24)이 구현되면 이 엔드포인트에도 필드를 추가해야 한다.
+    @GetMapping("/{incidentId}")
+    @PreAuthorize("hasRole('EMPLOYEE')")
+    public ResponseEntity<EmployeeIncidentDetailResponse> detail(
+            Authentication authentication,
+            @PathVariable Long incidentId,
+            @RequestParam(required = false) List<String> include,
+            @RequestParam(required = false) Long applicationId,
+            @RequestParam(required = false) Long versionId,
+            @RequestParam(required = false) Long reportId) {
+        AuthSessionService.SessionPrincipal principal =
+                (AuthSessionService.SessionPrincipal) authentication.getPrincipal();
+        Set<String> includes = include == null ? Set.of() : Set.copyOf(include);
+        return ResponseEntity.ok(employeeIncidentService.getDetail(
+                incidentId, principal.userId(), includes, applicationId, versionId, reportId));
     }
 
     private Sort parseSort(String sort) {

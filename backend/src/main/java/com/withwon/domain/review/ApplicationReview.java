@@ -95,6 +95,10 @@ public class ApplicationReview {
         return note;
     }
 
+    public LocalDateTime getCreatedAt() {
+        return createdAt;
+    }
+
     public LocalDateTime getConfirmedAt() {
         return confirmedAt;
     }
