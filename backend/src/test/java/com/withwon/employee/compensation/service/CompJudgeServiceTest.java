@@ -308,6 +308,29 @@ class CompJudgeServiceTest {
         assertThat(result.lines()).hasSize(2).allMatch(l -> l.tags().isEmpty());
     }
 
+    @Test
+    void 계좌_라벨이_없는_거래_단위_태그는_금액이_맞는_거래_하나에_연결한다() {
+        TagItem noLabel = tag("EX_SELF_ORDER", EvidenceStatus.VERIFIED, "시키는 대로 안내받은 계좌로 300만원을 직접 이체했다",
+                "오후 2시 32분에 시키는 대로 300만원을 안내받은", "계좌로 직접 이체했고", "-3,000,000원");
+
+        Result result = service.judge(List.of(item("EX_SELF_ORDER")), List.of(noLabel), Map.of(), kimTxs(), LABELS, List.of());
+
+        assertThat(result.unlinkedTags()).isEmpty();
+        assertThat(result.lines().stream().filter(l -> l.txId() == 1L).findFirst().orElseThrow().tags()).containsExactly(noLabel);
+        assertThat(result.lines().stream().filter(l -> l.txId() == 2L).findFirst().orElseThrow().tags()).isEmpty();
+    }
+
+    @Test
+    void 계좌_라벨이_없고_같은_금액_거래가_둘이면_연결하지_못한_태그로_나온다() {
+        TagItem noLabel = tag("EX_SELF_ORDER", EvidenceStatus.VERIFIED, "안내받은 계좌로 300만원을 직접 이체했다", "300만원", "직접 이체했고");
+        List<CaseTx> txs = List.of(tx(1, "482901-01-336417", "3000000", NONE), tx(2, "110-472-836150", "3000000", NONE));
+
+        Result result = service.judge(List.of(item("EX_SELF_ORDER")), List.of(noLabel), Map.of(), txs, LABELS, List.of());
+
+        assertThat(result.unlinkedTags()).containsExactly(noLabel);
+        assertThat(result.lines()).hasSize(2).allMatch(l -> l.tags().isEmpty());
+    }
+
     private static List<CheckItem> nonData() {
         return ALL.stream().filter(i -> i.judgeBy() != CheckItem.JudgeBy.DATA).toList();
     }

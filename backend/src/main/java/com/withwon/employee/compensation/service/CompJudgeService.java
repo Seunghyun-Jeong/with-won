@@ -44,9 +44,11 @@ import org.springframework.stereotype.Service;
  * 모름과 없음은 반대 판단에 쓰지 않는다. 그래서 LLM에는 응답을 안 보내고(TaggingService) 여기서 견준다.
  * 거래 단위 항목의 사건 단위 응답("사고 이체를 내가 직접 했다")은 시트 규칙대로 사건의 모든 거래에 서류 근거로 친다.
  *
- * <p>거래 단위 태그는 근거에 쓴 계좌 가명 라벨(ACCOUNT)을 매핑 테이블로 실제 계좌로 바꿔 숫자만 비교해 거래에 연결하고,
- * 텍스트에 금액이 있으면 그 금액인 거래만 남긴다. 정확히 한 거래가 남을 때만 연결한다. 태그 텍스트가 "안전계좌"처럼 가명 라벨을 빼기도 하고
- * 계좌가 같아도 거래가 여럿일 수 있어, 못 연결하면 아무 거래에도 붙이지 않고 unlinkedTags로 따로 낸다(엉뚱한 거래의 근거가 되는 것보다 낫다).
+ * <p>거래 단위 태그의 거래 연결은 근거에 쓴 계좌 가명 라벨(ACCOUNT)이 있으면 매핑 테이블로 실제 계좌로 바꿔 숫자만 비교하고(금액도 있으면 함께 거른다),
+ * 라벨이 없으면 금액만으로 사건 거래를 거른다. 어느 쪽이든 정확히 한 거래가 남을 때만 연결하고, 아니면 아무 거래에도 붙이지 않고
+ * unlinkedTags로 따로 낸다(엉뚱한 거래의 근거가 되는 것보다 낫다). 금액만으로 연결하는 것은 태깅이 근거에 라벨을 매번 넣지 않기 때문이다(12-02 사건 925020).
+ * 라벨이 있는데 안 맞으면 금액으로 되돌아가지 않는다. LLM이 다른 계좌라고 짚은 것이라 금액만 같은 거래에 붙이면 엉뚱한 근거가 된다.
+ * 금액만 연결은 사건 목록에 없는 다른 이체가 같은 금액이면 잘못 붙을 수 있으나, 원격 기록이 있으면 판정은 그대로 NEEDS_CHECK다.
  */
 @Service
 public class CompJudgeService {
@@ -185,7 +187,7 @@ public class CompJudgeService {
         return item.hitAnswers().contains(answer) ? AnswerSide.HIT : AnswerSide.MISS;
     }
 
-    /** 태그의 텍스트와 근거 인용문에 쓴 계좌 가명 라벨과 금액에 맞는 거래들. 가명 라벨이 없으면 비어 있다. */
+    /** 태그의 텍스트와 근거 인용문에 쓴 계좌 가명 라벨이 있으면 라벨 계좌와 금액에 맞는 거래들, 라벨이 없으면 금액에 맞는 거래들. 둘 다 없으면 비어 있다. */
     private static List<CaseTx> txsOf(TagItem tag, List<CaseTx> txs, List<MaskLabel> labels) {
         List<String> texts = Stream.concat(Stream.of(tag.finding().text()),
                 tag.finding().evidence().stream().map(Evidence::quote)).toList();
@@ -194,8 +196,12 @@ public class CompJudgeService {
                 .map(l -> AccountNumbers.digits(l.value())).collect(toSet());
         Set<Long> amounts = texts.stream().flatMap(t -> AmountNormalizer.find(t).stream())
                 .map(AmountNormalizer.Amount::won).collect(toSet());
+        boolean labeled = !accounts.isEmpty();
+        if (!labeled && amounts.isEmpty()) {
+            return List.of();
+        }
         return txs.stream()
-                .filter(tx -> accounts.contains(AccountNumbers.digits(tx.counterpartyAccount())))
+                .filter(tx -> !labeled || accounts.contains(AccountNumbers.digits(tx.counterpartyAccount())))
                 .filter(tx -> amounts.isEmpty() || amounts.stream().anyMatch(w -> tx.amount().compareTo(BigDecimal.valueOf(w)) == 0))
                 .toList();
     }
