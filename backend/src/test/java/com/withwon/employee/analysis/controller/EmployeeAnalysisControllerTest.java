@@ -130,7 +130,7 @@ class EmployeeAnalysisControllerTest {
                 List.of(timelineJob, readJob),
                 List.of(new Version(6, 7, 13, JobType.SUMMARY, at, false, "APPROVED"), new Version(5, 6, 12, JobType.TIMELINE, at, true, "PENDING")),
                 new Summary(6, "{\"type\":\"SUMMARY\"}"), List.of(discrepancy), List.of(change),
-                List.of(event)));
+                List.of(), List.of(event), "VERIFIED"));
 
         mvc.perform(get(ANALYSIS).header("Authorization", EMPLOYEE))
                 .andExpect(status().isOk())
@@ -175,7 +175,8 @@ class EmployeeAnalysisControllerTest {
 
     @Test
     void 요약이_없으면_summary는_null이고_events는_빈_배열이다() throws Exception {
-        when(service.get(7L, 1L, null)).thenReturn(new IncidentAnalysisResponse(List.of(), List.of(), null, List.of(), List.of(), List.of()));
+        when(service.get(7L, 1L, null)).thenReturn(new IncidentAnalysisResponse(List.of(), List.of(), null, List.of(), List.of(),
+                List.of(), List.of(), null));
 
         mvc.perform(get(ANALYSIS).header("Authorization", EMPLOYEE))
                 .andExpect(status().isOk())
@@ -185,7 +186,8 @@ class EmployeeAnalysisControllerTest {
 
     @Test
     void versionId_쿼리를_서비스에_넘긴다() throws Exception {
-        when(service.get(7L, 1L, 5L)).thenReturn(new IncidentAnalysisResponse(List.of(), List.of(), null, List.of(), List.of(), List.of()));
+        when(service.get(7L, 1L, 5L)).thenReturn(new IncidentAnalysisResponse(List.of(), List.of(), null, List.of(), List.of(),
+                List.of(), List.of(), null));
 
         mvc.perform(get(ANALYSIS).param("versionId", "5").header("Authorization", EMPLOYEE)).andExpect(status().isOk());
         verify(service).get(7L, 1L, 5L);
