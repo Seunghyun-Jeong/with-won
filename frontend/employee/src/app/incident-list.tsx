@@ -3,16 +3,16 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
+import { completedCasesHref } from "./case-review-routes";
 import { demoIncidents, fromEmployeeIncident, type EmployeeIncidentListResponse, type Incident, type IncidentView } from "./incident-data";
 import { EmployeeApiError, employeeRequest, isDemo, listEmployeeIncidents } from "./employee-service";
-import { prototype } from "./figma-links";
 import styles from "./page.module.css";
 
 const tabs = [
   ["전체 사건", "/", "all"],
   ["담당 사건", "/incidents/mine", "mine"],
   ["미배정 사건", "/incidents/unassigned", "unassigned"],
-  ["처리 완료", prototype("200:320"), ""],
+  ["처리 완료", completedCasesHref, ""],
 ] as const;
 const titles = { all: "전체 사건 조회", mine: "내 담당 사건 조회", unassigned: "미배정 사건 조회·담당 배정" };
 const summary = ["부서 접수", "담당 사건", "미배정 사건", "처리 완료"];
@@ -114,12 +114,29 @@ export default function IncidentList({ view }: { view: IncidentView }) {
           <p>접수된 사건만 표시 · 미배정 사건은 선점 후 원본 열람 가능</p>
           <p>환급 서류 · 지급정지일 기준 3영업일 → 미제출 시 추가 14일</p>
         </div>
-        {view === "all" && <Link className={styles.button} href="/incidents/deadlines">환급 제출 기한 임박순</Link>}
+        {view === "all" && (
+          <div className={styles.introActions}>
+            <Link className={styles.primary} href="/incidents/emergency">긴급 접수·지급정지</Link>
+            <Link className={styles.button} href="/incidents/deadlines">환급 제출 기한 임박순</Link>
+          </div>
+        )}
       </div>
       <section className={styles.summaryCards} aria-label="사건 요약">
-        {summary.map((label, index) => (
-          <div key={label}><p>{label}</p><strong>{typeof values[index] === "number" ? `${values[index]}건` : "—"}</strong></div>
-        ))}
+        {summary.map((label, index) => {
+          const value = typeof values[index] === "number" ? `${values[index]}건` : "—";
+          if (view === "all" && label === "처리 완료") {
+            return (
+              <Link key={label} href={completedCasesHref} className={styles.summaryCard} aria-label="처리 완료 목록 보기">
+                <div className={styles.summaryCardHeading}>
+                  <p>{label}</p>
+                  <span>목록 보기</span>
+                </div>
+                <strong>{value}</strong>
+              </Link>
+            );
+          }
+          return <div key={label} className={styles.summaryCard}><p>{label}</p><strong>{value}</strong></div>;
+        })}
       </section>
       <form className={styles.searchBar} onSubmit={search} onReset={() => { setFilters(initialFilters); setDateError(false); }}>
         <input aria-label="사건번호 / 신청자(마스킹) 검색" name="keyword" type="search" placeholder="⌕ 사건번호 / 신청자(마스킹) 검색" />

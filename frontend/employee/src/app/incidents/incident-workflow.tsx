@@ -1,10 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import { caseReviewHref } from "../case-review-routes";
 import { demoIncidents } from "../incident-data";
 import { isDemo } from "../employee-service";
-import { demoDetail, prototype } from "../figma-links";
+import { demoDetail } from "../figma-links";
 import styles from "../page.module.css";
+import { supplementHref } from "../supplement-routes";
 import { ActionLink, CaseBanner, InfoCard, WorkspaceTitle } from "./workspace";
 import work from "./workspace.module.css";
 
@@ -47,7 +49,7 @@ export function IntakeWorkflow() {
       <footer className={`${work.panel} ${work.workflowFooter}`}>
         <p>상태와 금액은 시연용 예시입니다.</p>
         <div className={styles.actions}>
-          <ActionLink href="/">사건 목록</ActionLink><ActionLink href={prototype("353:59")}>서류 보완 검토</ActionLink>
+          <ActionLink href="/">사건 목록</ActionLink><ActionLink href={isDemo ? supplementHref("125") : "/incidents/mine"}>서류 보완 검토</ActionLink>
           <ActionLink href="/incidents/phishing">신종피싱 대응</ActionLink>
         </div>
       </footer>
@@ -82,7 +84,7 @@ export function PhishingWorkflow() {
         <p>상태와 금액은 시연용 예시입니다.</p>
         <div className={styles.actions}>
           <ActionLink href="/incidents/emergency">긴급 접수</ActionLink><ActionLink href={demoDetail}>사건 상세</ActionLink>
-          <ActionLink href={prototype("412:2567")} primary>처리 이력</ActionLink>
+          <ActionLink href={caseReviewHref("125", "history")} primary>처리 이력</ActionLink>
         </div>
       </footer>
     </main>
@@ -133,7 +135,7 @@ export function IncidentReport({ incidentId }: { incidentId: string }) {
           <p>보고 대상과 제출 요건은 담당자가 확인합니다. 이 화면에서는 단계별 초안을 기록합니다.</p>
           {stage === 0 && example && <button type="button" className={styles.primary} onClick={save} disabled={saved}>사고 보고 초안 저장</button>}
         </div>
-        <div className={styles.actions}><ActionLink href={`${href}#evidence`}>관련 증빙 보기</ActionLink><ActionLink href={prototype("412:2567")}>사건 처리 이력</ActionLink></div>
+        <div className={styles.actions}><ActionLink href={`${href}#evidence`}>관련 증빙 보기</ActionLink><ActionLink href={caseReviewHref(incidentId, "history")}>사건 처리 이력</ActionLink></div>
       </section>
     </main>
   );

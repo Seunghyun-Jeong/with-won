@@ -114,6 +114,58 @@
   font-weight: 700;
 }
 
+@media (min-width: 1051px) {
+  .pageBody:has(> main:is([data-supplement-compose], [data-refund-framed])) {
+    background: #f5f5f5;
+  }
+  .sidebar:has(.menu[data-area]) {
+    background: url("/figma/supplements/sidebar.svg") no-repeat -9px -80px, #00538c;
+    box-shadow: 3px 0 10px #061f3824;
+    z-index: 1;
+  }
+  .menu[data-area] .activeNavLink {
+    position: relative;
+    isolation: isolate;
+    border-color: transparent;
+    background: none;
+    box-shadow: none;
+  }
+  .menu[data-area] .activeNavLink::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: -4px -7px -9px;
+    background: url("/figma/supplements/active-menu.svg") no-repeat center top;
+  }
+  .menu:is([data-area="damage-review"], [data-area="compensation-application"]) .activeNavLink::before {
+    bottom: -10px;
+  }
+  .sidebar:has(.menu[data-area]) .expertMenu {
+    border-color: transparent;
+    background: url("/figma/supplements/sidebar-divider.svg") no-repeat center top;
+  }
+  .sidebar:has(.menu[data-area]) .helpDesk {
+    transform: translateY(-4px);
+  }
+  .shell:has(.menu[data-area]) .accountBar button {
+    position: relative;
+    z-index: 0;
+    width: 92px;
+    height: 38px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .shell:has(.menu[data-area]) .accountBar button::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: -4px -5px -7px -6px;
+    background: url("/figma/supplements/logout.svg") no-repeat;
+  }
+}
+
 .main {
   flex: 1;
   min-width: 0;
@@ -187,6 +239,7 @@
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
+  gap: 12px;
 }
 .listPage h1 {
   font-size: 24px;
@@ -198,8 +251,22 @@
 .introRow p + p {
   font-weight: 700;
 }
-.introRow > a {
+.introActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 12px;
+}
+.introActions .primary {
+  width: 152px;
+  background: #0067ad;
+  border-color: #0067ad;
+}
+.introActions .button {
   width: 232px;
+  border-color: #b5ccdb;
+  color: #054d7d;
+  font-size: 14px;
 }
 .summaryCards {
   display: grid;
@@ -207,12 +274,25 @@
   gap: 19px;
   margin: 3px 0 23px;
 }
-.summaryCards > div {
+.summaryCard {
   border: 1px solid var(--line);
   background: white;
   border-radius: 10px;
   height: 112px;
   padding: 13px 17px;
+}
+.summaryCardHeading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  column-gap: 8px;
+}
+.summaryCardHeading span {
+  margin-inline-end: 14px;
+  color: #054d7d;
+  font-size: 14px;
+  font-weight: 700;
 }
 .summaryCards p {
   font: 700 15px/21px Wooridaum, "Noto Sans KR", sans-serif;
@@ -691,6 +771,9 @@
   .introRow {
     flex-wrap: wrap;
     gap: 10px;
+  }
+  .introActions {
+    justify-content: flex-start;
   }
   .summaryCards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
