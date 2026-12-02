@@ -1,5 +1,6 @@
 import { applicationProcedures, displayReceiptNumber, type Procedure, type Submission } from '@/application'
 import { useNavigation } from '@/navigation'
+import { submittedSupplementFiles, SupplementFiles } from '../supplement/CaseSupplementSection'
 import { ApplicationPdfActions } from './ApplicationPdfActions'
 import { ApplicationStepLayout, applicationButton } from './ApplicationStepLayout'
 import { AttachmentPreview, mutedText, secondaryButton } from './DocumentAttachments'
@@ -124,6 +125,10 @@ export function ApplicationCompleteScreen({
           submission={submission}
           pendingCompensation={pendingCompensation}
         />
+        <section aria-label="보완 자료" className="space-y-2 rounded-xl border border-[#e0e8ef] p-4">
+          <h3 className="text-sm font-bold text-[#203b57]">보완 자료</h3>
+          <SupplementFiles files={submittedSupplementFiles(submission)} />
+        </section>
       </div>
     </ApplicationStepLayout>
   )

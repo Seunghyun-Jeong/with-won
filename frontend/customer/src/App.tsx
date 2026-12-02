@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Provider, useDispatch, useSelector } from 'react-redux'
 import axios from 'axios'
 import { applicationProcedures, restoreDraft, slice, store, type Draft, type SaveApplicationDraft, type Submission } from './application'
@@ -17,9 +17,9 @@ import { HomeScreen } from './screens/bank/HomeScreen'
 import { ProfileScreen } from './screens/profile/ProfileScreen'
 import { ReliefApplicationStartScreen } from './screens/relief-application/ReliefApplicationStartScreen'
 import { ResponseCenterScreen } from './screens/relief-application/ResponseCenterScreen'
-import { SubmissionHistoryScreen } from './screens/relief-application/cases/SubmissionHistoryScreen'
 import './theme.scss'
 
+const ApplicationHistoryFlow = lazy(() => import('./screens/relief-application/cases/ApplicationHistoryFlow'))
 
 const api = axios.create({ baseURL: '/', timeout: 10000 })
 const storageKey = 'withone-demo'
@@ -191,6 +191,7 @@ function Workspace() {
         submittedAt: previous?.submittedAt ?? now,
         receiptNumber,
         testPackages,
+        progress: { refund: 'review', compensation: 'review', ...previous?.progress },
         summary: {
           procedures: Object.keys(testPackages),
           transactionCount,
@@ -250,7 +251,21 @@ function Workspace() {
       case 'applicationEligibility':
         return <ApplicationEligibilityScreen start={start} />
       case 'submissionHistory':
-        return <SubmissionHistoryScreen submissions={submissions} />
+      case 'applicationExamples':
+        return (
+          <Suspense fallback={
+            <div role="status" className="grid h-full place-items-center bg-white text-sm text-[#545d65]">
+              신청 내역을 불러오고 있어요.
+            </div>
+          }>
+            <ApplicationHistoryFlow
+              key={screen}
+              submissions={submissions}
+              submissionOptions={submissionOptions}
+              showExamples={screen === 'applicationExamples'}
+            />
+          </Suspense>
+        )
       case 'apply':
         return (
           <ApplyScreen

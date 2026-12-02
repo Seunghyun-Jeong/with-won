@@ -1,6 +1,7 @@
 import { configureStore, createSlice, type PayloadAction } from '@reduxjs/toolkit'
 import { demandAccounts, stoppedAccount } from './screens/bank/demoAccounts'
 import type { DocumentDraft, TestPackages } from './screens/relief-application/application/submissionDocuments'
+import type { CaseProgress } from './screens/relief-application/cases/caseHistory'
 
 export const procedureNames = {
   refund: '피해금 환급',
@@ -31,6 +32,7 @@ type Submission = {
   submittedAt: string | null
   receiptNumber?: string
   testPackages?: TestPackages
+  progress?: Partial<CaseProgress>
   summary?: {
     procedures: string[]
     transactionCount: number

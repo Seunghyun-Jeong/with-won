@@ -2,24 +2,7 @@ import { useRef, useState, type ReactNode } from 'react'
 import { ScreenLayout } from '@/components/ScreenLayout'
 import { Icon } from '@/components/ui'
 import { useNavigation } from '@/navigation'
-
-const documents = [
-  { title: '신분증', details: ['주민등록증, 운전면허증, 외국인등록증'] },
-  {
-    title: '사건사고사실확인원',
-    details: [
-      '수사기관에 방문해 발급받을 수 있어요.',
-      '발급 문의는 경찰 민원 상담 182로 연락해 주세요.',
-    ],
-  },
-  {
-    title: '본인서명사실확인서',
-    details: [
-      '은행에 제출할 확인서는 주민센터에서 최근 3개월 이내에 발급받은 서류를 준비해 주세요.',
-      '정부24에서 발급하는 전자본인서명확인서는 행정기관 등 제출용이에요.',
-    ],
-  },
-]
+import { documentDescriptions, documentKeys, documentNames } from './application/submissionDocuments'
 
 const questions = [
   {
@@ -159,12 +142,10 @@ export function ReliefApplicationStartScreen({
         <ol>
           <SubmissionStep title="서류제출 (미리 준비해주세요)" icon="file" color="bg-[#e5f5f7] text-[#247e8e]">
             <ul className="list-disc space-y-2 pl-4">
-              {documents.map(({ title, details }) => (
-                <li key={title}>
-                  <span className="font-semibold text-[#394958]">{title}</span>
-                  {details.map((detail) => (
-                    <p key={detail}>{detail}</p>
-                  ))}
+              {documentKeys.map((key) => (
+                <li key={key}>
+                  <span className="font-semibold text-[#394958]">{documentNames[key]}</span>
+                  <p>{documentDescriptions[key]}</p>
                 </li>
               ))}
             </ul>
@@ -175,8 +156,15 @@ export function ReliefApplicationStartScreen({
               <li>전기통신금융사기 제외대상이거나 서류가 미비하면 접수가 반려될 수 있어요.</li>
             </ul>
           </SubmissionStep>
-          <SubmissionStep title="신청 완료" icon="mail" color="bg-[#f1edff] text-[#6c51ad]">
-            <p>접수가 완료되면 피해금이 입금된 은행에서 지급정지사실 통지서를 우편으로 보내 드려요.</p>
+          <SubmissionStep title="신청 결과 확인" icon="mail" color="bg-[#f1edff] text-[#6c51ad]">
+            <p>신청내역에서 진행 상황을 확인할 수 있어요.</p>
+            <button
+              type="button"
+              className={`mt-1 min-h-11 rounded-md font-semibold text-[#126ac0] underline underline-offset-4 ${focus}`}
+              onClick={() => go('applicationExamples')}
+            >
+              진행 절차 예시 보기
+            </button>
           </SubmissionStep>
         </ol>
       </section>

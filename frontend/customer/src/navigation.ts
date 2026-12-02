@@ -8,6 +8,7 @@ export type ScreenId =
   | 'reliefSubmission'
   | 'applicationEligibility'
   | 'submissionHistory'
+  | 'applicationExamples'
   | 'apply'
   | 'complete'
   | 'detail'
