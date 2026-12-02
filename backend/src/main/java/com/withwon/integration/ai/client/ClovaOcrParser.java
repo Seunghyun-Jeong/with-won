@@ -4,6 +4,7 @@ import com.withwon.integration.ai.dto.Bbox;
 import com.withwon.integration.ai.dto.ReadLine;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -16,6 +17,9 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @Component
 public class ClovaOcrParser {
+
+    private static final String NO_TEXT_ERROR_CODE = "ENGN-001";
+    private static final Pattern ERROR_CODE = Pattern.compile("ENGN-\\d+");
 
     private final JsonMapper json;
 
@@ -44,13 +48,24 @@ public class ClovaOcrParser {
 
     private List<JsonNode> successfulImages(String response) {
         List<JsonNode> images = json.readTree(response).path("images").valueStream().toList();
+        var readable = new ArrayList<JsonNode>();
         for (JsonNode image : images) {
             String result = image.path("inferResult").asString();
-            if (!"SUCCESS".equals(result)) {
-                throw new IllegalStateException("CLOVA OCR 인식 실패: " + result + " " + image.path("message").asString());
+            String message = image.path("message").asString();
+            if ("SUCCESS".equals(result)) {
+                readable.add(image);
+            } else if (!NO_TEXT_ERROR_CODE.equals(errorCodeOf(message))) {
+                throw new IllegalStateException("CLOVA OCR 인식 실패: " + result + " " + message);
             }
+            // 글자가 없는 이미지는 CLOVA가 HTTP 200 안에 FAILURE + ENGN-001로 담아 보낸다(실제 호출로 확인).
+            // 장애가 아니라 빈 글이므로 줄 0개로 넘겨, 작업 큐가 EMPTY_TEXT로 처리해 사전 점검이 UNREADABLE로 막게 한다.
         }
-        return images;
+        return readable;
+    }
+
+    private String errorCodeOf(String message) {
+        var matcher = ERROR_CODE.matcher(message);
+        return matcher.find() ? matcher.group() : "";
     }
 
     private List<ReadLine> toLines(JsonNode image, int page, double pageWidth, double pageHeight) {

@@ -421,6 +421,39 @@ class UploadPrecheckServiceTest {
     }
 
     @Test
+    void 라벨은_있어도_번호_값이_없으면_막는다() {
+        // 진짜 Claude가 낸 응답: 번호 없는 "접수번호 경찰서 (날짜)" 줄을 채워진 칸의 근거로 들었다
+        String noValue = "사건 접수번호 서울한빛경찰서 (2026.11.18)";
+        List<ReadLine> lines = new ArrayList<>(police(true, false, "3,000,000", "220-456-789012"));
+        lines.add(new ReadLine(1, new Bbox(0.10, 0.50, 0.40, 0.01), noValue));
+        FakeLlm llm = new FakeLlm(fieldsAnswer(field("사건번호", true, ev(seqOf(lines, noValue), "사건 접수번호 서울한빛경찰서"))));
+
+        var checked = checkLines(llm, DocumentType.INCIDENT_CONFIRMATION, lines, APP);
+
+        assertThat(checked.verdict().status()).isEqualTo(PrecheckStatus.BLOCKED);
+    }
+
+    @Test
+    void 번호_값이_있는_근거는_통과한다() {
+        String withValue = "사건 접수번호 서울한빛경찰서 2026-012874";
+        List<ReadLine> lines = new ArrayList<>(police(true, false, "3,000,000", "220-456-789012"));
+        lines.add(new ReadLine(1, new Bbox(0.10, 0.50, 0.40, 0.01), withValue));
+        FakeLlm llm = new FakeLlm(fieldsAnswer(field("사건번호", true, ev(seqOf(lines, withValue), "2026-012874"))));
+
+        assertThat(checkLines(llm, DocumentType.INCIDENT_CONFIRMATION, lines, APP).verdict().status()).isEqualTo(PrecheckStatus.PASSED);
+    }
+
+    @Test
+    void 이름_칸_오른쪽이_다른_라벨뿐이면_막는다() {
+        List<ReadLine> lines = replaceText(reliefOk(true), "성 명", "성명");
+        lines = new ArrayList<>(without(lines, "홍길순"));
+        lines.add(new ReadLine(1, new Bbox(0.30, 0.10, 0.10, 0.012), "생년월일"));
+        FakeLlm llm = new FakeLlm(fieldsAnswer(field("이름", true, ev(seqOf(lines, "성명"), "성명"))));
+
+        assertThat(checkLines(llm, DocumentType.RELIEF_APPLICATION, lines, APP).verdict().status()).isEqualTo(PrecheckStatus.BLOCKED);
+    }
+
+    @Test
     void 라벨은_다른_줄이어도_같은_행의_줄을_근거로_들면_통과한다() {
         List<ReadLine> lines = new ArrayList<>(police(true, false, "3,000,000", "220-456-789012"));
         lines.add(new ReadLine(1, new Bbox(0.10, 0.50, 0.10, 0.01), "사건 접수번호"));
