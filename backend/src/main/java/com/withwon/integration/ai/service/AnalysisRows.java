@@ -10,9 +10,11 @@ import com.withwon.integration.ai.dto.DocCheckResult;
 import com.withwon.integration.ai.dto.DocumentCheck;
 import com.withwon.integration.ai.dto.Evidence;
 import com.withwon.integration.ai.dto.EvidenceRef;
+import com.withwon.integration.ai.dto.EvidenceStatus;
 import com.withwon.integration.ai.dto.FindingText;
 import com.withwon.integration.ai.dto.SummaryCheck;
 import com.withwon.integration.ai.dto.SummaryResult;
+import com.withwon.integration.ai.dto.TagItem;
 import com.withwon.integration.ai.dto.TagResult;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -180,6 +182,25 @@ final class AnalysisRows {
         JsonNode reason = data.path("reason");
         return new ClassifySuggestion(data.path("documentType").stringValue(), reason.path("displayText").stringValue(),
                 reason.path("status").stringValue(), JSON.writeValueAsString(reason.path("evidence")));
+    }
+
+    /**
+     * 태깅 결과(TAGGING analysis_data)의 tags[]를 판정(CompJudgeService) 입력 TagItem으로 되읽는다. 태그-거래 연결(txsOf)이
+     * finding.text()와 evidence().quote()를 쓰므로 그 둘과 status만 그대로 살리고, fragmentId는 쓰지 않아 null로 둔다
+     * (저장된 근거는 이미 evidenceVersionId+seq로 바뀌어 있어 원래 fragmentId를 복원할 수 없다).
+     */
+    static List<TagItem> tags(String analysisData) {
+        return JSON.readTree(analysisData).path("tags").valueStream()
+                .map(t -> new TagItem(t.path("itemCode").stringValue(),
+                        CheckItem.Kind.valueOf(t.path("kind").stringValue()),
+                        new FindingText(t.path("text").stringValue(), t.path("displayText").stringValue(),
+                                EvidenceStatus.valueOf(t.path("status").stringValue()),
+                                t.path("evidence").valueStream()
+                                        .map(e -> new Evidence(null, e.path("quote").stringValue(), e.path("verified").booleanValue()))
+                                        .toList(),
+                                t.path("unknownLabels").valueStream().map(JsonNode::stringValue).toList(),
+                                t.path("unverifiedAmounts").valueStream().map(JsonNode::stringValue).toList())))
+                .toList();
     }
 
     /** 서류 점검 결과(DOC_CHECK analysis_data)의 documents[]. 서류 점검 결과 JSON 모양은 {@link #docCheckData}가 쓴다. */
