@@ -7,7 +7,8 @@ import { isDemo } from "../employee-service";
 import { demoDetail } from "../figma-links";
 import styles from "../page.module.css";
 import { supplementHref } from "../supplement-routes";
-import { ActionLink, CaseBanner, InfoCard, WorkspaceTitle } from "./workspace";
+import { ActionLink, CaseBanner, InfoCard, MoreActions, TextLink, WorkspaceTitle } from "./workspace";
+import { saveReviewValue, useReviewDraft, useReviewValue } from "./review-ui/review-session";
 import work from "./workspace.module.css";
 
 const demoSubtitle = "금융소비자보호센터 · 시연용 사건";
@@ -49,8 +50,9 @@ export function IntakeWorkflow() {
       <footer className={`${work.panel} ${work.workflowFooter}`}>
         <p>상태와 금액은 시연용 예시입니다.</p>
         <div className={styles.actions}>
-          <ActionLink href="/">사건 목록</ActionLink><ActionLink href={isDemo ? supplementHref("125") : "/incidents/mine"}>서류 보완 검토</ActionLink>
-          <ActionLink href="/incidents/phishing">신종피싱 대응</ActionLink>
+          <TextLink href="/">사건 목록</TextLink>
+          <MoreActions label="관련 업무"><TextLink href={isDemo ? supplementHref("125") : "/incidents/mine"}>서류 보완 검토</TextLink>
+            <TextLink href="/incidents/phishing">신종피싱 대응</TextLink></MoreActions>
         </div>
       </footer>
     </main>
@@ -83,8 +85,8 @@ export function PhishingWorkflow() {
       <footer className={`${work.panel} ${work.workflowFooter}`}>
         <p>상태와 금액은 시연용 예시입니다.</p>
         <div className={styles.actions}>
-          <ActionLink href="/incidents/emergency">긴급 접수</ActionLink><ActionLink href={demoDetail}>사건 상세</ActionLink>
-          <ActionLink href={caseReviewHref("125", "history")} primary>처리 이력</ActionLink>
+          <TextLink href="/incidents/emergency">긴급 접수</TextLink><TextLink href={demoDetail}>사건 상세</TextLink>
+          <TextLink href={caseReviewHref("125", "history")}>처리 이력</TextLink>
         </div>
       </footer>
     </main>
@@ -98,23 +100,25 @@ const initialReport = [
   ["최초 조치", "거래 기록을 보존하고 담당자에게 상황을 공유했습니다."],
   ["후속 담당", "보호센터 담당자 · 피해 범위 및 대외 보고 요건 확인"],
 ];
+const reportFields = [initialReport, [
+  ["진행 상황", ""], ["확인한 피해 범위", ""], ["추가 조치와 담당자", ""],
+], [
+  ["최종 피해와 조치 결과", ""], ["종결 사유", ""], ["남은 업무와 인계 사항", ""],
+]];
 
 export function IncidentReport({ incidentId }: { incidentId: string }) {
   const [stage, setStage] = useState(0);
-  const [saved, setSaved] = useState(false);
-  const storageKey = `withwon.report.${incidentId}.initial`;
+  const saved = useReviewValue(incidentId, `incident-report.${stage}.saved`);
+  const previous = useReviewValue(incidentId, `incident-report.${stage - 1}.saved`);
+  const [draft, setDraft] = useReviewDraft(incidentId, `incident-report.${stage}.draft`);
+  const editing: [string, string][] = draft || saved ? JSON.parse(draft || saved) : reportFields[stage];
   const href = `/incidents/${encodeURIComponent(incidentId)}`;
   const example = isDemo && incidentId === "125";
   const number = isDemo ? demoIncidents.mine.find(({ id }) => id === incidentId)?.number ?? "—" : "—";
 
-  function select(index: number) {
-    setStage(index);
-    setSaved(sessionStorage.getItem(storageKey) !== null);
-  }
-
   function save() {
-    sessionStorage.setItem(storageKey, JSON.stringify(initialReport));
-    setSaved(true);
+    saveReviewValue(incidentId, `incident-report.${stage}.saved`, JSON.stringify(editing));
+    setDraft("");
   }
 
   return (
@@ -125,17 +129,24 @@ export function IncidentReport({ incidentId }: { incidentId: string }) {
       <div className={work.reportBanner}><CaseBanner number={number} subtitle="금융소비자보호센터 · 사건 연계 예시" state="대외 제출 전 검토용" /></div>
       <section className={`${work.panel} ${work.report}`}>
         <div className={`${styles.actions} ${work.reportTabs}`} aria-label="보고 단계">
-          {reportStages.map((label, index) => <button key={label} type="button" className={index === stage ? styles.primary : styles.button} aria-pressed={index === stage} onClick={() => select(index)}>{label}</button>)}
+          {reportStages.map((label, index) => <button key={label} type="button" className={styles.button} aria-pressed={index === stage} onClick={() => setStage(index)}>{label}</button>)}
         </div>
-        {stage === 0 && example ? <>
-          <h2>발견 경위와 최초 조치</h2>
-          <div className={work.reportGrid}>{initialReport.map(([label, description]) => <InfoCard key={label} label={label} description={description} />)}</div>
-        </> : <div className={work.reportDraft}><h2>{reportStages[stage]}</h2></div>}
+        <h2>{reportStages[stage]}</h2>
+        {example ? <div className={work.reportGrid}>{editing.map(([label, value], index) => <label className={work.reportField} key={label}>
+          {label}<textarea rows={4} value={value} onChange={(event) => {
+            const next = editing.map((field, i) => i === index ? [label, event.target.value] : field);
+            setDraft(JSON.stringify(next));
+          }} />
+        </label>)}</div> : <p>이 사건에는 작성할 수 있는 보고서가 없습니다.</p>}
+        {stage > 0 && previous && <details><summary>{reportStages[stage - 1]} 읽기</summary>
+          {(JSON.parse(previous) as [string, string][]).map(([label, description]) =>
+            <InfoCard key={label} label={label} description={description} />)}
+        </details>}
         <div className={work.reportFooter}>
-          <p>보고 대상과 제출 요건은 담당자가 확인합니다. 이 화면에서는 단계별 초안을 기록합니다.</p>
-          {stage === 0 && example && <button type="button" className={styles.primary} onClick={save} disabled={saved}>사고 보고 초안 저장</button>}
+          <p role="status">{draft ? "작성 중인 내용은 이 탭에서 유지됩니다." : saved ? "이 단계의 초안을 저장했습니다." : "보고 대상과 제출 요건은 담당자가 확인합니다."}</p>
+          {example && <button type="button" className={styles.primary} onClick={save} disabled={!editing.some(([, value]) => value.trim()) || (!!saved && !draft)}>사고 보고 초안 저장</button>}
         </div>
-        <div className={styles.actions}><ActionLink href={`${href}#evidence`}>관련 증빙 보기</ActionLink><ActionLink href={caseReviewHref(incidentId, "history")}>사건 처리 이력</ActionLink></div>
+        <div className={styles.actions}><TextLink href={`${href}#evidence`}>관련 증빙 보기</TextLink><TextLink href={caseReviewHref(incidentId, "history")}>사건 처리 이력</TextLink></div>
       </section>
     </main>
   );

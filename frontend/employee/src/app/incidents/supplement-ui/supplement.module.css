@@ -101,10 +101,12 @@
 }
 
 .field textarea {
-  resize: none;
-  field-sizing: content;
-  min-height: 17px;
-  max-height: 180px;
+  resize: vertical;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--ink);
 }
 
 .dateField {

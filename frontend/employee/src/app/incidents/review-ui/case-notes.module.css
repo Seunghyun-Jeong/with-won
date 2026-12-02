@@ -1,0 +1,21 @@
+.notes, .notes form, .notes ol { display: grid; gap: 10px; min-width: 0; }
+.notes form > label { font-weight: 700; }
+.notes textarea {
+  width: 100%;
+  min-height: 104px;
+  resize: vertical;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.notes small { color: var(--muted); }
+.notes ol { list-style: none; margin: 0; padding: 0; }
+.notes li { background: var(--inset); border-radius: 8px; padding: 10px 12px; }
+.notes li p { color: var(--ink); margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.evidenceList { display: grid; gap: 5px; }
+.evidenceList details { border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; }
+.evidenceList summary { color: var(--blue); padding: 3px 0; }
+.evidenceList summary span { margin-inline-start: 8px; font-size: 13px; overflow-wrap: anywhere; }
+.evidenceList details[open] > section { margin: 8px 0; }

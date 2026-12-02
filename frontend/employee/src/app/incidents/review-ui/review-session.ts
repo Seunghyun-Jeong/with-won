@@ -25,3 +25,8 @@ export function saveReviewValue(incidentId: string, field: string, value: string
   sessionStorage.setItem(reviewKey(incidentId, field), value);
   window.dispatchEvent(new Event(eventName));
 }
+
+export function useReviewDraft(incidentId: string, field: string) {
+  const value = useReviewValue(incidentId, field);
+  return [value, (next: string) => saveReviewValue(incidentId, field, next)] as const;
+}

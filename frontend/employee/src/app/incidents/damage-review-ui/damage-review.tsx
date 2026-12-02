@@ -6,9 +6,9 @@ import { useState, type ReactNode } from "react";
 import { compensationReviewHref } from "../../compensation-review-routes";
 import { damageReviewHref, type DamageReviewScreen } from "../../damage-review-routes";
 import styles from "../../page.module.css";
-import { saveReviewValue } from "../review-ui/review-session";
+import { saveReviewValue, useReviewDraft, useReviewValue } from "../review-ui/review-session";
 import { useCompensationReview } from "../compensation-review-ui/review-state";
-import { CaseBanner, InfoCard, WorkspaceTitle } from "../workspace";
+import { CaseBanner, InfoCard, MoreActions, TextLink, WorkspaceTitle } from "../workspace";
 import work from "../workspace.module.css";
 import { DamageOverview } from "./damage-overview";
 import {
@@ -46,6 +46,8 @@ function TransactionSelection({ incidentId, initial }: { incidentId: string; ini
   const one = selected.length === 1;
   const second = damageTransactions[1];
   const hasSecond = selected.includes(second);
+  const [draft, setDraft] = useReviewDraft(incidentId, "damage-review.selection-notes");
+  const notes: Record<string, string> = draft ? JSON.parse(draft) : {};
 
   function toggle(transaction: DamageTransaction, checked: boolean) {
     setSelected((previous) => checked
@@ -61,21 +63,25 @@ function TransactionSelection({ incidentId, initial }: { incidentId: string; ini
   return <CompactPage title={one ? "피해 거래 직접 선택 · 1건" : "피해 거래 직접 선택 및 확정"}
     description={one ? "선택을 해제한 거래를 확정 금액에서 제외했습니다." : "자동 대조 후보가 없으면 고객의 모의 거래 목록에서 피해 거래를 직접 선택합니다."}
     actions={<>
-      {one && !hasSecond ? shortcutLink("TR-002 다시 선택") : <Link className={`${styles.button} ${css.backAction}`} href={damageReviewHref(incidentId)}>취소</Link>}
+      <TextLink href={damageReviewHref(incidentId)}>심사 종합</TextLink>
+      {(hasSecond || one) && <MoreActions label="선택 옵션">{shortcutLink(hasSecond ? "TR-002 선택 해제" : "TR-002 다시 선택")}</MoreActions>}
       {selected.length ? <Link className={primary} href={confirmHref}>{one ? "1건 확정 확인" : "피해 거래 확정 확인"}</Link> :
         <button className={primary} type="button" disabled>피해 거래 확정 확인</button>}
-      {selected.length > 1 && hasSecond && <span className={css.removeShortcut}>{shortcutLink("TR-002 선택 해제")}</span>}
     </>}>
     <div className={work.columns}>
       <Panel title="모의 거래 목록">
         {damageTransactions.map((transaction) => {
           const checked = selected.includes(transaction);
           const caption = one ? checked ? "피해 거래" : transaction === second ? "선택 해제" : "미선택" : `11.23 ${transaction.time}`;
-          return <label className={`${work.infoCard} ${css.transactionOption}`} key={transaction.id}>
+          return <section className={css.transactionRecord} key={transaction.id}><label className={`${work.infoCard} ${css.transactionOption}`}>
             <span><input type="checkbox" aria-label={transaction.id} checked={checked}
               onChange={(event) => toggle(transaction, event.target.checked)} /><strong>{transaction.id} · {caption}</strong></span>
             <span>수취 계좌 ••{transaction.account} · {formatWon(transaction.amount)} · 환급 {transaction.refund === null ? "미등록" : formatWon(transaction.refund)}</span>
-          </label>;
+          </label>
+          <details><summary>선택·제외 사유{notes[transaction.id] ? " · 작성됨" : ""}</summary>
+            <textarea aria-label={`${transaction.id} 선택·제외 사유`} rows={3} value={notes[transaction.id] ?? ""}
+              onChange={(event) => setDraft(JSON.stringify({ ...notes, [transaction.id]: event.target.value }))} />
+          </details></section>;
         })}
       </Panel>
       <Panel title="선택 결과">
@@ -100,10 +106,14 @@ export function DamageReview({ incidentId, screen, selection }: { incidentId: st
   const finalized = confirmed ?? picked;
   const compensation = useCompensationReview(incidentId, finalized);
   const refundResults = demoRefundResults(finalized, savedRefundResults);
+  const draftNotes = useReviewValue(incidentId, "damage-review.selection-notes");
+  const savedNotes = useReviewValue(incidentId, "damage-review.confirmed-notes");
+  const confirmedNotes = Object.entries<string>(savedNotes ? JSON.parse(savedNotes) : {}).filter(([, note]) => note.trim());
 
   function confirm() {
     if (!picked.length) return;
     saveReviewValue(incidentId, confirmedTransactionsField, serializeTransactions(picked));
+    saveReviewValue(incidentId, "damage-review.confirmed-notes", draftNotes);
     router.push(picked.length === 1 ? damageReviewHref(incidentId, "confirmed") : overview);
   }
 
@@ -147,6 +157,7 @@ export function DamageReview({ incidentId, screen, selection }: { incidentId: st
         <InfoCard label="선택 건수" description={`${finalized.length}건`} />
         <InfoCard label="수취 계좌" description={finalized.map(({ account }) => `••${account}`).join(" · ")} />
         <InfoCard label="피해액 합계" description={total} />
+        {confirmedNotes.map(([id, note]) => <InfoCard key={id} label={`${id} · 선택·제외 사유`} description={note} />)}
       </Panel>
       <Panel title="다음 업무"><InfoCard label="환급·자율배상 심사" description="확정한 거래를 바탕으로 심사를 진행합니다." /></Panel>
     </div>
@@ -162,6 +173,7 @@ export function DamageReview({ incidentId, screen, selection }: { incidentId: st
       <Panel title="확정 피해 거래">
         {finalized.map(({ id, account, amount }) => <InfoCard key={id} label={`${id} · 수취 계좌 ••${account}`} description={`피해액 ${formatWon(amount)}`} />)}
         <InfoCard label="확정 피해액 합계" description={`${finalized.length}건 · ${total}`} />
+        {confirmedNotes.map(([id, note]) => <InfoCard key={id} label={`${id} · 선택·제외 사유`} description={note} />)}
       </Panel>
       <Panel title="배상액 계산 및 승인 조건">
         <InfoCard label="예비심사" description={compensation.preliminary?.complete ? "확정 완료" : "확정 필요"} />

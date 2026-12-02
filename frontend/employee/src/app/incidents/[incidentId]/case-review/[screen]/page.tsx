@@ -29,9 +29,6 @@ export default async function CaseReviewPage({ params, searchParams }: PageProps
     case "report":
       return <IncidentDetail incidentId={incidentId} reviewBackground reportVersions={<ReportVersions incidentId={incidentId} />} />;
     case "report-edit":
-      return <>
-        <IncidentDetail incidentId={incidentId} reviewBackground reportVersions={<ReportVersions incidentId={incidentId} />} />
-        <ReportEditor incidentId={incidentId} />
-      </>;
+      return <ReportEditor incidentId={incidentId} />;
   }
 }

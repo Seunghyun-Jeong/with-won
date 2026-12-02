@@ -6,9 +6,11 @@ import { useState, type FormEvent } from "react";
 import { caseReviewHref } from "../../case-review-routes";
 import { compensationReviewHref, type CompensationStage } from "../../compensation-review-routes";
 import { damageReviewHref } from "../../damage-review-routes";
-import { formatWon, type DamageTransaction } from "../damage-review-ui/damage-transactions";
+import { formatWon, serializeTransactions, type DamageTransaction } from "../damage-review-ui/damage-transactions";
 import type { RefundResults } from "../damage-review-ui/refund-results";
 import { useRefundDecision } from "../refund-review-ui/refund-session";
+import { useReviewDraft } from "../review-ui/review-session";
+import { MoreActions } from "../workspace";
 import work from "../workspace.module.css";
 import { calculateCompensation, compensationRate } from "./calculation-review";
 import { Back, danger, Page, Panel, primary } from "./review-layout";
@@ -61,6 +63,8 @@ export function DecisionReview({ incidentId, stage, transactions, refunds, revie
   const evidence = decision?.evidence.length ? decision.evidence.join(" · ") : evidenceOptions.join(" · ");
   const history = caseReviewHref(incidentId, "history", count);
   const notice = caseReviewHref(incidentId, "outcome", count);
+  const [draft, setDraft] = useReviewDraft(incidentId, `compensation-review.decision-draft.${serializeTransactions(transactions)}`);
+  const editing: Decision = draft ? JSON.parse(draft) as Decision : decision ?? { reason: "", evidence: [], outcome: "approve" };
 
   function submitDecision(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -74,7 +78,7 @@ export function DecisionReview({ incidentId, stage, transactions, refunds, revie
     const next: Decision = {
       reason: String(data.get("reason") ?? "").trim(),
       evidence: data.getAll("evidence").map(String).filter((item) => evidenceOptions.includes(item)),
-      outcome: action === "reject" ? "reject" : "approve",
+      outcome: action === "failure-example" ? "approve" : editing.outcome,
     };
     if (!complete) {
       if (action === "failure-example") {
@@ -92,6 +96,7 @@ export function DecisionReview({ incidentId, stage, transactions, refunds, revie
       return;
     }
     saveCompensationReview(incidentId, transactions, { ...review, decision: next });
+    setDraft("");
     const ready = next.reason && next.evidence.length && (next.outcome === "reject" || canApprove);
     router.push(href(ready ? next.outcome : "validation"));
   }
@@ -115,10 +120,8 @@ export function DecisionReview({ incidentId, stage, transactions, refunds, revie
     actions={<>
       <Back href={href("calculation")}>계산 내역</Back>
       {result ? <Link className={primary} href={href(result)}>처리 결과 보기</Link> : <>
-        <button className={`${primary} ${css.outline}`} form="compensation-decision" type="submit" value="reject">{one ? "반려 검토" : "반려 확인"}</button>
-        <button className={primary} form="compensation-decision" type="submit" value="approve">승인 확인</button>
-        {!one && <button form="compensation-decision" type="submit" value="failure-example"
-          className={`${css.scenario} ${css.exampleLink}`}>모의 입금 실패 상태</button>}
+        {!one && <MoreActions label="시연 옵션"><button form="compensation-decision" type="submit" value="failure-example">모의 입금 실패 상태</button></MoreActions>}
+        <button className={primary} form="compensation-decision" type="submit">결정 검토</button>
       </>}
     </>}>
     <form key={JSON.stringify(decision)} id="compensation-decision" className={work.columns} onSubmit={submitDecision}>
@@ -130,14 +133,22 @@ export function DecisionReview({ incidentId, stage, transactions, refunds, revie
         ["최종 배상액", `${finalAmount} · 배상비율 ${compensationRate}%`],
         ["산정 내역", `대상 ${formatWon(amount.total)} · 환급금 차감 ${formatWon(amount.deducted)}`],
       ]} />
-      <Panel title={one ? "판단 사유 및 근거" : "최종 결정"} items={one ? [] : [["결정 유형", "승인 / 반려"]]}>
+      <Panel title="판단 사유 및 근거">
+        <label className={css.formCard}><strong>결정 유형</strong>
+          <select value={editing.outcome} disabled={!!result} onChange={(event) => setDraft(JSON.stringify({
+            ...editing, outcome: event.target.value === "reject" ? "reject" : "approve",
+          }))}><option value="approve">승인</option><option value="reject">반려</option></select>
+        </label>
         <label className={css.formCard}><strong>판단 사유 · 필수</strong>
-          <textarea name="reason" defaultValue={decision?.reason ?? ""} placeholder={one ? approveSample : "판단 사유를 입력해 주세요."} disabled={!!result} />
+          <textarea name="reason" rows={5} value={editing.reason} onChange={(event) => setDraft(JSON.stringify({ ...editing, reason: event.target.value }))}
+            placeholder={one ? approveSample : "판단 사유를 입력해 주세요."} disabled={!!result} />
         </label>
         <div className={`${css.formCard} ${css.checks}`} role="group" aria-label="결정 근거">
           <strong>근거 · 필수</strong>
           {evidenceOptions.map((option) => <label key={option}>
-            <input type="checkbox" name="evidence" value={option} defaultChecked={decision?.evidence.includes(option)} disabled={!!result} />{option}
+            <input type="checkbox" name="evidence" value={option} checked={editing.evidence.includes(option)} disabled={!!result}
+              onChange={(event) => setDraft(JSON.stringify({ ...editing, evidence: event.target.checked
+                ? [...editing.evidence, option] : editing.evidence.filter((item) => item !== option) }))} />{option}
           </label>)}
         </div>
         {!one && <div className={css.formCard}><strong>실패 시</strong><p>처리 결과를 확인하고 다시 시도할 수 있습니다.</p></div>}
@@ -147,7 +158,7 @@ export function DecisionReview({ incidentId, stage, transactions, refunds, revie
 
   if (stage === "validation") return <Page trail="자율배상 / 결정" title="자율배상 결정 · 입력 확인"
     description="판단 사유와 근거를 입력한 뒤 승인 또는 반려를 확인할 수 있습니다."
-    actions={<><Back href={href("decision")}>결정 화면 돌아가기</Back><Back href={href("decision")}>사유·근거 확인</Back></>}>
+    actions={<Back href={href("decision")}>사유·근거 수정</Back>}>
     <div className={work.columns}>
       <Panel title="확인 필요" items={[
         ["판단 사유 · 필수", decision?.reason || "판단 사유를 입력해 주세요."],

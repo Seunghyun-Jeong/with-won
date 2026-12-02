@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { analysisHref, type AnalysisScreen } from "../../analysis-routes";
+import { compensationApplicationHref } from "../../compensation-application-routes";
 import { caseReviewHref } from "../../case-review-routes";
 import { damageReviewHref } from "../../damage-review-routes";
 import { Pill } from "../../incident-list";
@@ -10,7 +11,9 @@ import { prototype } from "../../figma-links";
 import styles from "../../page.module.css";
 import { refundReviewHref } from "../../refund-review-routes";
 import { supplementHref } from "../../supplement-routes";
-import { ActionLink, WorkspaceTitle } from "../workspace";
+import { ActionLink, MoreActions, TextLink, WorkspaceTitle } from "../workspace";
+import { CaseNotes } from "../review-ui/case-notes";
+import { EvidenceList, NextCaseAction } from "../review-ui/incident-workbench";
 import work from "../workspace.module.css";
 import detail from "./page.module.css";
 import { LiveEvidence } from "./live-evidence";
@@ -18,12 +21,6 @@ import { ConfirmedDamageAmount } from "../damage-review-ui/confirmed-damage-amou
 import { RefundStatus } from "../refund-review-ui/refund-status";
 import { completedCases } from "../case-review-ui/completed-cases-data";
 
-const evidence = [
-  ["사건사고사실확인원", "확인원_01.pdf", "266:8"],
-  ["이체확인증", "이체내역_03.png", "266:1010"],
-  ["대화 캡처", "대화캡처_02.png", "266:1479"],
-  ["통화 녹음", "통화녹음_01.mp3", "266:483"],
-];
 const transactions = [
   ["TR-001", "11:31 · 1,800,000원", "11:31 · 1,800,000원", "일치"],
   ["TR-002", "11:42 · 600,000원", "11:47 · 600,000원", "시각 불일치"],
@@ -61,13 +58,15 @@ export function IncidentDetail({ incidentId, reviewBackground = false, reportVer
         title={reviewBackground ? "통합 사건 보고서" : "통합 사건 상세"}
         description={reviewBackground ? "사건 요약, 증빙, 거래 대조와 절차별 진행 상황을 확인합니다." : undefined}>
         <div className={styles.actions}>{reviewBackground ? <>
-          <ActionLink href="/incidents/mine">사건 목록</ActionLink>
+          <TextLink href="/incidents/mine">사건 목록</TextLink>
           <ActionLink href={caseReviewHref(incidentId, "report-edit")} primary>보고서 편집</ActionLink>
         </> : <>
-          <ActionLink href={refundReviewHref(incidentId)}>피해구제 심사</ActionLink>
-          <ActionLink href={href("402:29")}>AI 근거 확인</ActionLink>
-          <ActionLink href={caseReviewHref(incidentId, "report-edit")}>보고서 편집</ActionLink>
-          <ActionLink href={damageReviewHref(incidentId)} primary>환급·자율배상 심사</ActionLink>
+          {example ? <NextCaseAction incidentId={incidentId} /> : <ActionLink href={href("62:2830")} primary>AI 분석 보기</ActionLink>}
+          <MoreActions>
+            <TextLink href={caseReviewHref(incidentId, "report-edit")}>보고서 편집</TextLink>
+            <TextLink href={`/incidents/${encodeURIComponent(incidentId)}/report`}>사고 보고</TextLink>
+            <TextLink href={caseReviewHref(incidentId, "history")}>사건 처리 이력</TextLink>
+          </MoreActions>
         </>}</div>
       </WorkspaceTitle>
       <section className={`${work.panel} ${detail.summary}`} aria-label="사건 정보">
@@ -80,7 +79,7 @@ export function IncidentDetail({ incidentId, reviewBackground = false, reportVer
       <div className={detail.columns}>
         <div className={detail.stack}>
           <section className={`${work.panel} ${detail.timeline}`}>
-            <header><h2>사건 요약과 타임라인</h2><ActionLink href={href("62:2830")}>AI 분석 열기</ActionLink></header>
+            <header><h2>사건 요약과 타임라인</h2><TextLink href={href("62:2830")}>AI 분석</TextLink></header>
             {example ? <>
               <div className={detail.overview}><Pill value="AI 초안 · 검토용" />전화로 송금을 유도한 사건입니다. 대화 캡처와 원장에 표시된 송금 관련 시각이 다릅니다.</div>
               <div className={detail.timelineList}>
@@ -89,27 +88,26 @@ export function IncidentDetail({ incidentId, reviewBackground = false, reportVer
                   <li><time>11:42</time>이체 완료 메시지 · 대화 캡처</li>
                   <li><time>11:47</time>거래 TR-002 처리 · 은행 원장</li>
                 </ul>
-                <ActionLink href={href("560:944")}>타임라인 편집</ActionLink>
+                <TextLink href={href("560:944")}>타임라인 편집</TextLink>
               </div>
             </> : <><p>등록된 사건 요약이 없습니다.</p><p>표시할 타임라인이 없습니다.</p></>}
           </section>
           <section className={`${work.panel} ${detail.evidence}`} id="evidence">
             <header>
               <h2>증빙 원본</h2>
-              <div className={styles.actions}>
-                <Link className={styles.soft} href={href("560:1087")}>은행 보안 기록</Link>
-                <Link className={styles.soft} href={href("560:1017")}>증빙 분류 수정</Link>
-              </div>
+              <MoreActions label="증빙 작업">
+                <TextLink href={href("560:1087")}>은행 보안 기록</TextLink>
+                <TextLink href={href("560:1017")}>증빙 분류 수정</TextLink>
+                <TextLink href={href("287:8")}>신분증 대조</TextLink>
+              </MoreActions>
             </header>
-            <table>
+            {example ? <EvidenceList incidentId={incidentId} /> : <table>
               <thead><tr><th>자료</th><th>파일</th><th>열람</th></tr></thead>
-              <tbody>{!isDemo ? <LiveEvidence incidentId={incidentId} /> : example ? evidence.map(([label, file, node]) =>
-                <tr key={file}><th>{label}</th><td>{file}</td><td><ActionLink href={href(node)}>원본 보기</ActionLink></td></tr>,
-              ) : <tr><td colSpan={3}>표시할 증빙 자료가 없습니다.</td></tr>}</tbody>
-            </table>
+              <tbody>{!isDemo ? <LiveEvidence incidentId={incidentId} /> : <tr><td colSpan={3}>표시할 증빙 자료가 없습니다.</td></tr>}</tbody>
+            </table>}
           </section>
           <section className={`${work.panel} ${detail.transactions}`} id="transactions">
-            <header><h2>거래 대조</h2><Link className={styles.soft} href={href("287:1013")}>불일치 검토</Link></header>
+            <header><h2>거래 대조</h2><TextLink href={href("287:1013")}>불일치 검토</TextLink></header>
             <table>
               <thead><tr><th>거래</th><th>고객 자료</th><th>은행 원장</th><th>대조 결과</th></tr></thead>
               <tbody>{example ? transactions.map(([id, customer, bank, result]) =>
@@ -119,28 +117,25 @@ export function IncidentDetail({ incidentId, reviewBackground = false, reportVer
           </section>
         </div>
         <div className={detail.stack}>
+          <section className={`${work.panel} ${detail.records}`} id="case-records">
+            <h2>담당자 메모와 기록</h2>
+            {example ? <CaseNotes incidentId={incidentId} historyHref={caseReviewHref(incidentId, "history")} /> :
+              <TextLink href={href("287:1515")}>담당자 메모</TextLink>}
+          </section>
           <section className={work.panel}>
             <h2>절차별 진행</h2>
-            <div className={detail.procedure}><strong>환급</strong>{example ? <RefundStatus incidentId={incidentId} /> : <Pill value={row?.refund} />}</div>
-            <div className={detail.procedure}><strong>자율배상</strong><Pill value={row?.compensation} /></div>
+            <div className={detail.procedure}><TextLink href={refundReviewHref(incidentId)}>피해구제 심사</TextLink>{example ? <RefundStatus incidentId={incidentId} /> : <Pill value={row?.refund} />}</div>
+            <div className={detail.procedure}><TextLink href={compensationApplicationHref(incidentId)}>자율배상</TextLink><Pill value={row?.compensation} /></div>
+            <div className={detail.procedure}><TextLink href={damageReviewHref(incidentId)}>환급·자율배상 심사 종합</TextLink></div>
           </section>
           <section className={`${work.panel} ${detail.documents}`}>
             <header><h2>필수 서류</h2>{example && <Pill value="2 / 3 제출" />}</header>
             {required.map(([label, status]) => <div key={label} className={detail.procedure}>
               <strong>{label}</strong><Pill value={example ? reviewBackground && label === "신분증 사본" ? "보완 필요" : status : undefined} />
             </div>)}
-          </section>
-          <section className={`${work.panel} ${detail.records}`}>
-            <h2>확인과 기록</h2>
             <div className={styles.actions}>
-              <ActionLink href={href("287:8")}>본인 신분증 대조</ActionLink>
-              {reviewBackground && <ActionLink href={href("287:1013")}>증빙 불일치</ActionLink>}
-              <ActionLink href={href("287:1515")}>담당자 메모</ActionLink>
-              <ActionLink href={supplementHref(incidentId)}>보완 요청 검토</ActionLink>
-            </div>
-            <div className={styles.actions}>
-              {reviewBackground ? <ActionLink href={damageReviewHref(incidentId)} primary>환급·자율배상 심사</ActionLink>
-                : <ActionLink href={`/incidents/${encodeURIComponent(incidentId)}/report`} primary>참고 · 사고 보고</ActionLink>}
+              <TextLink href={supplementHref(incidentId)}>보완 요청·재제출</TextLink>
+              <TextLink href={href("402:29")}>AI 근거 검토</TextLink>
             </div>
           </section>
         </div>

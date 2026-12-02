@@ -8,7 +8,7 @@ import styles from "../../page.module.css";
 import { refundReviewHref } from "../../refund-review-routes";
 import { supplementHref, type SupplementScreen } from "../../supplement-routes";
 import { saveReviewValue, useReviewValue } from "../review-ui/review-session";
-import { ActionLink, CaseBanner, InfoCard, WorkspaceTitle } from "../workspace";
+import { CaseBanner, InfoCard, MoreActions, TextLink, WorkspaceTitle } from "../workspace";
 import work from "../workspace.module.css";
 import css from "./supplement.module.css";
 
@@ -103,8 +103,10 @@ export function SupplementWorkflow({ incidentId, screen }: { incidentId: string;
   const requestDraft = request.draft;
   const href = (next: SupplementScreen) => supplementHref(incidentId, next);
   const detailHref = `/incidents/${encodeURIComponent(incidentId)}`;
-  const detailLink = <Link className={styles.button} href={detailHref}>사건 상세</Link>;
-  const link = (next: SupplementScreen, label: string, primary = false) => <Link className={primary ? primaryAction : styles.button} href={href(next)}>{label}</Link>;
+  const detailLink = <TextLink href={detailHref}>사건 상세</TextLink>;
+  const link = (next: SupplementScreen, label: string, primary = false) => primary
+    ? <Link className={primaryAction} href={href(next)}>{label}</Link>
+    : <TextLink href={href(next)}>{label}</TextLink>;
   const action = (label: string, run: () => void) => <button className={primaryAction} type="button" onClick={run}>{label}</button>;
 
   function update(patch: Partial<Draft>) {
@@ -198,8 +200,8 @@ export function SupplementWorkflow({ incidentId, screen }: { incidentId: string;
               <Field title={solo ? "보완 자료" : "보완 대상 자료 · 필수"}>
                 <input value={draft.material} onChange={(event) => update({ material: event.target.value })} required />
               </Field>
-              <Field title={solo ? "보완 사유" : "보완 사유 · 필수"}>
-                <input value={draft.reason} onChange={(event) => update({ reason: event.target.value })} required />
+              <Field title="내부 보완 사유 · 필수">
+                <textarea value={draft.reason} onChange={(event) => update({ reason: event.target.value })} rows={3} required />
               </Field>
               {solo ? <Field title="제출 기한 · 담당자 지정">
                 <span className={css.dateField}>
@@ -216,20 +218,23 @@ export function SupplementWorkflow({ incidentId, screen }: { incidentId: string;
                 </select>
               </Field>}
               <Field title={solo || draft.mode === "manual" ? "고객 안내문" : "AI 초안 · 수정 가능"}>
-                <textarea value={draft.message} onChange={(event) => update({ message: event.target.value })} rows={1} required />
+                <textarea value={draft.message} onChange={(event) => update({ message: event.target.value })} rows={6} required />
               </Field>
-              <InfoCard label="발송 전 확인" description={solo ? "실제 발송 문구와 설정한 날짜를 확인합니다." : "대상 절차, 요청 자료, 안내 문구 및 기한을 확인합니다."} />
+              <p>고객에게는 안내문만 표시됩니다. 작성 중인 내용은 이 탭에서 유지됩니다.</p>
             </Panel>
           </div>
           {error && <p className={css.error} role="alert">{error}</p>}
         </form>,
         <>
-          {solo ? link("compose", "복수 절차 요청") : <>
-            {link("leave-confirm", "사건 상세")}
-            {link(commonRequest?.stage === "waiting" ? "waiting" : "history", "보완 요청·답변 이력")}
-          </>}
+          {detailLink}
+          <MoreActions label="작성 옵션">
+            {solo ? link("compose", "복수 절차 요청") : <>
+              {link(commonRequest?.stage === "waiting" ? "waiting" : "history", "보완 요청·답변 이력")}
+              {link("leave-confirm", "초안 버리기")}
+              <button className={styles.button} type="button" onClick={selectCompensation}>자율배상만 요청 · 기한 직접 지정</button>
+            </>}
+          </MoreActions>
           <button className={primaryAction} type="submit" form="supplement-draft">{draftTitle}</button>
-          {!solo && <button className={`${styles.soft} ${css.soloAction}`} type="button" onClick={selectCompensation}>자율배상만 요청 · 기한 직접 지정</button>}
         </>);
     case "send-confirm":
       return page("검토 및 확인", "보완 요청 발송 확인", "대상 절차, 보완할 자료, 제출 기한 및 고객 안내문을 확인합니다.",
@@ -252,7 +257,7 @@ export function SupplementWorkflow({ incidentId, screen }: { incidentId: string;
             ["자율배상", requestDraft.compensation ? "요청 #02 해결 · 별도 신분증 요청 1건 미해결" : "별도 신분증 요청 1건 미해결"],
             ["재개 대상", request.stage === "resumed" ? "환급 절차 재개 완료" : "환급 절차만 재개"],
           ]),
-        <>{link("compose", "추가 보완 요청")}<ActionLink href={caseReviewHref(incidentId, "supplements")}>사건 처리 이력</ActionLink>
+        <>{link("compose", "추가 보완 요청")}<TextLink href={caseReviewHref(incidentId, "supplements")}>사건 처리 이력</TextLink>
           {existing?.stage === "waiting" ? link("waiting", "재제출 대기 확인", true) :
           request.stage !== "resumed" && link("refund-resume", "환급 심사 재개 확인", true)}</>);
     case "refund-resume":

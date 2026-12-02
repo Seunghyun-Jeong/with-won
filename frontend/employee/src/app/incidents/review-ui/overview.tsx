@@ -1,12 +1,13 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 import { analysisHref, type AnalysisScreen } from "../../analysis-routes";
 import styles from "../../page.module.css";
-import { ActionLink, WorkspaceTitle } from "../workspace";
+import { ActionLink, MoreActions, TextLink, WorkspaceTitle } from "../workspace";
 import { ReviewIcon, Tag } from "./review-shared";
 import { useReviewValue } from "./review-session";
+import { CaseNotes } from "./case-notes";
+import { DiscrepancyForm, EvidencePreview } from "./review-dialogs";
 import css from "./review.module.css";
 
 export const originalFiles = [
@@ -17,14 +18,17 @@ export const originalFiles = [
 ] as const;
 
 export function AnalysisOverview({ incidentId }: { incidentId: string }) {
-  const [selected, setSelected] = useState(0);
-  const notes = useReviewValue(incidentId, "memo");
+  const [selected, setSelected] = useState<"discrepancy" | "audio">("discrepancy");
+  const [preview, setPreview] = useState<(typeof originalFiles)[number][2]>("chat");
   const outcome = useReviewValue(incidentId, "discrepancy-result");
-  const lastNote = notes ? JSON.parse(notes)[0]?.text as string : "";
   const href = (screen: AnalysisScreen) => analysisHref(incidentId, screen);
   return <main className={`${styles.main} ${css.overview}`}>
     <WorkspaceTitle title="AI 분석 결과·증빙 검토">
-      <Link href="/" className={styles.button}><ReviewIcon name="back" />사건 목록</Link>
+      <MoreActions>
+        <TextLink href={`/incidents/${encodeURIComponent(incidentId)}`}>사건 상세</TextLink>
+        <TextLink href={href("history")}>AI 분석 변경 이력</TextLink>
+        <TextLink href="/">사건 목록</TextLink>
+      </MoreActions>
     </WorkspaceTitle>
     <section className={css.metaGrid} aria-label="사건 정보">
       <div><p>사건번호</p><div className={css.inlineGroup}><b>RF-2026-0125</b><Tag tone="green">내 담당 사건</Tag></div></div>
@@ -35,7 +39,7 @@ export function AnalysisOverview({ incidentId }: { incidentId: string }) {
     </section>
     <div className={css.warningBar}>
       <ReviewIcon name="alert" /><strong>최근 재분석 R-005 실패</strong>
-      <span>분석 서비스 응답 시간이 초과되어 직전 완료 결과를 표시합니다.</span><ActionLink href={href("reanalysis")}>재분석 범위 선택</ActionLink>
+      <span>분석 서비스 응답 시간이 초과되어 직전 완료 결과를 표시합니다.</span><TextLink href={href("reanalysis")}>재분석 범위 선택</TextLink>
     </div>
     <section className={css.aiSummary}>
       <div className={css.rowBetween}><div className={css.inlineGroup}><h2>AI 요약</h2><Tag tone="purple">AI 생성 · 확인 전</Tag></div><strong>R-004</strong></div>
@@ -45,17 +49,18 @@ export function AnalysisOverview({ incidentId }: { incidentId: string }) {
       <section className={css.reviewQueue}>
         <header className={css.rowBetween}><h2>검토 목록</h2><Tag tone="neutral">2건</Tag></header>
         <div>
-          <button className={css.queueItem} aria-pressed={selected === 0} onClick={() => setSelected(0)} type="button">
+          <button className={css.queueItem} aria-pressed={selected === "discrepancy"} onClick={() => { setSelected("discrepancy"); setPreview("chat"); }} type="button">
             <div><Tag tone="amber">불일치</Tag><strong>송금 시각 불일치</strong><small>거래 TR-002</small></div>
-            <ReviewIcon name={selected === 0 ? "next" : "next-muted"} />
+            <ReviewIcon name={selected === "discrepancy" ? "next" : "next-muted"} />
           </button>
-          <Link className={css.queueItem} href={href("reanalysis")}>
+          <button className={css.queueItem} aria-pressed={selected === "audio"} onClick={() => { setSelected("audio"); setPreview("audio"); }} type="button">
             <div><Tag tone="red">읽기 실패</Tag><strong>녹음 읽기 실패</strong><small>통화녹음_02.mp3</small></div>
-            <ReviewIcon name="next-muted" />
-          </Link>
+            <ReviewIcon name={selected === "audio" ? "next" : "next-muted"} />
+          </button>
         </div>
       </section>
       <section className={css.reviewFinding}>
+        {selected === "discrepancy" ? <>
         <div className={css.rowBetween}><h2>송금 시각 불일치</h2><Tag tone="amber">{outcome ? "직원 검토 완료" : "AI 탐지 · 미확정"}</Tag></div>
         <p>TR-002 · 송금 600,000원</p>
         <div className={css.timeComparison}>
@@ -66,24 +71,38 @@ export function AnalysisOverview({ incidentId }: { incidentId: string }) {
           <h3>담당자가 확인할 내용</h3>
           <ul><li>캡처에 표시된 시각이 송금 알림 시각인지 확인</li><li>이체확인증과 거래번호 TR-002 대조</li></ul>
         </section>
-        <section className={css.relatedExample}>
-          <div className={css.inlineGroup}><h3>참고 · 유사 사례</h3><small>익명 예시 · CASE-DEMO-07</small></div>
+        {outcome && <p className={css.savedNarrative}><strong>담당자 판단</strong>{outcome}</p>}
+        <details className={css.relatedExample}>
+          <summary>참고 · 유사 사례 <small>익명 예시 · CASE-DEMO-07</small></summary>
           <h3>알림과 원장 시각이 달랐던 사례</h3>
           <dl><div><dt>같은 점</dt><dd>대화 캡처와 원장의 시각이 달랐습니다.</dd></div>
             <div><dt>다른 점</dt><dd>참고 사례는 알림 시각으로 확인됐고, 현재 사건은 확인 중입니다.</dd></div></dl>
-        </section>
+          <TextLink href={href("similar")}>유사 사례 비교</TextLink>
+        </details>
+        </> : <>
+          <h2>녹음 읽기 실패</h2><p>파일을 확인한 후 다시 분석할 범위를 선택하세요.</p>
+          <ActionLink href={href("reanalysis")} primary>재분석 검토</ActionLink>
+        </>}
+        <div className={css.inlineEvidence}>
+          <EvidencePreview key={preview} screen={preview} />
+          <TextLink href={href(preview) + "?from=overview"}>원본 전체 보기</TextLink>
+        </div>
+        {selected === "discrepancy" && <>
+          <DiscrepancyForm incidentId={incidentId} />
+          <div className={css.smallActions}><TextLink href={href("discrepancy") + "?from=overview"}>두 원본 나란히 보기</TextLink>
+            <TextLink href={href("approval")}>근거 검토·승인</TextLink></div>
+        </>}
       </section>
       <aside className={css.evidenceQueue}>
         <header><h2>증빙 원본</h2></header>
         <div>
-          {originalFiles.map(([label, file, route]) => <div className={css.evidenceItem} key={route}>
-            <div><strong>{label}</strong><p>{file}</p></div>
-            <ActionLink href={href(route) + "?from=overview"}>열기</ActionLink>
-          </div>)}
+          {originalFiles.map(([label, file, route]) => <button className={css.evidenceItem} key={route}
+            type="button" aria-pressed={route === preview} onClick={() => setPreview(route)}>
+            <span><strong>{label}</strong><small>{file}</small></span>
+          </button>)}
           <section className={css.recentMemo}>
-            <div className={css.rowBetween}><h2>담당자 메모</h2><ActionLink href={href("memo") + "?from=overview"}>메모 열기</ActionLink></div>
-            <strong>최근 검토 메모</strong>
-            <p>{lastNote || "캡처에 표시된 11:42가 송금 알림 시각인지 원본에서 확인할 예정입니다."}</p>
+            <h2>담당자 메모</h2>
+            <CaseNotes incidentId={incidentId} source={originalFiles.find(([, , route]) => route === preview)?.[1]} />
           </section>
         </div>
       </aside>

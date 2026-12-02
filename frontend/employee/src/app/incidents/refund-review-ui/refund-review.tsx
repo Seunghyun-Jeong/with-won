@@ -44,7 +44,7 @@ function ReasonField({ label, value, onChange, invalid }: { label: string; value
   return <div className={css.reasonField}>
     <label htmlFor={id}>{label} <small>필수</small></label>
     <div className={css.textarea} data-invalid={invalid || undefined}>
-      <textarea id={id} value={value} onChange={onChange ? (event) => onChange(event.target.value) : undefined}
+      <textarea id={id} rows={5} value={value} onChange={onChange ? (event) => onChange(event.target.value) : undefined}
         readOnly={!onChange} maxLength={limit} placeholder={`${label}를 입력해 주세요.`} aria-invalid={invalid || undefined}
         aria-describedby={invalid ? `${id}-error` : undefined} />
       <span>{value.length} / {limit}</span>
@@ -163,11 +163,11 @@ export function RefundReview({ incidentId, screen }: { incidentId: string; scree
   if (screen === "decision") return <CompactPage trail={crumb("환급 최종 결정")} title="환급 최종 결정" framed
     description="담당 직원이 확인한 증빙을 바탕으로 금감원에 제출하거나 반려합니다."
     actions={<>{link("eligibility", "이전 심사")}
-      <button className={mode === "reject" ? danger : primary} type="submit" form="refund-decision">{mode === "reject" ? "반려 사유 입력" : "금감원 제출 확인"}</button></>}>
+      <button className={primary} type="submit" form="refund-decision">결정 검토</button></>}>
     <div className={work.columns}>
       <Panel title="심사 근거">
         <InfoCard label="피해구제 신청서" description="신청인 및 피해 거래 확인" />
-        <InfoCard label="확정 피해 거래" description="확정 거래와 수취 계좌 확인" />
+        <InfoCard label="확정 피해 거래" description={`${selection}\n${transactions.map(({ id }) => id).join(" · ")}`} />
         <InfoCard label="미해결 보완 요청" description="없음 · 환급 심사 진행 가능" />
       </Panel>
       <Panel title="환급 최종 결정">
@@ -184,7 +184,7 @@ export function RefundReview({ incidentId, screen }: { incidentId: string; scree
           <ReasonField label="판단 사유" value={current.reason} onChange={(reason) => saveRefundDraft(incidentId, "decision", { ...current, reason })} />
           <EvidenceFields selected={current.evidence} transactionLabel={selection}
             onChange={(evidence) => saveRefundDraft(incidentId, "decision", { ...current, evidence })} />
-          <p className={css.formNote}>금감원 제출 · 반려 · 철회 시 환급 절차가 종료됩니다.</p>
+          <p className={css.formNote}>작성 중인 내용은 이 탭에서 유지됩니다. 금감원 제출 · 반려 · 철회 시 환급 절차가 종료됩니다.</p>
         </form>
       </Panel>
     </div>

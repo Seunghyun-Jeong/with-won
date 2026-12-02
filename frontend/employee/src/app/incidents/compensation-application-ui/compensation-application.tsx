@@ -9,7 +9,7 @@ import { compensationReviewHref } from "../../compensation-review-routes";
 import styles from "../../page.module.css";
 import { supplementHref } from "../../supplement-routes";
 import { formatWon, useConfirmedTransactions } from "../damage-review-ui/damage-transactions";
-import { CaseBanner, InfoCard, WorkspaceTitle } from "../workspace";
+import { CaseBanner, InfoCard, TextLink, WorkspaceTitle } from "../workspace";
 import work from "../workspace.module.css";
 import { confirmApplication, staffVersion, submittedApplication, useConfirmedApplication } from "./application-session";
 import css from "./compensation-application.module.css";
@@ -82,8 +82,7 @@ export function CompensationApplication({ incidentId, screen }: { incidentId: st
   return <Page trail="자율배상 / 신청서" title="자율배상 신청서 검토·확정"
     description="제출된 신청서와 증빙을 나란히 검토하고 담당 직원이 신청서를 확정합니다."
     actions={<>
-      <Link className={secondary} href={versions}>제출 버전 조회</Link>
-      <Link className={secondary} href={supplementHref(incidentId)}>보완 요청</Link>
+      <TextLink href={supplementHref(incidentId)}>보완 요청</TextLink>
       <Link className={primary} href={confirmation}>{confirmed ? "신청서 확정본 확인" : "신청서 확정 확인"}</Link>
     </>}>
     <div className={work.columns}>
@@ -92,6 +91,13 @@ export function CompensationApplication({ incidentId, screen }: { incidentId: st
         <InfoCard label="신청인" description={application.applicant} />
         <InfoCard label="신청 금액" description={formatWon(application.amount)} />
         <InfoCard label="신청 요지" description={application.purpose} />
+        <details className={work.infoCard}>
+          <summary>제출 버전 비교</summary>
+          <p>v1 최초 제출본 · 거래 근거 누락</p>
+          <p>v2 보완 제출본 · 이체확인증 추가</p>
+          {confirmed && <p>v{confirmed.version} 직원 확정본 · v{confirmed.source.version} 기준</p>}
+          <TextLink href={versions}>전체 버전 이력</TextLink>
+        </details>
       </Panel>
       <Panel title="증빙 및 검토 결과">
         <Link className={work.infoCard} href={analysisHref(incidentId, "transfer")}>

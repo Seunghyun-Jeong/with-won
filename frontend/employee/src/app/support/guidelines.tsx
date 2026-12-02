@@ -39,7 +39,7 @@ export function Guidelines() {
           <h3>{name}</h3>
           {entries.map(({ title, format }) => <button type="button" key={title}
             aria-pressed={title === selection} aria-controls="material-preview" onClick={() => setSelection(title)}>
-            <strong>{title}</strong><span>{format}</span><b>보기</b>
+            <strong>{title}</strong><span>{format}</span>
           </button>)}
         </section>)}</div>
       <article className={css.materialPreview} id="material-preview" aria-live="polite">
