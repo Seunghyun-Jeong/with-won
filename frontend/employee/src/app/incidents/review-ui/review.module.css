@@ -789,17 +789,26 @@
   color: var(--ink);
 }
 .requestPrevious {
+  display: grid;
+  gap: 12px;
   margin-top: 16px;
-  padding-top: 10px;
+  padding-top: 14px;
   border-top: 1px solid var(--line);
-  font-size: 13px;
+  font-size: 14px;
+}
+.requestPrevious .inlineGroup {
+  flex-wrap: wrap;
+  gap: 8px 12px;
 }
 .requestPrevious p {
-  margin-top: 10px;
-  font-size: 12px;
+  margin: 0;
+  line-height: 1.6;
+}
+.requestPrevious .smallActions {
+  gap: 8px 12px;
 }
 .requestPrevious :is(a, button) {
-  min-height: 27px;
+  min-height: 36px;
 }
 .previousEvidence {
   display: flex;
@@ -1235,6 +1244,7 @@
 .savedNarrative strong { display: block; }
 .evidenceQueue button.evidenceItem {
   width: 100%;
+  padding-inline-start: 8px;
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--blue);

@@ -123,52 +123,13 @@
   margin-bottom: 22px;
 }
 
-.completedTable tbody :is(th, td) {
-  height: 52px;
-}
-
-.completedTable tbody th {
-  position: static;
-  border-radius: 0;
-  border-bottom: 1px solid var(--line);
-  background: transparent;
-  color: var(--ink);
-  font-size: 14px;
-}
-
-.completedTable thead th:first-child {
-  width: 14%;
-}
-
-.completedTable thead th:last-child {
-  width: 20%;
-}
-
-.completedTable :is(a, button) {
-  width: calc(100% - 14px);
-  min-width: 0;
-}
-
-.completedTable tr[data-rejected] > :is(th, td) {
+.rejectedRow {
   background: #ffeded;
-}
-
-.completedTable td:last-child > button:disabled {
-  border-color: transparent;
-  background: #e9edf0;
-  opacity: 1;
 }
 
 .outcomePill[data-status="반려"] > span {
   background: #ffd5d4;
   color: #a11f18;
-}
-
-.privacy {
-  padding-top: 13px;
-  margin-top: 6px;
-  border-top: 1px solid var(--line);
-  font-size: 13px;
 }
 
 .dialog {

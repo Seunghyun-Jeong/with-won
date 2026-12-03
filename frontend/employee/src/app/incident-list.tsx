@@ -3,21 +3,16 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { completedCasesHref } from "./case-review-routes";
-import { demoIncidents, fromEmployeeIncident, type EmployeeIncidentListResponse, type Incident, type IncidentView } from "./incident-data";
-import { EmployeeApiError, employeeRequest, isDemo, listEmployeeIncidents } from "./employee-service";
+import { demoRowsForView, useDemoAssignedIds } from "./demo-assignments";
+import { fromEmployeeIncident, type EmployeeIncidentListResponse, type Incident, type IncidentView } from "./incident-data";
+import { IncidentListPanel, IncidentSummaryCards } from "./incident-navigation";
+import { EmployeeApiError, assignEmployeeIncident, countAssignedToEmployee, countMyEmployeeIncidents, isDemo, listEmployeeIncidents } from "./employee-service";
 import { useReviewValue, saveReviewValue } from "./incidents/review-ui/review-session";
-import { MoreActions, TextLink } from "./incidents/workspace";
+import { TextLink } from "./incidents/workspace";
 import styles from "./page.module.css";
 
-const tabs = [
-  ["전체 사건", "/", "all"],
-  ["담당 사건", "/incidents/mine", "mine"],
-  ["미배정 사건", "/incidents/unassigned", "unassigned"],
-  ["처리 완료", completedCasesHref, ""],
-] as const;
-const titles = { all: "전체 사건 조회", mine: "내 담당 사건 조회", unassigned: "미배정 사건 조회·담당 배정" };
-const summary = ["부서 접수", "담당 사건", "미배정 사건", "처리 완료"];
+const titles = { all: "전체 사건 조회", mine: "내 담당 사건 조회", unassigned: "미배정 사건 조회·담당 배정", completed: "처리 완료 사건 조회" };
+const closedStatus = "CLOSED";
 const types = ["기관 사칭", "대출 빙자", "메신저 피싱"];
 const formatDate = (value: string) => value ? value.slice(5, 10).replace("-", ".") : "—";
 const initialFilters = { keyword: "", type: "", status: "", start: "", end: "" };
@@ -28,43 +23,71 @@ function readFilters(saved: string): typeof initialFilters {
 
 export function Pill({ value }: { value?: string }) {
   if (!value) return <>—</>;
+  const deadlineWarning = /^D-[0-3]$/i.test(value) || value === "오늘 마감";
+  const deadlineOverdue = /^D\+[0-3]$/i.test(value);
   const tone = /완료|일치/.test(value) && !value.includes("불일치") && value !== "접수 완료" ? "green"
-    : /실패|초과/.test(value) ? "red" : value === "D-3" ? "amber"
+    : deadlineWarning || deadlineOverdue || /실패|초과/.test(value) ? "red"
       : /생성 중|보완 대기|D-\d/.test(value) ? "blue" : /요청|마감|필요|불일치/.test(value) ? "amber" : "gray";
-  return <span className={styles.pill} data-tone={tone}>{value}</span>;
+  return <span className={styles.pill} data-tone={tone}>
+    {deadlineWarning && <><span role="img" aria-label="마감 임박">⚠︎</span>{" "}</>}
+    {value}
+  </span>;
 }
 
-export default function IncidentList({ view }: { view: IncidentView }) {
+export default function IncidentList({ view }: { view: IncidentView | "completed" }) {
   const router = useRouter();
   const storedFilters = useReviewValue("incident-list", view);
   const filters = useMemo(() => readFilters(storedFilters), [storedFilters]);
   const sort = useReviewValue("incident-list", `${view}.sort`) || (view === "all" ? "recent" : "deadline");
   const [remote, setRemote] = useState<{ rows: Incident[]; data: EmployeeIncidentListResponse }>();
+  const [myIncidentCount, setMyIncidentCount] = useState<number>();
   const [assigning, setAssigning] = useState<string>();
   const [dateError, setDateError] = useState(false);
-  const selectedTab = tabs.find(([, , key]) => key === view)?.[0];
+  const demoAssignedIds = useDemoAssignedIds();
+  const dateLabel = filters.start || filters.end ? `${filters.start || "—"} ~ ${filters.end || "—"}` : "접수일: 전체 기간";
+  const canCountMineFromList = (view === "all" || view === "mine") && !Object.values(filters).some(Boolean);
+  const showAssignee = view === "all" || view === "completed";
+  const statusColumns = view === "mine" ? ["환급", "자율배상"]
+    : showAssignee ? ["AI 분석 상태", "담당자"] : ["AI 분석 상태"];
 
   useEffect(() => {
     if (isDemo) return;
     const controller = new AbortController();
     const query = new URLSearchParams();
     if (filters.keyword) query.set("keyword", filters.keyword);
-    if (filters.status) query.set("status", filters.status);
+    const status = view === "completed" ? closedStatus : filters.status;
+    if (status) query.set("status", status);
     if (filters.start) query.set("startDate", filters.start + "T00:00:00");
     if (filters.end) query.set("endDate", filters.end + "T23:59:59");
-    if (view !== "all") query.set("assignmentStatus", view === "mine" ? "ASSIGNED" : "UNASSIGNED");
+    if (view === "mine") query.set("assignmentStatus", "ASSIGNED");
+    if (view === "unassigned") query.set("assignmentStatus", "UNASSIGNED");
     listEmployeeIncidents(query, controller.signal)
       .then((data) => {
-        if (!controller.signal.aborted) setRemote({ rows: data.content.map(fromEmployeeIncident), data });
+        if (controller.signal.aborted) return;
+        setRemote({ rows: data.content.map(fromEmployeeIncident), data });
+        if (canCountMineFromList) setMyIncidentCount(countAssignedToEmployee(data));
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) router.push(`/incidents/status?state=${error instanceof EmployeeApiError && error.status === 401 ? "session" : "error"}`);
       });
     return () => controller.abort();
-  }, [filters, router, view]);
+  }, [canCountMineFromList, filters, router, view]);
+
+  useEffect(() => {
+    if (isDemo || canCountMineFromList) return;
+    const controller = new AbortController();
+    countMyEmployeeIncidents(controller.signal)
+      .then((count) => {
+        if (!controller.signal.aborted) setMyIncidentCount(count);
+      })
+      .catch(() => {
+        // Keep the current count if only the summary request fails.
+      });
+    return () => controller.abort();
+  }, [canCountMineFromList, view]);
 
   const ownerId = remote?.data.employeeProfile.employeeId;
-  const rows = (isDemo ? demoIncidents[view] : remote?.rows ?? [])
+  const rows = (isDemo && view !== "completed" ? demoRowsForView(view, demoAssignedIds) : remote?.rows ?? [])
     .filter((row) =>
       (isDemo || view !== "mine" || row.assigneeId === ownerId) &&
       (!filters.type || row.type === filters.type || !isDemo && !row.type) &&
@@ -78,43 +101,53 @@ export default function IncidentList({ view }: { view: IncidentView }) {
 
   const counts = remote?.data.countsByStatus ?? {};
   const values = isDemo
-    ? [128, 18, 7, view === "all" ? 7 : 4]
-    : [
-      remote && Object.values(counts).reduce((total, count) => total + count, 0),
-      view === "mine" && remote && !Object.values(filters).some(Boolean) ? rows.length : undefined,
-      remote?.data.unassignedCount,
-      remote && (counts.CLOSED ?? 0),
-    ];
+    ? {
+      all: demoRowsForView("all", demoAssignedIds).length,
+      mine: demoRowsForView("mine", demoAssignedIds).length,
+      unassigned: demoRowsForView("unassigned", demoAssignedIds).length,
+      completed: view === "all" ? 7 : 4,
+    }
+    : {
+      all: remote && Object.values(counts).reduce((total, count) => total + count, 0),
+      mine: myIncidentCount,
+      unassigned: remote?.data.unassignedCount,
+      completed: remote && (counts[closedStatus] ?? 0),
+    };
 
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const next = {
       keyword: String(data.get("keyword") ?? "").trim(), type: String(data.get("type") ?? ""),
-      status: String(data.get("status")), start: String(data.get("start")), end: String(data.get("end")),
+      status: String(data.get("status") ?? ""), start: String(data.get("start")), end: String(data.get("end")),
     };
     setDateError(Boolean(next.start && next.end && next.start > next.end));
     if (!next.start || !next.end || next.start <= next.end) saveReviewValue("incident-list", view, JSON.stringify(next));
   }
 
   async function assign(row: Incident) {
+    function goToStatus(state: string) {
+      const params = new URLSearchParams({ state, case: row.number, incidentId: row.id });
+      router.push(`/incidents/status?${params}`);
+    }
     if (isDemo) {
-      router.push(`/incidents/status?state=assignment&case=${row.number}`);
+      goToStatus("assign");
       return;
     }
     setAssigning(row.id);
     try {
-      await employeeRequest(`employee/incidents/${encodeURIComponent(row.id)}/assign`, { method: "POST" });
+      await assignEmployeeIncident(row.id);
       router.push(`/incidents/${encodeURIComponent(row.id)}`);
     } catch (error) {
-      router.push(`/incidents/status?state=${error instanceof EmployeeApiError && error.status === 401 ? "session" : "assignment"}&case=${encodeURIComponent(row.number)}`);
+      const status = error instanceof EmployeeApiError ? error.status : 0;
+      goToStatus(status === 401 ? "session" : status === 403 ? "access" : "assignment");
     } finally {
       setAssigning(undefined);
     }
   }
 
   return (
-    <main className={`${styles.main} ${styles.listPage}`}>
+    <main className={`${styles.main} ${styles.listPage}`} data-view={view}>
       <div className={styles.introRow}>
         <div>
           <h1>{titles[view]}</h1>
@@ -123,95 +156,65 @@ export default function IncidentList({ view }: { view: IncidentView }) {
         </div>
         {view === "all" && (
           <div className={styles.introActions}>
-            <Link className={styles.primary} href="/incidents/emergency">긴급 접수·지급정지</Link>
-            <TextLink href="/incidents/deadlines">환급 제출 기한 임박순</TextLink>
+            <Link className={styles.button} href="/incidents/deadlines">환급 제출 기한 임박순</Link>
           </div>
         )}
       </div>
-      <section className={styles.summaryCards} aria-label="사건 요약">
-        {summary.map((label, index) => {
-          const value = typeof values[index] === "number" ? `${values[index]}건` : "—";
-          if (view === "all" && label === "처리 완료") {
-            return (
-              <Link key={label} href={completedCasesHref} className={styles.summaryCard} aria-label="처리 완료 목록 보기">
-                <div className={styles.summaryCardHeading}>
-                  <p>{label}</p>
-                  <span>목록 보기</span>
-                </div>
-                <strong>{value}</strong>
-              </Link>
-            );
-          }
-          return <div key={label} className={styles.summaryCard}><p>{label}</p><strong>{value}</strong></div>;
-        })}
-      </section>
+      <IncidentSummaryCards view={view} counts={values} />
       <form key={storedFilters} className={styles.searchBar} onSubmit={search} onReset={() => {
         saveReviewValue("incident-list", view, ""); setDateError(false);
       }}>
         <input aria-label="사건번호 / 신청자(마스킹) 검색" name="keyword" type="search" defaultValue={filters.keyword} placeholder="사건번호 / 신청자(마스킹) 검색" />
-        <select aria-label="상태" name="status" defaultValue={filters.status}>
-          <option value="">상태 전체</option><option value="RECEIVED">접수</option><option value="IN_REVIEW">검토중</option><option value="CLOSED">종결</option>
+        <select aria-label="사건 유형" name="type" disabled={!isDemo} defaultValue={filters.type}>
+          <option value="">사건 유형 전체</option>
+          {types.map((type) => <option key={type}>{type}</option>)}
         </select>
-        <MoreActions label="상세 필터">
-          <select aria-label="사건 유형" name="type" disabled={!isDemo} defaultValue={filters.type}>
-            <option value="">사건 유형 전체</option>
-            {types.map((type) => <option key={type}>{type}</option>)}
-          </select>
-          <label>접수 시작일 <input name="start" type="date" defaultValue={filters.start} /></label>
-          <label>접수 종료일 <input name="end" type="date" defaultValue={filters.end} /></label>
-        </MoreActions>
+        <select aria-label="상태" name="status" disabled={view === "completed"} defaultValue={view === "completed" ? closedStatus : filters.status}>
+          <option value="">상태 전체</option><option value="RECEIVED">접수</option><option value="IN_REVIEW">검토중</option><option value={closedStatus}>종결</option>
+        </select>
+        <details className={styles.dateFilter}>
+          <summary title={dateLabel}><span>{dateLabel}</span></summary>
+          <div>
+            <label>접수 시작일 <input name="start" type="date" defaultValue={filters.start} /></label>
+            <label>접수 종료일 <input name="end" type="date" defaultValue={filters.end} /></label>
+          </div>
+        </details>
         <button type="submit" className={styles.primary}>검색</button>
         <button type="reset" className={styles.button}>초기화</button>
         {dateError && <p role="alert">시작일이 종료일보다 늦을 수 없습니다.</p>}
       </form>
-      <section aria-labelledby="case-list-title" className={styles.listSection}>
-        <nav className={styles.caseTabs} aria-label="사건 목록">
-          {tabs.map(([label, href, key]) => <Link href={href} key={href} aria-current={key === view ? "page" : undefined}>{label}</Link>)}
-        </nav>
-        <div className={styles.casePanel}>
-          <header className={styles.caseListHeader}>
-            <div><h2 id="case-list-title">{selectedTab}</h2><p>내부 권한에 따라 비공개 항목은 마스킹됩니다.</p></div>
-            <label className={styles.sortControl}>
-              <select aria-label="사건 정렬" value={sort} onChange={(event) => saveReviewValue("incident-list", `${view}.sort`, event.target.value)}>
-                <option value="recent">최신순</option><option value="deadline">마감일 순</option>
-              </select>
-              <span aria-hidden="true">▾</span>
-            </label>
-          </header>
-          <div className={styles.tableFrame} data-demo={isDemo && rows.length === 6 ? "" : undefined}>
-            <table className={styles.incidentTable} data-view={view}>
-              <colgroup>{Array.from({ length: view === "unassigned" ? 7 : 8 }, (_, index) => <col key={index} />)}</colgroup>
-              <thead><tr>
-                <th>사건번호</th><th>사건 유형</th><th>접수일</th><th>마감일</th><th>피해금액</th>
-                {view === "mine" ? <><th>환급</th><th>자율배상</th></> : <th>AI 분석 상태</th>}
-                {view === "all" && <th>담당자</th>}<th>조치</th>
-              </tr></thead>
-              <tbody>
-                {rows.map((row) => {
-                  const canOpen = view === "mine" || (isDemo ? row.assignee === "김다은" : ownerId !== undefined && row.assigneeId === ownerId);
-                  const detail = `/incidents/${encodeURIComponent(row.id)}`;
-                  return (
-                  <tr key={row.id} data-review={view === "mine" && row.id === "114"}>
-                    <td>{canOpen ? <TextLink href={detail}>{row.number}</TextLink> : row.number}</td><td>{row.type || "—"}</td><td>{formatDate(row.received)}</td>
-                    <td className={styles.deadlineCell}>{formatDate(row.deadline)} {row.badge && <Pill value={row.badge} />}</td>
-                    <td>{row.amount}</td>
-                    {view === "mine" ? <><td><Pill value={row.refund} /></td><td><Pill value={row.compensation} /></td></> : <td><Pill value={row.analysis} /></td>}
-                    {view === "all" && <td><strong>{row.assignee ?? "미배정"}</strong></td>}
-                    <td>{canOpen
-                      ? row.id === "114" ? <Pill value="반려 검토" /> : <span>조회 가능</span>
-                      : row.assignee
-                        ? <Link className={styles.button} href={`/incidents/status?state=access&case=${encodeURIComponent(row.number)}`}>열람 권한 요청</Link>
-                        : <button className={styles.primary} type="button" disabled={Boolean(assigning)} onClick={() => void assign(row)}>담당하기</button>}
-                    </td>
-                  </tr>
-                ); })}
-                {!rows.length && <tr><td colSpan={view === "unassigned" ? 7 : 8}>{remote || isDemo ? "표시할 사건이 없습니다." : "처리 중"}</td></tr>}
-              </tbody>
-            </table>
-          </div>
-          <p className={styles.privacyNotice}>※ 「개인정보 보호법」 제18조 및 제59조에 따라 고객정보의 목적 외 이용, 무단 제공 및 누설을 금합니다.</p>
-        </div>
-      </section>
+      <IncidentListPanel view={view} sort={sort} statusColumns={statusColumns}
+        onSortChange={(value) => saveReviewValue("incident-list", `${view}.sort`, value)}
+        emptyMessage={!rows.length ? remote || isDemo ? "표시할 사건이 없습니다." : "처리 중" : undefined}>
+        {rows.map((row) => {
+          const canOpen = view === "mine" || (isDemo ? row.assignee === "김다은" : ownerId !== undefined && row.assigneeId === ownerId);
+          const detail = `/incidents/${encodeURIComponent(row.id)}`;
+          let deadlineBadge = row.badge;
+          if (view === "mine") {
+            if (deadlineBadge === "오늘 마감") deadlineBadge = "D-0";
+            if (deadlineBadge === "0일 초과") deadlineBadge = "D+0";
+            deadlineBadge = deadlineBadge?.replace(/^([1-3])일 초과$/, "D+$1");
+          }
+          return (
+            <tr key={row.id} data-review={view === "mine" && row.id === "114"}>
+              <th scope="row">{canOpen ? <TextLink href={detail}>{row.number}</TextLink> : row.number}</th>
+              <td>{row.type || "—"}</td><td>{formatDate(row.received)}</td>
+              <td className={styles.deadlineCell}>{formatDate(row.deadline)} {deadlineBadge && <Pill value={deadlineBadge} />}</td>
+              <td>{row.amount}</td>
+              {view === "mine" ? <><td><Pill value={row.refund} /></td><td><Pill value={row.compensation} /></td></> : <td><Pill value={row.analysis} /></td>}
+              {showAssignee && <td><strong>{row.assignee ?? "미배정"}</strong></td>}
+              <td>{canOpen
+                ? isDemo && row.id === "114"
+                  ? <span className={`${styles.button} ${styles.rejectionReview}`}>반려 검토</span>
+                  : <Link className={styles.button} href={detail}>상세보기</Link>
+                : row.assignee
+                  ? <Link className={styles.button} href={`${detail}/access-request?case=${encodeURIComponent(row.number)}`}>열람 권한 요청</Link>
+                  : view === "completed" ? "—" : <button className={styles.primary} type="button" disabled={Boolean(assigning)} onClick={() => void assign(row)}>담당하기</button>}
+              </td>
+            </tr>
+          );
+        })}
+      </IncidentListPanel>
     </main>
   );
 }

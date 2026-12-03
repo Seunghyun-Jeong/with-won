@@ -19,15 +19,15 @@
 }
 .brand {
   gap: 24px;
-  font: 700 24px/1.2 Wooridaum, sans-serif;
+  font: 700 24px/1.2 var(--font-ui);
 }
 .accountBar {
   gap: 24px;
-  font: 700 16px/1.5 Wooridaum, sans-serif;
+  font: 700 16px/1.5 var(--font-ui);
 }
 .accountBar time, .loginHeader time {
   color: var(--muted);
-  font: 400 16px/24px Wooridaum, sans-serif;
+  font: 400 16px/24px var(--font-ui);
   white-space: pre;
 }
 .accountBar time {
@@ -57,7 +57,6 @@
   color: white;
   background: linear-gradient(#0775b4, #00538c);
   box-shadow: 3px 0 12px #061f3824;
-  font-family: Wooridaum, "Noto Sans KR", sans-serif;
 }
 .menu {
   display: grid;
@@ -91,7 +90,7 @@
   gap: 20px;
 }
 .expertMenu h2 {
-  font: 700 24px/1.3 Wooridaum, sans-serif;
+  font: 700 24px/1.3 var(--font-ui);
 }
 .expertMenu a {
   font-size: 14px;
@@ -105,7 +104,7 @@
   padding-top: 20px;
 }
 .helpDesk h2 {
-  font: 700 21px/1.3 Wooridaum, sans-serif;
+  font: 700 21px/1.3 var(--font-ui);
 }
 .helpDesk > div {
   display: flex;
@@ -302,7 +301,7 @@
   margin-bottom: 2px;
 }
 .introRow p {
-  font: 700 12px/23px Wooridaum, "Noto Sans KR", sans-serif;
+  font: 700 12px/23px var(--font-ui);
 }
 .introRow p + p {
   font-weight: 700;
@@ -319,7 +318,6 @@
   border-color: #0067ad;
 }
 .introActions .button {
-  width: 232px;
   border-color: #b5ccdb;
   color: #054d7d;
   font-size: 14px;
@@ -337,26 +335,16 @@
   height: 112px;
   padding: 13px 17px;
 }
-.summaryCardHeading {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  column-gap: 8px;
-}
-.summaryCardHeading span {
-  margin-inline-end: 14px;
-  color: #054d7d;
-  font-size: 14px;
-  font-weight: 700;
+.summaryCard:hover {
+  border-color: var(--blue);
 }
 .summaryCards p {
-  font: 700 15px/21px Wooridaum, "Noto Sans KR", sans-serif;
+  font: 700 15px/21px var(--font-ui);
 }
 .summaryCards strong {
   display: block;
   margin-top: 12px;
-  font: 700 28px/35px Wooridaum, "Noto Sans KR", sans-serif;
+  font: 700 28px/35px var(--font-ui);
 }
 .searchBar {
   display: grid;
@@ -383,9 +371,6 @@
   opacity: 1;
   color: var(--muted);
 }
-.searchBar :is(input, select, summary, button) {
-  font-family: Wooridaum, "Noto Sans KR", sans-serif;
-}
 .searchBar button {
   font-size: 15px;
 }
@@ -403,6 +388,10 @@
   display: flex;
   align-items: center;
   white-space: nowrap;
+}
+.dateFilter summary span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .dateFilter summary::-webkit-details-marker {
   display: none;
@@ -462,8 +451,10 @@
 }
 .caseListHeader {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 8px 16px;
   margin: 0 0 15px 3px;
 }
 .caseListHeader h2 {
@@ -484,7 +475,7 @@
   border: 1px solid #cbd9e8;
   border-radius: 6px;
   text-align: center;
-  font: 700 14px Wooridaum, "Noto Sans KR", sans-serif;
+  font: 700 14px var(--font-ui);
   padding: 0 28px 0 9px;
 }
 .sortControl span {
@@ -492,26 +483,14 @@
   inset: 0 20px 0 auto;
   display: grid;
   place-items: center;
-  font: 20px/1 sans-serif;
+  font: 20px/1 var(--font-ui);
   pointer-events: none;
 }
 .tableFrame {
   overflow: auto;
-  max-height: 422px;
+  max-height: clamp(280px, 46dvh, 360px);
   scrollbar-color: #98a5b6 #eceff3;
   scrollbar-width: thin;
-  position: relative;
-}
-.tableFrame[data-demo]::after {
-  content: "";
-  position: absolute;
-  top: 58px;
-  right: 9px;
-  width: 6px;
-  height: min(350px, calc(100% - 58px));
-  border-radius: 3px;
-  background: linear-gradient(#98a5b6 112px, #eceff3 112px);
-  pointer-events: none;
 }
 .incidentTable {
   text-align: left;
@@ -522,89 +501,55 @@
   table-layout: fixed;
   font-size: 14px;
 }
-.incidentTable[data-view="all"] col {
-  width: var(--all);
-}
-.incidentTable[data-view="mine"] col {
-  width: var(--mine);
-}
-.incidentTable[data-view="unassigned"] col {
-  width: var(--unassigned);
-}
 .incidentTable col:nth-child(1) {
-  width: 12.61%;
+  width: 13%;
 }
 .incidentTable col:nth-child(2) {
-  width: 10.81%;
+  width: 12%;
 }
 .incidentTable col:nth-child(3) {
-  width: 8.29%;
+  width: 8%;
 }
 .incidentTable col:nth-child(4) {
-  width: 9.82%;
+  width: 14%;
 }
 .incidentTable col:nth-child(5) {
-  --all: 11.62%;
-  --mine: 13.5%;
-  --unassigned: 13.8%;
+  width: 12%;
 }
-.incidentTable col:nth-child(6) {
-  --all: 12.79%;
-  --mine: 11%;
-  --unassigned: 20.5%;
+.incidentTable col:last-child {
+  width: 17%;
 }
-.incidentTable col:nth-child(7) {
-  --all: 9.91%;
-  --mine: 9.56%;
-  --unassigned: 24.17%;
-}
-.incidentTable col:nth-child(8) {
-  width: 24.15%;
-}
-.incidentTable th {
+.incidentTable thead th {
   font-size: 12px;
   color: var(--muted);
   font-weight: 500;
   height: 46px;
   position: sticky;
   top: 0;
+  z-index: 1;
   background: var(--inset);
 }
-.incidentTable th:first-child {
+.incidentTable thead th:first-child {
   border-radius: 7px 0 0 7px;
 }
-.incidentTable th:last-child {
+.incidentTable thead th:last-child {
   border-radius: 0 7px 7px 0;
 }
 .incidentTable td, .incidentTable th {
   padding: 0 12px;
   white-space: nowrap;
 }
-.incidentTable td {
+.incidentTable tbody :is(th, td) {
   height: 62px;
   border-bottom: 1px solid var(--line);
+}
+.incidentTable tbody th {
+  font-weight: 400;
 }
 .incidentTable tbody::before {
   content: "";
   display: table-row;
   height: 3px;
-}
-.incidentTable[data-view="mine"], .incidentTable[data-view="unassigned"] {
-  font-family: Wooridaum, "Noto Sans KR", sans-serif;
-  font-size: 16px;
-}
-.incidentTable[data-view="mine"] td:nth-child(2), .incidentTable[data-view="unassigned"] td:nth-child(2) {
-  font: 400 14px "Noto Sans KR", sans-serif;
-}
-.incidentTable td:nth-child(5) {
-  text-align: right;
-  padding-right: 28px;
-}
-.incidentTable[data-view="unassigned"] td:nth-child(5) {
-  padding-right: 50px;
-}
-.incidentTable[data-view="mine"] td:nth-child(5) {
-  padding-right: 24px;
 }
 .incidentTable th:nth-child(n+5), .incidentTable td:nth-child(n+5) {
   text-align: center;
@@ -612,13 +557,22 @@
 .incidentTable td:first-child, .incidentTable th:first-child {
   padding-left: 16px;
 }
+.incidentTable .emptyIncidents {
+  text-align: center;
+  color: var(--muted);
+}
 .incidentTable td:last-child > * {
   width: 178px;
   max-width: 100%;
+  padding-inline: 12px;
   font-size: 14px;
 }
 .incidentTable td:last-child > .button {
   border-color: #0067ac;
+}
+.incidentTable td:last-child > .rejectionReview {
+  border-color: #bfc5cc;
+  color: #59616b;
 }
 .incidentTable tbody tr[data-review="true"] {
   background: var(--inset);
@@ -656,11 +610,7 @@
   background: #fff1d7;
 }
 .incidentTable td:nth-child(n+6) .pill {
-  min-width: 88px;
   border: 1px solid #d9e4ef;
-}
-.incidentTable:not([data-view="mine"]) td:nth-child(6) .pill {
-  min-width: 112px;
 }
 .deadlineCell .pill[data-tone="blue"] {
   background: #e7f3ff;
@@ -677,7 +627,6 @@
   grid-template-rows: 89px minmax(570px, 1fr) 80px;
   color: #152039;
   background: #f7f9fc;
-  font-family: Wooridaum, "Noto Sans KR", sans-serif;
 }
 .loginHeader {
   background: white;
@@ -715,7 +664,7 @@
   padding-bottom: 14px;
 }
 .loginIntro h1 {
-  font: 700 28px/1.2 Wooridaum, "Noto Sans KR", sans-serif;
+  font: 700 28px/1.2 var(--font-ui);
 }
 .loginIntro p {
   color: #546177;
@@ -756,7 +705,7 @@
   justify-content: space-between;
   border-top: 1px solid #dbe3ef;
   padding-top: 21px;
-  font: 700 13px "Noto Sans KR", sans-serif;
+  font: 700 13px var(--font-ui);
   color: #546177;
 }
 .loginHelp a:last-child {

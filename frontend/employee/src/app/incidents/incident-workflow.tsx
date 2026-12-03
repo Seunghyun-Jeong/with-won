@@ -6,58 +6,11 @@ import { demoIncidents } from "../incident-data";
 import { isDemo } from "../employee-service";
 import { demoDetail } from "../figma-links";
 import styles from "../page.module.css";
-import { supplementHref } from "../supplement-routes";
-import { ActionLink, CaseBanner, InfoCard, MoreActions, TextLink, WorkspaceTitle } from "./workspace";
+import { ActionLink, CaseBanner, InfoCard, TextLink, WorkspaceTitle } from "./workspace";
 import { saveReviewValue, useReviewDraft, useReviewValue } from "./review-ui/review-session";
 import work from "./workspace.module.css";
 
 const demoSubtitle = "금융소비자보호센터 · 시연용 사건";
-const intakeStates = {
-  oral: ["긴급 신고 접수", "전화·구술 접수", "3영업일 내 제출"],
-  written: ["서면 신고 등록", "서면 신고", "정식 서류 확인 필요"],
-};
-
-export function IntakeWorkflow() {
-  const [channel, setChannel] = useState<keyof typeof intakeStates>();
-  const [scope, setScope] = useState("법정 환급만");
-  const current = channel ? intakeStates[channel] : undefined;
-  return (
-    <main className={styles.main}>
-      <WorkspaceTitle trail="사건 접수" title="긴급 접수·지급정지" description="전화·영업점 신고부터 금융회사별 지급정지 결과와 정식 서류 접수를 기록합니다." />
-      <CaseBanner subtitle={demoSubtitle} state={current?.[0] ?? "신고 접수 전"} />
-      <div className={`${work.columns} ${work.workflowColumns}`}>
-        <section className={work.panel}>
-          <h2>접수·계좌 정보</h2>
-          <InfoCard label="신고 경로와 접수번호" description="전화·구술 신고 또는 서면 신고 · 접수번호 RF-2026-0125" status={current?.[1] ?? "미등록"} />
-          <InfoCard label="지급정지 대상" description="사기이용 의심계좌 A · 상대 금융회사 · 거래 TR-002" status="미요청" />
-          <InfoCard label="정식 서류" description="피해구제신청서·신분증 사본 확인" status={current?.[2] ?? "서류 확인 전"} />
-          <InfoCard label="신청한 절차" description="법정 환급과 자율배상 진행 상태는 각각 보관" status={scope} />
-        </section>
-        <section className={work.panel}>
-          <h2>접수 처리</h2>
-          <InfoCard label="긴급 신고" description="지급정지 요건을 확인해 즉시 처리합니다. 먼저 신고와 조치를 기록하고 서류를 후속 확인합니다." />
-          <InfoCard label="이미 지급정지된 건" description="중복 요청 전에 타 채널 접수번호와 조치 결과를 확인합니다." />
-          <div className={`${styles.actions} ${work.intakeActions}`}>
-            <button className={channel === "written" ? styles.button : styles.primary} type="button" aria-pressed={channel === "oral"} onClick={() => setChannel("oral")}>전화·구술 접수</button>
-            <button className={channel === "written" ? styles.primary : styles.button} type="button" aria-pressed={channel === "written"} onClick={() => setChannel("written")}>서면 접수</button>
-          </div>
-          {scope === "법정 환급만" && <div className={`${styles.actions} ${work.scopeActions}`}>
-            <button className={styles.primary} type="button" onClick={() => setScope("자율배상만")}>자율배상만 표시</button>
-            <button className={styles.button} type="button" onClick={() => setScope("법정 환급 + 자율배상")}>동시 신청으로 표시</button>
-          </div>}
-        </section>
-      </div>
-      <footer className={`${work.panel} ${work.workflowFooter}`}>
-        <p>상태와 금액은 시연용 예시입니다.</p>
-        <div className={styles.actions}>
-          <TextLink href="/">사건 목록</TextLink>
-          <MoreActions label="관련 업무"><TextLink href={isDemo ? supplementHref("125") : "/incidents/mine"}>서류 보완 검토</TextLink>
-            <TextLink href="/incidents/phishing">신종피싱 대응</TextLink></MoreActions>
-        </div>
-      </footer>
-    </main>
-  );
-}
 
 export function PhishingWorkflow() {
   const [requested, setRequested] = useState(false);
@@ -76,7 +29,6 @@ export function PhishingWorkflow() {
         <section className={work.panel}>
           <h2>신종피싱 조치</h2>
           <InfoCard label="절차 구분" description="이 거래정지 경로에는 법정 피해환급이 자동으로 적용되지 않습니다." />
-          <InfoCard label="경찰이 일반 보이스피싱으로 확인한 경우" description="긴급 접수 화면으로 돌아가 법정 지급정지·피해구제 경로를 검토합니다." />
           {!requested && <div className={`${styles.actions} ${work.intakeActions}`}>
             <button type="button" className={styles.primary} onClick={() => setRequested(true)}>경찰 확인 요청 기록</button>
           </div>}
@@ -85,7 +37,7 @@ export function PhishingWorkflow() {
       <footer className={`${work.panel} ${work.workflowFooter}`}>
         <p>상태와 금액은 시연용 예시입니다.</p>
         <div className={styles.actions}>
-          <TextLink href="/incidents/emergency">긴급 접수</TextLink><TextLink href={demoDetail}>사건 상세</TextLink>
+          <TextLink href={demoDetail}>사건 상세</TextLink>
           <TextLink href={caseReviewHref("125", "history")}>처리 이력</TextLink>
         </div>
       </footer>

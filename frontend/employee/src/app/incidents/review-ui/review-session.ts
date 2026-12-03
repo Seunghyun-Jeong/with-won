@@ -18,7 +18,11 @@ function reviewKey(incidentId: string, field: string) {
 }
 
 export function useReviewValue(incidentId: string, field: string) {
-  return useSyncExternalStore(subscribe, () => sessionStorage.getItem(reviewKey(incidentId, field)) ?? "", () => "");
+  return useSyncExternalStore(subscribe, () => readReviewValue(incidentId, field), () => "");
+}
+
+export function readReviewValue(incidentId: string, field: string) {
+  return sessionStorage.getItem(reviewKey(incidentId, field)) ?? "";
 }
 
 export function saveReviewValue(incidentId: string, field: string, value: string) {

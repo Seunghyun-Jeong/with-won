@@ -151,7 +151,7 @@ function IdentityReview({ incidentId, application }: { incidentId: string; appli
   </>;
 }
 
-const choices = [["은행 기록 채택", "11:47"], ["고객 증빙 채택", "11:42"], ["추가 확인", "보완 요청"]] as const;
+const choices = [["은행 기록 채택"], ["고객 증빙 채택"], ["추가 확인", "보완 요청"]] as const;
 
 function Discrepancy({ incidentId, highlighted, closeTo }: { incidentId: string; highlighted: boolean; closeTo: string }) {
   const router = useRouter();
@@ -201,7 +201,7 @@ export function DiscrepancyForm({ incidentId, onSaved }: { incidentId: string; o
       {choices.map(([label, value], index) => <label key={label}>
         <input type="radio" name={name} checked={label === selected[0]}
           onChange={() => { setFeedback(""); saveReviewValue(incidentId, "discrepancy-choice", String(index)); }} />
-        {label} · {value}
+        {label}{value && ` · ${value}`}
       </label>)}
     </fieldset>
     <label>판단 사유 (필수)<textarea rows={4} required value={draftReason}

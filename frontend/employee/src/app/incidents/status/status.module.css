@@ -1,0 +1,29 @@
+.options {
+  display: grid;
+  gap: 12px;
+}
+
+.options .option {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  text-align: start;
+}
+
+.option strong { color: var(--blue); }
+.option span { color: var(--muted); }
+
+.option:hover {
+  border-color: var(--blue);
+}
+
+.option[aria-pressed="true"] {
+  border-color: var(--blue);
+  background: #e8f3fc;
+}
+
+.confirmation p {
+  margin-bottom: 16px;
+}

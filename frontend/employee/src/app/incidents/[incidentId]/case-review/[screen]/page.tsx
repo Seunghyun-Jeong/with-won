@@ -1,5 +1,5 @@
-import { notFound } from "next/navigation";
-import { caseReviewScreens, completedCasesHref, type CaseReviewScreen } from "../../../../case-review-routes";
+import { notFound, redirect } from "next/navigation";
+import { caseReviewScreens, completedAccessRequestHref, type CaseReviewScreen } from "../../../../case-review-routes";
 import { isDemo } from "../../../../employee-service";
 import { CaseHistory, CaseOutcome, SupplementHistory } from "../../../case-review-ui/case-outcome";
 import { completedCases } from "../../../case-review-ui/completed-cases-data";
@@ -15,7 +15,7 @@ export default async function CaseReviewPage({ params, searchParams }: PageProps
     return <WorkUnavailable title="결과 통지·종결" message={isDemo ? "이 화면은 RF-2026-0125 및 처리 완료 시연 사건에서 확인할 수 있습니다." : "이 환경에서는 결과 통지·종결 시연을 이용할 수 없습니다."} />;
   }
   if (sample && !sample.canViewReport) {
-    return <WorkUnavailable title="열람 제한" message="이 완료 사건의 보고서와 처리 이력을 열람할 권한이 없습니다." href={completedCasesHref} back="처리 완료 목록" />;
+    redirect(completedAccessRequestHref(incidentId));
   }
 
   const one = count === "1" ? true : undefined;

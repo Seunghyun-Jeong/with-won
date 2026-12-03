@@ -67,7 +67,11 @@ export function Reanalysis({ incidentId }: { incidentId: string }) {
           <button type="button" className={styles.primary} onClick={() => setStatus("running")}>다시 요청</button>
         </>}
         <div className={css.requestPrevious}>
-          <div className={css.inlineGroup}>직전 결과 <Tag tone="green">완료</Tag> 재분석 #R-004</div>
+          <div className={css.inlineGroup}>
+            <strong>직전 결과</strong>
+            <Tag tone="green">완료</Tag>
+            <span>재분석 #R-004</span>
+          </div>
           <p>직전 분석의 송금 시각 변경안을 검토할 수 있습니다.</p>
           <div className={css.smallActions}>
             {status === "ready" ? <Link className={styles.primary} href={href("history")} onClick={() => putDecision("변경안 승인")}>변경안 승인</Link>
