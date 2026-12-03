@@ -128,6 +128,10 @@ const transactions: Transaction[] = [
 function restoreDraft(saved: Partial<Draft> & { files?: Record<string, string> }): Draft {
   const legacy = saved.privacyConsent === undefined
   const savedStep = saved.debitAccount === undefined ? 2 : (saved.step ?? 2)
+  const values = { ...saved.documents?.values }
+  for (const key of ['birth', 'address', 'mobile']) {
+    if (!values[key]?.trim()) delete values[key]
+  }
 
   return {
     procedures: saved.procedures?.length ? saved.procedures : applicationProcedures,
@@ -147,6 +151,7 @@ function restoreDraft(saved: Partial<Draft> & { files?: Record<string, string> }
       ...emptyDocuments,
       legacyAttachmentNames: { id: saved.files?.['신분증 사본'], police: saved.files?.['사건사고사실확인원'] },
       ...saved.documents,
+      values,
     },
   }
 }

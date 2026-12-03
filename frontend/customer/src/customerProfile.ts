@@ -1,4 +1,5 @@
 export type CustomerContact = {
+  birthDate: string
   phone: string
   email: string
   telephone: string
@@ -8,6 +9,7 @@ export type CustomerContact = {
 export type ApplicationApplicant = CustomerContact & { name: string }
 
 export const defaultCustomerContact: CustomerContact = {
+  birthDate: '',
   phone: '010-0000-1234',
   email: '',
   telephone: '',
@@ -18,6 +20,7 @@ export function readCustomerContact(data: { contact?: Partial<CustomerContact>; 
   const { contact, phone } = data ?? {}
   const formerPhone = typeof phone === 'string' && phone ? phone : defaultCustomerContact.phone
   return {
+    birthDate: typeof contact?.birthDate === 'string' ? contact.birthDate : '',
     phone: typeof contact?.phone === 'string' ? contact.phone : formerPhone,
     email: typeof contact?.email === 'string' ? contact.email : '',
     telephone: typeof contact?.telephone === 'string' ? contact.telephone : '',

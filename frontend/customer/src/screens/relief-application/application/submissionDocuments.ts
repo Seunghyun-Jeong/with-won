@@ -185,8 +185,8 @@ export const documentDescriptions: Record<DocumentKey, string> = {
   police: '필수 · 경찰 발급 서류 첨부',
 }
 
-export const applicantFormValues = ({ phone, email, telephone, address }: ApplicationApplicant, demo = true) => ({
-  birth: demo ? '1993-04-12' : '',
+export const applicantFormValues = ({ birthDate, phone, email, telephone, address }: ApplicationApplicant, demo = true) => ({
+  birth: birthDate || (demo ? '1993-04-12' : ''),
   mobile: phone,
   email,
   telephone,
@@ -218,7 +218,6 @@ export function formModel(draft: Draft, applicant: ApplicationApplicant) {
     hint: '가상자산을 입력하면 금액 대신 종류와 수량을 기재할 수 있어요.',
   })
   const defaults: Record<string, string> = {
-    ...applicantFormValues(applicant, !draft.remote),
     debitBank: draft.debitAccount ? '우리은행' : '',
     debitAccount: draft.debitAccount,
     asset: selected.length ? '원화' : '',
@@ -229,6 +228,7 @@ export function formModel(draft: Draft, applicant: ApplicationApplicant) {
     story: draft.story,
     notes: draft.notes,
     ...doc.earlier,
+    ...applicantFormValues(applicant, !draft.remote),
     incident: awarenessDate,
     incidentTime: legacyTime,
   }
@@ -410,7 +410,7 @@ export function formModel(draft: Draft, applicant: ApplicationApplicant) {
       },
     ],
     compensation: [
-      { title: '신청인', fields: draft.remote ? [name, { ...mobile, readOnly: true }] : [name, birth, mobile, email] },
+      { title: '신청인', fields: [name, birth, mobile, email] },
       {
         title: '피해 거래',
         fields: [

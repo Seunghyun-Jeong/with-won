@@ -321,7 +321,7 @@ function Workspace() {
 
   async function getSetup() {
     if (!api) throw new Error('로그인이 필요해요.')
-    const [settings, ledger, details] = await Promise.all([config ?? api.config(), accounts ?? api.accounts(), serverContact ?? api.profile()])
+    const [settings, ledger, details] = await Promise.all([config ?? api.config(), accounts ?? api.accounts(), api.profile()])
     return { settings, ledger, details }
   }
 

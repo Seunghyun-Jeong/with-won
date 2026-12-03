@@ -139,7 +139,7 @@ export function ApplyScreen({
   const { documents } = draft
   const applicantDefaults = applicantFormValues(applicant, !draft.remote)
   const applicantValue = (key: keyof typeof applicantDefaults) =>
-    (documents.values[key] ?? documents.earlier[key] ?? applicantDefaults[key]) || '미등록'
+    (documents.values[key] ?? applicantDefaults[key]) || '미등록'
   const victimDetails = [
     ['이름', applicant.name],
     ['생년월일', applicantValue('birth')],

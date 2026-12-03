@@ -6,6 +6,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.time.LocalDate;
 
 @Entity
 @Table(name = "customers")
@@ -29,6 +30,9 @@ public class Customer {
 
     @Column(nullable = false, length = 20)
     private String phone;
+
+    @Column(name = "birth_date")
+    private LocalDate birthDate;
 
     @Column(length = 200)
     private String email;
@@ -73,6 +77,14 @@ public class Customer {
 
     public String getPhone() {
         return phone;
+    }
+
+    public LocalDate getBirthDate() {
+        return birthDate;
+    }
+
+    public void updateBirthDate(LocalDate birthDate) {
+        this.birthDate = birthDate;
     }
 
     public String getEmail() { return email; }

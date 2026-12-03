@@ -9,6 +9,9 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeParseException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -35,6 +38,9 @@ public class CustomerContactController {
     public Contact save(Authentication authentication, @Valid @RequestBody Update update) {
         var customer = customer(authentication);
         customer.updateContact(update.phone(), text(update.email()), text(update.telephone()), text(update.address()));
+        if (update.birthDate() != null) {
+            customer.updateBirthDate(parseBirthDate(update.birthDate()));
+        }
         return Contact.from(customer);
     }
 
@@ -48,15 +54,31 @@ public class CustomerContactController {
         return value == null ? "" : value.trim();
     }
 
+    private static LocalDate parseBirthDate(String value) {
+        if (value.isEmpty()) return null;
+        if (value.length() == 10) {
+            try {
+                LocalDate date = LocalDate.parse(value);
+                if (date.getYear() >= 1000 && !date.isAfter(LocalDate.now(ZoneId.of("Asia/Seoul")))) return date;
+            } catch (DateTimeParseException exception) {
+                throw new IllegalArgumentException("Invalid birth date.", exception);
+            }
+        }
+        throw new IllegalArgumentException("Invalid birth date.");
+    }
+
     public record Update(
             @NotBlank @Pattern(regexp = "01[016789]-[0-9]{3,4}-[0-9]{4}") String phone,
             @Email @Size(max = 200) String email,
             @Pattern(regexp = "(0[0-9]{1,3}-[0-9]{3,4}-[0-9]{4})?") String telephone,
-            @Size(max = 200) String address) {}
+            @Size(max = 200) String address,
+            String birthDate) {}
 
-    public record Contact(String phone, String email, String telephone, String address) {
+    public record Contact(String phone, String email, String telephone, String address, String birthDate) {
         static Contact from(Customer customer) {
-            return new Contact(customer.getPhone(), text(customer.getEmail()), text(customer.getHomeTelephone()), text(customer.getHomeAddress()));
+            LocalDate date = customer.getBirthDate();
+            return new Contact(customer.getPhone(), text(customer.getEmail()), text(customer.getHomeTelephone()),
+                    text(customer.getHomeAddress()), date == null ? "" : date.toString());
         }
     }
 }
