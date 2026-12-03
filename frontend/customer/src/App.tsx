@@ -2,7 +2,7 @@
 
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Provider, useDispatch, useSelector } from 'react-redux'
-import { applicationProcedures, restoreDraft, slice, store, type Draft, type Procedure, type SaveApplicationDraft, type Submission } from './application'
+import { applicationProcedures, requireTransactionSelection, restoreDraft, slice, store, type Draft, type Procedure, type SaveApplicationDraft, type Submission } from './application'
 import { WorkspaceDialog } from './components/WorkspaceDialog'
 import { ScreenLayout } from './components/ScreenLayout'
 import { button } from './components/ui'
@@ -154,7 +154,7 @@ function Workspace() {
           data.savedDraft === undefined && data.saved && (!data.submitted || data.draft?.step < 10)
             ? data.draft
             : data.savedDraft
-        if (savedApplication) setSavedDraft(restoreDraft(savedApplication))
+        if (savedApplication) setSavedDraft(requireTransactionSelection(restoreDraft(savedApplication)))
         setSubmissions(readSubmissions(data))
         setContact(readCustomerContact(data))
       }
@@ -387,6 +387,9 @@ function Workspace() {
     if (!api) return Promise.resolve(false)
     return runRemote(async (current) => {
       const [{ settings, ledger, details }, original] = await Promise.all([getSetup(), api.detail(incidentId)])
+      if (original.incidentStatus !== 'DRAFT' && !original.incidentTransactions.some(({ reviewStatus }) => reviewStatus !== 'REJECTED')) {
+        throw new Error('접수된 건에 선택한 피해 거래가 없어 이어서 작성할 수 없어요.')
+      }
       let detail = original
       if (followUp && !detail.applications.some(({ applicationType }) => procedureFor(applicationType) === followUp)) {
         await api.addProcedure(incidentId, applicationTypes[followUp], detail.version)

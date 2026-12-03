@@ -214,7 +214,7 @@ export function formModel(draft: Draft, applicant: ApplicationApplicant) {
   const legacyTime = rawAwareness.match(/[T ](\d{2}:\d{2})(?::.*)?$/)?.[1] ?? ''
   const asset = field('asset', '자산종류', {
     suggestions: ['원화', '가상자산'],
-    readOnly: draft.remote && !draft.evidenceOnly,
+    readOnly: Boolean(draft.remote),
     hint: '가상자산을 입력하면 금액 대신 종류와 수량을 기재할 수 있어요.',
   })
   const defaults: Record<string, string> = {
@@ -371,7 +371,7 @@ export function formModel(draft: Draft, applicant: ApplicationApplicant) {
           email,
         ],
       },
-      ...(!draft.evidenceOnly ? [sourceAccount] : []),
+      sourceAccount,
       ...transactionFields.map(
         ({ count, bank, account, owner, incomingAt, incomingAmount, incomingAsset }) => ({
           title: `사기이용계좌등 입금·이전내역${transactionFields.length > 1 ? ` · 거래 ${count}` : ''}`,
@@ -414,7 +414,8 @@ export function formModel(draft: Draft, applicant: ApplicationApplicant) {
       {
         title: '피해 거래',
         fields: [
-          ...(!draft.evidenceOnly ? [{ ...debitAccount, readOnly: Boolean(draft.remote) }, total] : []),
+          { ...debitAccount, readOnly: Boolean(draft.remote) },
+          total,
           { ...occurrenceField, minDate: compensationStartDate },
           incidentField,
           { ...incidentTimeField, error: compensationTimeIssue },
@@ -506,7 +507,7 @@ export function formModel(draft: Draft, applicant: ApplicationApplicant) {
       isRequiredInput(item) && (item.validateOnSave ? invalid(item) : !value(item).trim()),
     ))
   const ready = (key: FormKey) =>
-    !missing(key).length && (key === 'questionnaire' || draft.evidenceOnly || selected.length > 0)
+    !missing(key).length && (key === 'questionnaire' || selected.length > 0)
   const questionnaireReady =
     ready('questionnaire') && doc.questionnaireConfirmed === questionnaireVersion
 

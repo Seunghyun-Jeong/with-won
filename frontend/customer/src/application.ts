@@ -28,7 +28,6 @@ type Draft = {
   confirmed: boolean
   documents: DocumentDraft
   remote?: { incidentId: number; version: number; transactions: Transaction[]; checkItems: ApiCheckItem[] }
-  evidenceOnly?: boolean
 }
 
 type Submission = {
@@ -131,21 +130,32 @@ function restoreDraft(saved: Partial<Draft> & { files?: Record<string, string> }
   const savedStep = saved.debitAccount === undefined ? 2 : (saved.step ?? 2)
 
   return {
-    ...initialDraft,
-    ...saved,
     procedures: saved.procedures?.length ? saved.procedures : applicationProcedures,
     step: legacy && savedStep < 5 ? savedStep + 1 : Math.min(savedStep, saved.documents ? 9 : 8),
     privacyConsent: saved.privacyConsent === true,
     debitAccount: saved.debitAccount ?? transactions[saved.transactions?.[0] ?? -1]?.account ?? '',
+    refundAccount: saved.refundAccount ?? '',
+    transactions: saved.transactions ?? [],
+    occurrenceDate: saved.occurrenceDate ?? '',
     incident: !saved.documents && saved.incident === '2026-11-18T14:40' && !saved.story
       ? ''
       : saved.incident ?? '',
+    story: saved.story ?? '',
+    notes: saved.notes ?? '',
+    confirmed: saved.confirmed ?? false,
     documents: {
       ...emptyDocuments,
       legacyAttachmentNames: { id: saved.files?.['신분증 사본'], police: saved.files?.['사건사고사실확인원'] },
       ...saved.documents,
     },
   }
+}
+
+function requireTransactionSelection(draft: Draft): Draft {
+  if (draft.step <= 3) return draft
+  if (!draft.debitAccount) return { ...draft, step: 3, transactions: [] }
+  if (!selectedTransactions(draft).length) return { ...draft, step: 4, transactions: [] }
+  return draft
 }
 
 function selectedTransactions(draft: Draft) {
@@ -177,6 +187,7 @@ export {
   transactions,
   selectedTransactions,
   restoreDraft,
+  requireTransactionSelection,
   won,
   recentSubmissions,
   type Draft,
