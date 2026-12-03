@@ -8,6 +8,7 @@ import com.withwon.domain.compensation.CompensationCalculation;
 import com.withwon.domain.compensation.CompensationCalculationRepository;
 import com.withwon.domain.incident.EmployeeIncidentAccessService;
 import com.withwon.domain.incident.Incident;
+import com.withwon.domain.refund.RefundCompletionService;
 import com.withwon.domain.refund.RefundResultRecord;
 import com.withwon.domain.refund.RefundResultRecordRepository;
 import com.withwon.domain.review.ReviewHistory;
@@ -46,17 +47,20 @@ public class CompensationCalculationService {
     private final EmployeeIncidentAccessService access;
     private final TransactionRepository transactions;
     private final RefundResultRecordRepository refundResults;
+    private final RefundCompletionService refundCompletion;
     private final ReviewHistory history;
     private final CompensationCalculationRepository calculations;
     private final ObjectMapper objectMapper;
 
     public CompensationCalculationService(ApplicationRepository applications, EmployeeIncidentAccessService access,
-            TransactionRepository transactions, RefundResultRecordRepository refundResults, ReviewHistory history,
-            CompensationCalculationRepository calculations, ObjectMapper objectMapper) {
+            TransactionRepository transactions, RefundResultRecordRepository refundResults,
+            RefundCompletionService refundCompletion, ReviewHistory history, CompensationCalculationRepository calculations,
+            ObjectMapper objectMapper) {
         this.applications = applications;
         this.access = access;
         this.transactions = transactions;
         this.refundResults = refundResults;
+        this.refundCompletion = refundCompletion;
         this.history = history;
         this.calculations = calculations;
         this.objectMapper = objectMapper;
@@ -79,7 +83,8 @@ public class CompensationCalculationService {
                 .collect(Collectors.groupingBy(this::accountKey, LinkedHashMap::new, Collectors.toList()));
         Map<String, RefundResultRecord> refundByAccount = refundResults.findAllByIncident_IdOrderByVersionNoDesc(incident.getId())
                 .stream().collect(Collectors.toMap(r -> r.getFraudBankCode() + "/" + r.getFraudAccountNumber(), r -> r, (a, b) -> a));
-        if (!byAccount.isEmpty() && !refundByAccount.keySet().containsAll(byAccount.keySet())) {
+        boolean refundEnded = refundCompletion.isRefundRejectedOrWithdrawn(incident.getId());
+        if (!byAccount.isEmpty() && !refundCompletion.isSatisfied(incident.getId())) {
             throw new ReviewRequestInvalidException("환급 결과가 모두 등록되지 않아 배상액을 계산할 수 없습니다.");
         }
 
@@ -97,7 +102,8 @@ public class CompensationCalculationService {
             BigDecimal damage = sum(accountTxs);
             BigDecimal target = incidentExcluded ? BigDecimal.ZERO : sum(targetTxs(accountTxs, latest));
             RefundResultRecord refund = refundByAccount.get(entry.getKey());
-            BigDecimal refundAmount = refund == null ? BigDecimal.ZERO : refund.getRefundAmount();
+            // 환급이 반려·철회로 끝났으면 실제 등록값과 상관없이 뗄 환급금이 없다(직원-37).
+            BigDecimal refundAmount = refundEnded || refund == null ? BigDecimal.ZERO : refund.getRefundAmount();
             BigDecimal allocated = damage.signum() == 0 ? BigDecimal.ZERO
                     : refundAmount.multiply(target).divide(damage, 0, RoundingMode.FLOOR);
             BigDecimal accountBase = target.subtract(allocated);

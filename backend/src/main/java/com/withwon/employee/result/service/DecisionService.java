@@ -15,6 +15,7 @@ import com.withwon.domain.incident.EmployeeIncidentAccessService;
 import com.withwon.domain.incident.Incident;
 import com.withwon.domain.notification.Notification;
 import com.withwon.domain.notification.NotificationRepository;
+import com.withwon.domain.refund.RefundCompletionService;
 import com.withwon.domain.transaction.BankTransaction;
 import com.withwon.domain.transaction.TransactionRepository;
 import com.withwon.domain.review.ReviewRequestInvalidException;
@@ -51,6 +52,7 @@ public class DecisionService {
     private final TransactionRepository transactions;
     private final AccountRepository accounts;
     private final NotificationRepository notifications;
+    private final RefundCompletionService refundCompletion;
     private final EvidenceRefService evidenceRefs;
     private final ObjectMapper objectMapper;
     private final EntityManager em;
@@ -58,7 +60,8 @@ public class DecisionService {
     public DecisionService(ApplicationRepository applications, EmployeeIncidentAccessService access,
             DecisionRepository decisions, CompensationCalculationRepository calculations,
             TransactionRepository transactions, AccountRepository accounts, NotificationRepository notifications,
-            EvidenceRefService evidenceRefs, ObjectMapper objectMapper, EntityManager em) {
+            RefundCompletionService refundCompletion, EvidenceRefService evidenceRefs, ObjectMapper objectMapper,
+            EntityManager em) {
         this.applications = applications;
         this.access = access;
         this.decisions = decisions;
@@ -66,6 +69,7 @@ public class DecisionService {
         this.transactions = transactions;
         this.accounts = accounts;
         this.notifications = notifications;
+        this.refundCompletion = refundCompletion;
         this.evidenceRefs = evidenceRefs;
         this.objectMapper = objectMapper;
         this.em = em;
@@ -156,6 +160,12 @@ public class DecisionService {
         }
         if (calculation.getSourceIncidentVersion() != incident.getVersion()) {
             throw new IncidentVersionConflictException();
+        }
+        // 직원-39: 환급 결과 등록 전에는 자율배상 승인을 저장할 수 없다. 배상 대상 거래가 아예 없으면(0원 승인) EMP-31 계산과
+        // 같은 이유로 이 검사를 건너뛴다 — "대상 거래 없는 사건"은 애초에 뗄 환급금도 없다.
+        boolean hasTargets = !transactions.findConfirmedCompensationTargets(incident.getId()).isEmpty();
+        if (hasTargets && !refundCompletion.isSatisfied(incident.getId())) {
+            throw new ReviewRequestInvalidException("환급 결과가 모두 등록되지 않아 자율배상을 승인할 수 없습니다.");
         }
 
         Account account = accounts.findFirstByCustomer_IdAndActiveTrueOrderByIdAsc(incident.getCustomer().getId())
