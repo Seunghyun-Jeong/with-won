@@ -31,6 +31,10 @@ export type ApiCheckItem = {
 export type ConsentForm = { consentType: 'PRIVACY' | 'EXTERNAL_AI' | 'SUBMISSION'; consentVersion: string; content: string }
 export type ApplicationConfig = { schemaVersion: string; checkItems: ApiCheckItem[]; consentForms: ConsentForm[] }
 export type ApiAccount = { accountId: number; accountNumber: string; balance: number }
+export type RefundAccountHistoryEntry = {
+  sourceVersionId: number; financialInstitution: string; maskedAccountNumber: string
+}
+export type RefundAccountDetails = { financialInstitution: string; accountInfo: string; holderName: string }
 export type ApiTransaction = {
   transactionId: number
   amount: number
@@ -80,7 +84,7 @@ export type ReliefForm = {
     financialInstitution: string; accountInfo: string; holderName: string; depositedAt?: string
     amount?: number; virtualAssetTypeAndQuantity?: string
   }[]
-  refundAssetAccount?: { financialInstitution: string; accountInfo: string; holderName: string }
+  refundAssetAccount?: RefundAccountDetails
   applicationReason?: string
   refundAccountNumber?: string
 }
@@ -91,6 +95,7 @@ export type DraftRequest = {
   reliefApplicationForm: ReliefForm
   transactionSelectionMode: 'LEDGER'
   transactionIds?: number[]
+  refundAccountSourceVersionId?: number
   customerDraft: object
   compensationForm?: {
     firstRecognizedAt: string; incidentDescription: string; additionalNotes: string
@@ -131,6 +136,7 @@ export function customerApi(accessToken: string, onExpired: () => void) {
   return {
     config: (signal?: AbortSignal) => get<ApplicationConfig>('/application-config', undefined, signal),
     accounts: (signal?: AbortSignal) => get<ApiAccount[]>('/accounts', undefined, signal),
+    refundAccountHistory: (signal?: AbortSignal) => get<RefundAccountHistoryEntry[]>('/refund-accounts/history', undefined, signal),
     profile: (signal?: AbortSignal) => get<CustomerContact>('/profile', undefined, signal),
     saveProfile: (contact: CustomerContact) => write<CustomerContact>('PATCH', '/profile', contact),
     incidents: (signal?: AbortSignal) => allPages<ApiIncident>('/incidents', signal),

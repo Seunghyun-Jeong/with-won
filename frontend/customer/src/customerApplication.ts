@@ -32,6 +32,10 @@ export function draftRequest(draft: Draft, applicant: ApplicationApplicant, conf
   const value = (key: string) => model.value({ key, label: '' })
   const selected = selectedTransactions(draft)
   const { remote, ...customerDraft } = draft
+  const historySelection = draft.refundAccountSelection?.kind === 'history' ? draft.refundAccountSelection : undefined
+  if (historySelection) {
+    customerDraft.refundAccountSelection = { kind: 'history', entry: historySelection.entry }
+  }
   const answers: { itemCode: string; answer: string }[] = []
   for (const item of config.checkItems) {
     const answer = Object.entries(checkAnswers).find(([, label]) => label === value(item.itemCode))?.[0]
@@ -45,6 +49,7 @@ export function draftRequest(draft: Draft, applicant: ApplicationApplicant, conf
     incidentDescription: value('story'),
     transactionSelectionMode: 'LEDGER',
     transactionIds: followUp ? undefined : draft.transactions,
+    refundAccountSourceVersionId: historySelection?.entry.sourceVersionId,
     customerDraft,
     reliefApplicationForm: {
       applicant: { name: applicant.name, birthDate: value('birth'), address: value('address'),
@@ -104,11 +109,13 @@ export async function syncDraftEvidence(api: CustomerApi, draft: Draft) {
 
 export async function restoreServerDraft(api: CustomerApi, incident: ApiIncidentDetail, config: ApplicationConfig,
   accounts: ApiAccount[], options?: { followUp?: Procedure }) {
-  const application = incident.applications.find(({ status }) => status === 'DRAFT')
-  const version = incident.applicationFormVersions.filter((item) =>
-    item.versionType === 'DRAFT' && item.applicationId === application?.applicationId).sort((a, b) => b.versionNo - a.versionNo)[0]
-  const saved = version ? (JSON.parse(version.formData) as { customerDraft?: Partial<Draft> }).customerDraft : undefined
+  const form = latestDraftForm(incident)
+  const saved = form?.customerDraft
   const draft = restoreDraft(saved ?? {})
+  if (draft.refundAccountSelection?.kind === 'history') {
+    draft.refundAccountSelection = { ...draft.refundAccountSelection, account: form?.refundAssetAccount }
+    if (!draft.refundAccountSelection.account && draft.step > 7) draft.step = 7
+  }
   draft.documents.attachments = { ...draft.documents.attachments }
   const available = await api.transactions(incident.incidentId)
   const uploaded = await api.evidence(incident.incidentId)
@@ -127,10 +134,15 @@ export async function restoreServerDraft(api: CustomerApi, incident: ApiIncident
     draft.debitAccount = ledger.find(({ id, disabled }) => id != null && !disabled && selected.includes(id))?.account ?? ''
   }
   if (!saved && incident.incidentStatus !== 'DRAFT') {
-    const original = incident.applicationFormVersions.find(({ versionType }) => versionType === 'SUBMITTED')
+    const original = incident.applicationFormVersions.find(({ versionType }) =>
+      versionType === 'SUBMITTED' || versionType === 'CONFIRMED')
     const form = original && JSON.parse(original.formData) as ReliefForm | undefined
     if (form) {
       draft.refundAccount = form.refundAccountNumber ?? ''
+      if (form.refundAssetAccount && !accounts.some(({ accountNumber }) => accountNumber === draft.refundAccount)) {
+        draft.refundAccountSelection = { kind: 'manual', account: form.refundAssetAccount }
+        draft.refundAccount = ''
+      }
       draft.story = form.applicationReason ?? ''
       draft.occurrenceDate = form.victimAccountTransfers?.[0]?.transferredAt?.slice(0, 10) ?? ''
       draft.documents.values = {
@@ -157,4 +169,11 @@ export async function restoreServerDraft(api: CustomerApi, incident: ApiIncident
   }
   draft.remote = { incidentId: incident.incidentId, version: incident.version, transactions: ledger, checkItems: config.checkItems }
   return requireTransactionSelection(draft)
+}
+
+export function latestDraftForm(incident: ApiIncidentDetail): (ReliefForm & { customerDraft?: Partial<Draft> }) | undefined {
+  const application = incident.applications.find(({ status }) => status === 'DRAFT')
+  const version = incident.applicationFormVersions.filter((item) =>
+    item.versionType === 'DRAFT' && item.applicationId === application?.applicationId).sort((a, b) => b.versionNo - a.versionNo)[0]
+  return version ? JSON.parse(version.formData) : undefined
 }
