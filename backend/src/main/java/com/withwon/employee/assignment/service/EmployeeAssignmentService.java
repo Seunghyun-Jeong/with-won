@@ -2,6 +2,8 @@ package com.withwon.employee.assignment.service;
 
 import com.withwon.domain.assignment.StatusHistory;
 import com.withwon.domain.assignment.StatusHistoryRepository;
+import com.withwon.domain.audit.AuditLog;
+import com.withwon.domain.audit.AuditLogRepository;
 import com.withwon.domain.employee.EmployeeRepository;
 import com.withwon.domain.incident.Incident;
 import com.withwon.domain.incident.IncidentRepository;
@@ -20,13 +22,16 @@ public class EmployeeAssignmentService {
     private final IncidentRepository incidentRepository;
     private final EmployeeRepository employeeRepository;
     private final StatusHistoryRepository statusHistoryRepository;
+    private final AuditLogRepository auditLogRepository;
 
     public EmployeeAssignmentService(IncidentRepository incidentRepository,
                                      EmployeeRepository employeeRepository,
-                                     StatusHistoryRepository statusHistoryRepository) {
+                                     StatusHistoryRepository statusHistoryRepository,
+                                     AuditLogRepository auditLogRepository) {
         this.incidentRepository = incidentRepository;
         this.employeeRepository = employeeRepository;
         this.statusHistoryRepository = statusHistoryRepository;
+        this.auditLogRepository = auditLogRepository;
     }
 
     // EMP-04/직원-13: 조건부 UPDATE로 먼저 선점을 시도한다. 실패(row=0)하면 DB를 다시 읽어서
@@ -45,6 +50,7 @@ public class EmployeeAssignmentService {
             Incident assigned = incidentRepository.findById(incidentId).orElseThrow(IncidentNotFoundException::new);
             statusHistoryRepository.save(StatusHistory.forAssignment(
                     assigned, assigned.getAssignedEmployee(), "RECEIVED", "IN_REVIEW"));
+            auditLogRepository.save(AuditLog.of(incidentId, requesterEmployeeId, "ASSIGN", "INCIDENT", incidentId));
             return AssignIncidentResponse.from(assigned);
         }
 

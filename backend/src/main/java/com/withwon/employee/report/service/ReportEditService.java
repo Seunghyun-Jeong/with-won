@@ -2,6 +2,8 @@ package com.withwon.employee.report.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.withwon.customer.incident.controller.IncidentVersionConflictException;
+import com.withwon.domain.audit.AuditLog;
+import com.withwon.domain.audit.AuditLogRepository;
 import com.withwon.domain.incident.EmployeeIncidentAccessService;
 import com.withwon.domain.incident.Incident;
 import com.withwon.domain.review.ApplicationReview;
@@ -27,13 +29,15 @@ public class ReportEditService {
 
     private final ApplicationReviewRepository reviews;
     private final EmployeeIncidentAccessService access;
+    private final AuditLogRepository auditLogs;
     private final ObjectMapper objectMapper;
     private final EntityManager em;
 
     public ReportEditService(ApplicationReviewRepository reviews, EmployeeIncidentAccessService access,
-            ObjectMapper objectMapper, EntityManager em) {
+            AuditLogRepository auditLogs, ObjectMapper objectMapper, EntityManager em) {
         this.reviews = reviews;
         this.access = access;
+        this.auditLogs = auditLogs;
         this.objectMapper = objectMapper;
         this.em = em;
     }
@@ -60,6 +64,7 @@ public class ReportEditService {
                 report.getConfirmedAt(), reportId, report.getVersionNo() + 1));
 
         em.lock(incident, LockModeType.PESSIMISTIC_FORCE_INCREMENT);
+        auditLogs.save(AuditLog.of(report.getIncidentId(), employeeId, "UPDATE", "REPORT", updated.getId()));
         return new PatchReportResponse(updated.getId(), updated.getVersionNo(), LocalDateTime.now(), incident.getVersion());
     }
 
