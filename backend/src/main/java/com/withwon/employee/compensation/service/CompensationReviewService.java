@@ -5,12 +5,11 @@ import com.withwon.domain.application.Application;
 import com.withwon.domain.application.ApplicationRepository;
 import com.withwon.domain.incident.EmployeeIncidentAccessService;
 import com.withwon.domain.incident.Incident;
-import com.withwon.domain.refund.RefundResultRecordRepository;
+import com.withwon.domain.refund.RefundCompletionService;
 import com.withwon.domain.review.ReviewHistory;
 import com.withwon.domain.review.ReviewRequestInvalidException;
 import com.withwon.domain.review.ReviewTargetNotFoundException;
 import com.withwon.domain.transaction.CompensationTargetTransaction;
-import com.withwon.domain.transaction.OutgoingTransactionProjection;
 import com.withwon.domain.transaction.TransactionRepository;
 import com.withwon.employee.compensation.controller.CompensationReviewRequest;
 import com.withwon.employee.compensation.controller.CompensationReviewRequest.ItemInput;
@@ -51,18 +50,18 @@ public class CompensationReviewService {
     private final ReviewHistory history;
     private final EvidenceRefService evidenceRefs;
     private final TransactionRepository transactions;
-    private final RefundResultRecordRepository refundResults;
+    private final RefundCompletionService refundCompletion;
     private final EntityManager em;
 
     public CompensationReviewService(ApplicationRepository applications, EmployeeIncidentAccessService access,
             ReviewHistory history, EvidenceRefService evidenceRefs, TransactionRepository transactions,
-            RefundResultRecordRepository refundResults, EntityManager em) {
+            RefundCompletionService refundCompletion, EntityManager em) {
         this.applications = applications;
         this.access = access;
         this.history = history;
         this.evidenceRefs = evidenceRefs;
         this.transactions = transactions;
-        this.refundResults = refundResults;
+        this.refundCompletion = refundCompletion;
         this.em = em;
     }
 
@@ -111,7 +110,7 @@ public class CompensationReviewService {
         }
 
         Amounts amounts = eligibleAndExcluded(targets, latest);
-        boolean refundResultsCompleted = refundResultsCompleted(incident.getId());
+        boolean refundResultsCompleted = refundCompletion.isCompleted(incident.getId());
 
         em.lock(incident, LockModeType.PESSIMISTIC_FORCE_INCREMENT);
         return new CompensationReviewResponse(updated, amounts.eligible(), amounts.excluded(), refundResultsCompleted,
@@ -186,15 +185,6 @@ public class CompensationReviewService {
                 .forEach((targetId, entry) -> result.put(targetId,
                         CompJudgeService.Status.valueOf(entry.data().path("employeeResult").stringValue())));
         return result;
-    }
-
-    // EMP-27(RefundResultService)과 같은 계산: 확정된 출금 거래의 받는 계좌 집합이 "필요한 계좌"다.
-    private boolean refundResultsCompleted(long incidentId) {
-        List<OutgoingTransactionProjection> confirmed = transactions.findConfirmed(incidentId);
-        long requiredCount = confirmed.stream()
-                .map(tx -> tx.getCounterpartyBank() + "/" + tx.getCounterpartyAccount()).distinct().count();
-        long registeredCount = refundResults.findAllByIncident_IdOrderByVersionNoDesc(incidentId).size();
-        return requiredCount > 0 && registeredCount >= requiredCount;
     }
 
     private static String targetId(String itemCode, Long incidentTransactionId) {

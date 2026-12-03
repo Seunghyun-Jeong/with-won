@@ -5,6 +5,7 @@ import com.withwon.domain.application.Application;
 import com.withwon.domain.application.ApplicationRepository;
 import com.withwon.domain.incident.EmployeeIncidentAccessService;
 import com.withwon.domain.incident.Incident;
+import com.withwon.domain.refund.RefundCompletionService;
 import com.withwon.domain.refund.RefundResultRecord;
 import com.withwon.domain.refund.RefundResultRecordRepository;
 import com.withwon.domain.review.ReviewRequestInvalidException;
@@ -36,14 +37,17 @@ public class RefundResultService {
     private final TransactionRepository transactions;
     private final RefundResultRecordRepository refundResults;
     private final ApplicationRepository applications;
+    private final RefundCompletionService refundCompletion;
     private final EntityManager em;
 
     public RefundResultService(EmployeeIncidentAccessService access, TransactionRepository transactions,
-            RefundResultRecordRepository refundResults, ApplicationRepository applications, EntityManager em) {
+            RefundResultRecordRepository refundResults, ApplicationRepository applications,
+            RefundCompletionService refundCompletion, EntityManager em) {
         this.access = access;
         this.transactions = transactions;
         this.refundResults = refundResults;
         this.applications = applications;
+        this.refundCompletion = refundCompletion;
         this.em = em;
     }
 
@@ -85,7 +89,9 @@ public class RefundResultService {
 
         int requiredCount = requiredByAccount.size();
         int registeredCount = refundResults.findAllByIncident_IdOrderByVersionNoDesc(incidentId).size();
-        boolean completed = requiredCount > 0 && registeredCount >= requiredCount;
+        // completed는 개수가 아니라 계좌 자체가 다 등록됐는지로 판단한다(RefundCompletionService). 개수만 보면 같은
+        // 계좌를 중복 등록했을 때 다른 계좌가 빠져도 완료로 잘못 판정할 수 있다.
+        boolean completed = refundCompletion.isCompleted(incidentId);
         String compensationStatus = applications.findAllByIncident_IdOrderByIdAsc(incidentId).stream()
                 .filter(application -> APPLICATION_TYPE_COMPENSATION.equals(application.getApplicationType()))
                 .map(Application::getStatus)
