@@ -4,6 +4,7 @@ import com.withwon.customer.incident.controller.IncidentNotFoundException;
 import com.withwon.customer.incident.controller.IncidentVersionConflictException;
 import com.withwon.customer.incident.controller.DraftUpdateNotAllowedException;
 import com.withwon.customer.incident.controller.UpdateIncidentDraftRequest;
+import com.withwon.customer.incident.controller.ReliefApplicationFormRequest.RefundAssetAccount;
 import com.withwon.domain.application.Application;
 import com.withwon.domain.application.ApplicationFormVersion;
 import com.withwon.domain.application.ApplicationFormVersionRepository;
@@ -39,13 +40,14 @@ public class CustomerIncidentDraftUpdateService {
     private final IncidentTransactionRepository incidentTransactions;
     private final TransactionRepository transactions;
     private final ObjectMapper objectMapper;
+    private final CustomerRefundAccountHistory refundAccountHistory;
     private final Clock clock;
 
     CustomerIncidentDraftUpdateService(IncidentRepository incidentRepository,
                                        ApplicationRepository applicationRepository,
                                        Clock clock) {
         this(incidentRepository, applicationRepository, null, null, null,
-                new ObjectMapper().registerModule(new JavaTimeModule()), clock);
+                new ObjectMapper().registerModule(new JavaTimeModule()), null, clock);
     }
 
     @Autowired
@@ -54,9 +56,10 @@ public class CustomerIncidentDraftUpdateService {
                                               ApplicationFormVersionRepository applicationFormVersionRepository,
                                               IncidentTransactionRepository incidentTransactions,
                                               TransactionRepository transactions,
-                                              ObjectMapper objectMapper) {
+                                              ObjectMapper objectMapper,
+                                              CustomerRefundAccountHistory refundAccountHistory) {
         this(incidentRepository, applicationRepository, applicationFormVersionRepository, incidentTransactions, transactions,
-                objectMapper, Clock.systemUTC());
+                objectMapper, refundAccountHistory, Clock.systemUTC());
     }
 
     private CustomerIncidentDraftUpdateService(IncidentRepository incidentRepository,
@@ -65,6 +68,7 @@ public class CustomerIncidentDraftUpdateService {
                                                IncidentTransactionRepository incidentTransactions,
                                                TransactionRepository transactions,
                                                ObjectMapper objectMapper,
+                                               CustomerRefundAccountHistory refundAccountHistory,
                                                Clock clock) {
         this.incidentRepository = incidentRepository;
         this.applicationRepository = applicationRepository;
@@ -72,6 +76,7 @@ public class CustomerIncidentDraftUpdateService {
         this.incidentTransactions = incidentTransactions;
         this.transactions = transactions;
         this.objectMapper = objectMapper;
+        this.refundAccountHistory = refundAccountHistory;
         this.clock = clock;
     }
 
@@ -89,6 +94,13 @@ public class CustomerIncidentDraftUpdateService {
             throw new IncidentVersionConflictException();
         }
         validateApplicationTypes(request.applicationTypes());
+        RefundAssetAccount reusedRefundAccount = null;
+        if (request.refundAccountSourceVersionId() != null) {
+            if (request.reliefApplicationForm() == null || request.refundAccountSourceVersionId() < 1) {
+                throw new IllegalArgumentException("A relief application form and a positive refund account source ID are required.");
+            }
+            reusedRefundAccount = refundAccountHistory.resolve(customerId, request.refundAccountSourceVersionId());
+        }
 
         if (incident.isDraft() && request.incidentDescription() != null) {
             incident.updateDescription(request.incidentDescription());
@@ -119,7 +131,7 @@ public class CustomerIncidentDraftUpdateService {
         boolean hasForm = request.reliefApplicationForm() != null || request.customerDraft() != null;
         if (hasForm) {
             var drafts = applications.stream().filter(application -> "DRAFT".equals(application.getStatus())).toList();
-            saveFormVersions(incident, drafts, request, selected);
+            saveFormVersions(incident, drafts, request, selected, reusedRefundAccount);
         }
         var amount = selected.stream().map(OutgoingTransactionProjection::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
         long version = incident.getVersion();
@@ -165,10 +177,15 @@ public class CustomerIncidentDraftUpdateService {
     }
 
     private void saveFormVersions(Incident incident, List<Application> applications,
-                                  UpdateIncidentDraftRequest request, List<OutgoingTransactionProjection> selected) {
+                                  UpdateIncidentDraftRequest request, List<OutgoingTransactionProjection> selected,
+                                  RefundAssetAccount reusedRefundAccount) {
         var form = request.reliefApplicationForm();
         try {
             ObjectNode data = form == null ? objectMapper.createObjectNode() : objectMapper.valueToTree(form);
+            if (reusedRefundAccount != null) {
+                data.set("refundAssetAccount", objectMapper.valueToTree(reusedRefundAccount));
+                data.put("refundAccountNumber", reusedRefundAccount.accountInfo());
+            }
             var applicant = data.hasNonNull("applicant") ? (ObjectNode) data.get("applicant") : data.putObject("applicant");
             applicant.put("name", incident.getCustomer().getName());
             if (!applicant.hasNonNull("phone")) applicant.put("phone", incident.getCustomer().getPhone());
