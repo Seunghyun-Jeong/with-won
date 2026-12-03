@@ -201,7 +201,7 @@ public class CustomerIncidentDraftUpdateService {
                         .map(version -> version.getVersionNo() + 1)
                         .orElse(1);
                 var versionData = data.deepCopy();
-                String schema = "RELIEF_APPLICATION_V1";
+                String schema = "RELIEF_FORM_V1";
                 if ("COMPENSATION".equals(application.getApplicationType()) && compensation != null) {
                     if (compensation.answers() != null) {
                         var codes = new HashSet<String>();

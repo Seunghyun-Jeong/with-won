@@ -15,11 +15,12 @@ public record CustomerTransactionResponse(
         String counterpartyBank) {
 
     public static CustomerTransactionResponse from(TransactionSearchProjection projection) {
+        Number selectable = projection.getSelectable();
         return new CustomerTransactionResponse(
                 projection.getTransactionId(),
                 projection.getAmount(),
                 projection.getTransactedAt(),
                 projection.getMaskedRecipient(),
-                Boolean.TRUE.equals(projection.getSelectable()), projection.getAccountId(), projection.getCounterpartyBank());
+                selectable != null && selectable.intValue() == 1, projection.getAccountId(), projection.getCounterpartyBank());
     }
 }

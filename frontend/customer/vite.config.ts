@@ -18,7 +18,7 @@ export default defineConfig(({ command, isPreview, mode }) => {
   const apiProxy = {
     '/api/v1': { target: apiOrigin || 'http://127.0.0.1:8080', changeOrigin: true },
   }
-  const localAuthPassword = command === 'serve' && !isPreview && !apiOrigin
+  const localAuthPassword = command === 'serve' && !isPreview && mode === 'demo' && !apiOrigin
     ? env.WITHWON_LOCAL_AUTH_PASSWORD
     : undefined
 

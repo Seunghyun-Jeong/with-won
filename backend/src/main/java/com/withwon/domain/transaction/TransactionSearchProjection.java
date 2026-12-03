@@ -15,5 +15,5 @@ public interface TransactionSearchProjection {
 
     String getMaskedRecipient();
 
-    Boolean getSelectable();
+    Number getSelectable();
 }
