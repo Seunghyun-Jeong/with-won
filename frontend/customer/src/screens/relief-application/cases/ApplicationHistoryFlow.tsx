@@ -56,13 +56,15 @@ type View =
 const detail: View = { page: 'detail' }
 const blankAnswers: AdditionalAnswers = { incident: '', story: '', directTransfer: '' }
 
-export default function ApplicationHistoryFlow({ submissions, submissionOptions, showExamples = false }: {
+export default function ApplicationHistoryFlow({ customerId, applicantName, submissions, submissionOptions, showExamples = false }: {
+  customerId: number
+  applicantName: string
   submissions: Submission[]
   submissionOptions: (submission: Submission) => SubmissionOptions
   showExamples?: boolean
 }) {
   const { back: exitHistory } = useNavigation()
-  const [activities, setActivities] = useState(readCaseActivities)
+  const [activities, setActivities] = useState(() => readCaseActivities(customerId))
   const [selectedId, setSelectedId] = useState<string>()
   const [path, setPath] = useState<View[]>([])
   const [answers, setAnswers] = useState<AdditionalAnswers>(blankAnswers)
@@ -97,7 +99,7 @@ export default function ApplicationHistoryFlow({ submissions, submissionOptions,
 
   function save(id: string, patch: Partial<CaseActivity>) {
     try {
-      setActivities(saveCaseActivity(id, patch))
+      setActivities(saveCaseActivity(customerId, id, patch))
       return true
     } catch {
       return false
@@ -117,7 +119,7 @@ export default function ApplicationHistoryFlow({ submissions, submissionOptions,
     const showMaterial = (material: CaseMaterial) => push({ page: 'material', material })
     const submitSupplement = (record: SupplementSubmission) => {
       try {
-        const updated = saveCaseSupplement(active, record)
+        const updated = saveCaseSupplement(customerId, active, record)
         if (!updated) return false
         setActivities(updated)
         return true
@@ -246,6 +248,7 @@ export default function ApplicationHistoryFlow({ submissions, submissionOptions,
             <CaseAdditionalForm
               item={active}
               procedure={offer}
+              applicantName={applicantName}
               answers={answers}
               onBack={back}
               onChange={(next) => {
@@ -263,6 +266,7 @@ export default function ApplicationHistoryFlow({ submissions, submissionOptions,
             <CaseAdditionalReview
               item={active}
               procedure={offer}
+              applicantName={applicantName}
               answers={answers}
               onBack={back}
               agreed={agreed}
@@ -272,7 +276,7 @@ export default function ApplicationHistoryFlow({ submissions, submissionOptions,
                 if (!agreed || !additionalApplicationReady(offer, answers)) return false
                 if (
                   !save(active.id, {
-                    additional: { ...answers, procedure: offer, submittedAt: new Date().toISOString() },
+                    additional: { ...answers, applicantName, procedure: offer, submittedAt: new Date().toISOString() },
                     draft: undefined,
                   })
                 )

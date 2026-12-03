@@ -1,4 +1,5 @@
 import { type Draft, type Procedure, selectedTransactions } from '@/application'
+import { demandAccounts } from '@/screens/bank/demoAccounts'
 import {
   awarenessDateHelp,
   awarenessDateIssue,
@@ -91,6 +92,7 @@ export type Field = {
   optional?: boolean
   bank?: boolean
   calculated?: boolean
+  readOnly?: boolean
   choices?: readonly string[]
   suggestions?: readonly string[]
   hint?: string
@@ -98,7 +100,7 @@ export type Field = {
 export type FormSection = { title: string; fields: Field[]; note?: string }
 
 export function isRequiredInput(item: Field) {
-  return !item.optional && !item.bank && !item.calculated
+  return !item.optional && !item.bank && !item.calculated && !item.readOnly
 }
 
 export function requiredInputMessage(label: string, action: '입력' | '선택' | '첨부') {
@@ -116,7 +118,7 @@ const field = (key: string, label: string, options: Omit<Field, 'key' | 'label'>
   ...options,
 })
 
-const name = field('name', '성명')
+const name = field('name', '성명', { readOnly: true })
 const birth = field('birth', '생년월일', { type: 'date' })
 const mobile = field('mobile', '휴대전화번호', { type: 'tel' })
 const email = field('email', '전자우편주소', { type: 'email', optional: true })
@@ -181,12 +183,11 @@ export const documentDescriptions: Record<DocumentKey, string> = {
 }
 
 export const demoApplicant = {
-  name: '고객님',
   birth: '1993-04-12',
   address: '서울특별시 마포구 상암동',
 }
 
-export function formModel(draft: Draft, phone: string) {
+export function formModel(draft: Draft, { applicantName, phone }: { applicantName: string; phone: string }) {
   const doc = draft.documents
   const today = koreaToday()
   const selected = selectedTransactions(draft)
@@ -202,11 +203,9 @@ export function formModel(draft: Draft, phone: string) {
     mobile: phone,
     debitBank: draft.debitAccount ? '우리은행' : '',
     debitAccount: draft.debitAccount,
-    debitOwner: draft.debitAccount ? demoApplicant.name : '',
     asset: selected.length ? '원화' : '',
     refundBank: draft.refundAccount ? '우리은행' : '',
     refundAccount: draft.refundAccount,
-    refundOwner: draft.refundAccount ? demoApplicant.name : '',
     addressee: draft.debitAccount ? '우리은행' : '',
     occurrenceDate: draft.occurrenceDate,
     story: draft.story,
@@ -214,6 +213,15 @@ export function formModel(draft: Draft, phone: string) {
     ...doc.earlier,
     incident: awarenessDate,
     incidentTime: legacyTime,
+  }
+  const isOwnAccount = (number: string, bank: string) => bank.trim() === '우리은행' &&
+    demandAccounts.some((account) => account.number.replace(/-/g, '') === number.replace(/[\s-]/g, ''))
+  const customerNameFields = new Set(['name'])
+  if (isOwnAccount(doc.values.debitAccount ?? defaults.debitAccount, doc.values.debitBank ?? defaults.debitBank)) {
+    customerNameFields.add('debitOwner')
+  }
+  if (isOwnAccount(doc.values.refundAccount ?? defaults.refundAccount, doc.values.refundBank ?? defaults.refundBank)) {
+    customerNameFields.add('refundOwner')
   }
   const transactionFields = selected.map((entry, index) => {
     const prefix = `transaction.${entry.date}T${entry.time ?? ''}.`
@@ -264,6 +272,7 @@ export function formModel(draft: Draft, phone: string) {
   })
   const value = (item: Field) => {
     if (item.bank) return ''
+    if (customerNameFields.has(item.key)) return applicantName
     if (item.key === 'incident') return awarenessDate
     return doc.values[item.key] ?? defaults[item.key] ?? ''
   }
@@ -301,7 +310,7 @@ export function formModel(draft: Draft, phone: string) {
       field('debitBranch', '개설점포', { optional: true }),
       asset,
       { ...debitAccount, label: '계좌번호 또는 계정정보' },
-      field('debitOwner', '명의인'),
+      field('debitOwner', '명의인', { readOnly: customerNameFields.has('debitOwner') }),
       ...transactionFields.flatMap(({ count, sentAt, amount, sentAsset }) => {
         const transferredAmount = isVirtualAsset ? sentAsset : { ...amount, label: '금액 (원)' }
         const suffix = transactionFields.length > 1 ? ` · 거래 ${count}` : ''
@@ -356,7 +365,7 @@ export function formModel(draft: Draft, phone: string) {
         fields: [
           field('refundBank', '금융회사등'),
           field('refundAccount', '계좌번호 또는 계정정보'),
-          field('refundOwner', '명의인'),
+          field('refundOwner', '명의인', { readOnly: customerNameFields.has('refundOwner') }),
         ],
       },
       {

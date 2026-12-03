@@ -2,6 +2,10 @@ import { createContext, useContext } from 'react'
 
 export type ScreenId =
   | 'home'
+  | 'login'
+  | 'signup'
+  | 'findId'
+  | 'resetPassword'
   | 'allAccounts'
   | 'menu'
   | 'responseCenter'

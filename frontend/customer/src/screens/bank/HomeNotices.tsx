@@ -2,10 +2,12 @@ import { useRef, useState, type PointerEvent } from 'react'
 import { Icon } from '@/components/ui'
 import styles from './HomeNotices.module.scss'
 
-const notices = [
+const homeNotices = [
   {
     title: '보이스피싱 피해 구제 신청',
     description: '신청 절차와 준비 서류를 확인하세요.',
+    requiresLogin: true,
+    opensApplication: true,
   },
   {
     title: '우리두근두근행운적금',
@@ -14,6 +16,7 @@ const notices = [
   {
     title: '우리 WON 생활 혜택',
     description: '일상에서 만나는 새로운 혜택',
+    requiresLogin: true,
   },
   {
     title: '올겨울 청약 Green Green',
@@ -21,7 +24,8 @@ const notices = [
   },
 ]
 
-export function HomeNotices({ onApply, onClose }: { onApply: () => void; onClose: () => void }) {
+export function HomeNotices({ signedIn, onApply, onClose }: { signedIn: boolean; onApply: () => void; onClose: () => void }) {
+  const notices = signedIn ? homeNotices : homeNotices.filter(({ requiresLogin }) => !requiresLogin)
   const [index, setIndex] = useState(0)
   const viewport = useRef<HTMLDivElement>(null)
   const drag = useRef<{ x: number; left: number } | null>(null)
@@ -80,12 +84,11 @@ export function HomeNotices({ onApply, onClose }: { onApply: () => void; onClose
           onPointerUp={finishDrag}
           onPointerCancel={finishDrag}
         >
-          {notices.map(({ title, description }, position) => {
-            const isRelief = position === 0
+          {notices.map(({ title, description, opensApplication }, position) => {
             const message = (
               <>
                 <span className={styles.icon} aria-hidden="true">
-                  {isRelief ? '🚨' : '🎁'}
+                  {opensApplication ? '🚨' : '🎁'}
                 </span>
                 <span className={styles.message}>
                   <span className={styles.title}>{title}</span>
@@ -96,7 +99,7 @@ export function HomeNotices({ onApply, onClose }: { onApply: () => void; onClose
 
             return (
               <div key={title} className={styles.slide} aria-hidden={position !== index}>
-                {isRelief ? (
+                {opensApplication ? (
                   <button
                     type="button"
                     className={styles.content}

@@ -191,6 +191,7 @@ export function CaseMaterialScreen({
         <div className={`${historyCard} space-y-4`}>
           <HistoryFacts
             rows={[
+              ...(additional?.applicantName ? [['신청인', additional.applicantName] as const] : []),
               ['최초 피해 인지 일시', incident?.replace('T', ' ') || '미기록'],
               ...(compensation && form.directTransfer
                 ? [

@@ -1,27 +1,38 @@
-import { defineConfig, type HtmlTagDescriptor, type Plugin } from 'vite'
+import { defineConfig, loadEnv, type HtmlTagDescriptor, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import fs from 'node:fs'
 import path from 'node:path'
+import { localCustomerAuth } from './localCustomerAuth'
 
 // Vite config — https://vitejs.dev/config/
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ command, isPreview, mode }) => {
   // .figma/make/deploy-preview passes `--mode development` for cached-preview builds.
   const emitSourcemaps = mode === 'development'
   const siteConfigPath = path.resolve(__dirname, '.figma/make/site.json')
   const siteConfiguration: FigmaSiteConfiguration = fs.existsSync(siteConfigPath)
     ? JSON.parse(fs.readFileSync(siteConfigPath, 'utf8'))
     : {}
+  const env = loadEnv(mode, __dirname, ['CUSTOMER_API_ORIGIN', 'WITHWON_LOCAL_AUTH_PASSWORD'])
+  const apiOrigin = env.CUSTOMER_API_ORIGIN
+  const apiProxy = {
+    '/api/v1': { target: apiOrigin || 'http://127.0.0.1:8080', changeOrigin: true },
+  }
+  const localAuthPassword = command === 'serve' && !isPreview && !apiOrigin
+    ? env.WITHWON_LOCAL_AUTH_PASSWORD
+    : undefined
 
   return {
     base: process.env.FIGMA_PUBLIC_URL ? `${process.env.FIGMA_PUBLIC_URL}/` : '/',
+    define: { 'import.meta.env.WITHWON_LOCAL_AUTH': JSON.stringify(Boolean(localAuthPassword)) },
     build: {
       sourcemap: emitSourcemaps ? 'inline' : false,
       minify: !emitSourcemaps,
     },
     plugins: [
-react(),
+      react(),
       tailwindcss(),
+      localAuthPassword ? localCustomerAuth(localAuthPassword) : false,
       figmaSiteConfiguration(siteConfiguration),
       figmaErrorOverlayReplay(),
       figmaReactRefreshBoundaryFallback(),
@@ -34,6 +45,7 @@ react(),
       },
     },
     server: {
+      proxy: apiProxy,
       host: process.env.FIGMA_DEV_SERVER_HOST || '0.0.0.0',
       port: parseInt(process.env.PORT || '8443'),
       strictPort: true,
@@ -43,6 +55,7 @@ react(),
       },
     },
     preview: {
+      proxy: apiProxy,
       host: process.env.FIGMA_DEV_SERVER_HOST || '0.0.0.0',
       port: parseInt(process.env.PORT || '8443'),
     },
@@ -94,7 +107,7 @@ function figmaSiteConfiguration(config: FigmaSiteConfiguration): Plugin {
   // support SVG favicons, even though browsers do.
   const favicon = config.icons?.icon ?? '/favicon.png'
   const socialImage = config.openGraph?.image ?? ''
-  const language = sanitizeHtmlValue(config.language) || 'en'
+  const language = sanitizeHtmlValue(config.language) || 'ko'
   const googleAnalyticsId = sanitizeHtmlValue(config.analytics?.googleAnalyticsId)
   const headStart = config.customScripts?.headStart ?? ''
   const headEnd = config.customScripts?.headEnd ?? ''
@@ -349,7 +362,7 @@ function figmaMakeKitPlugin(options: { storiesGlob: string | string[] }): Plugin
   const RESOLVED_ID = '\0' + VIRTUAL_ID
   const STORIES_MODULE = `export const stories = import.meta.glob(${JSON.stringify(storiesGlob)})`
   const HTML_BOOTSTRAP = `<!doctype html>
-<html lang="en">
+<html lang="ko" translate="no">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />

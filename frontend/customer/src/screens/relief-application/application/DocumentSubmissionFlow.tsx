@@ -66,7 +66,6 @@ function ProcedureSign({
 }) {
   const [agreed, setAgreed] = useState<boolean[]>([])
   const [reviewed, setReviewed] = useState(false)
-  const [typedName, setTypedName] = useState('')
   const consents = requiredConsents[procedure]
 
   return (
@@ -74,7 +73,7 @@ function ProcedureSign({
       <h3 className="font-bold text-[#203b57]">{applicationNames[procedure]}</h3>
       {signature ? (
         <p role="status" className="text-sm font-bold text-[#146450]">
-          서명 완료 · {testDate.format(new Date(signature.signedAt))}
+          서명 완료 · {testDate.format(new Date(signature.signedAt))} · {signature.name}
         </p>
       ) : (
         <>
@@ -112,18 +111,15 @@ function ProcedureSign({
             <span>서명할 신청인 성명</span>
             <input
               className={inputStyle}
-              value={typedName}
-              onChange={(event) => setTypedName(event.target.value)}
+              value={name}
+              readOnly
             />
           </label>
-          {typedName.trim() && typedName.trim() !== name && (
-            <p className="text-xs text-[#a23a19]">신청서의 성명과 같게 입력해 주세요.</p>
-          )}
           <button
             type="button"
             className={secondaryButton}
             disabled={
-              !reviewed || !consents.every((_, index) => agreed[index]) || typedName.trim() !== name
+              !name || !reviewed || !consents.every((_, index) => agreed[index])
             }
             onClick={() => onSign({ name, signedAt: new Date().toISOString(), consents })}
           >
@@ -138,6 +134,7 @@ function ProcedureSign({
 export function DocumentSubmissionFlow({
   draft,
   phone,
+  applicantName,
   update,
   save,
   submitted,
@@ -145,6 +142,7 @@ export function DocumentSubmissionFlow({
 }: {
   draft: Draft
   phone: string
+  applicantName: string
   update: (value: Partial<Draft>) => void
   save: SaveApplicationDraft
   submitted: TestPackages
@@ -184,7 +182,8 @@ export function DocumentSubmissionFlow({
     }
   }, [attachments])
 
-  const model = formModel({ ...draft, documents }, phone)
+  const applicant = { applicantName, phone }
+  const model = formModel({ ...draft, documents }, applicant)
   const hasPriorSubmission = Boolean(submitted.refund || submitted.compensation)
   const unsigned = applicationProcedures.filter((procedure) => !submitted[procedure])
   const nextProcedure = unsigned[0]
@@ -200,7 +199,7 @@ export function DocumentSubmissionFlow({
       : undefined
 
   function commitDocuments(next: DocumentDraft, destination = step) {
-    const nextModel = formModel({ ...draft, documents: next }, phone)
+    const nextModel = formModel({ ...draft, documents: next }, applicant)
     applicationProcedures.forEach((procedure) => {
       if (
         signatures[procedure] &&
@@ -220,7 +219,7 @@ export function DocumentSubmissionFlow({
     if (key === 'incident') values.incidentTime = ''
     else if (value === model.defaults[key] && !(key in draft.documents.values)) delete values[key]
     const next = { ...documents, values }
-    const questionnaireVersion = formModel({ ...draft, documents: next }, phone).questionnaireVersion
+    const questionnaireVersion = formModel({ ...draft, documents: next }, applicant).questionnaireVersion
     if (questionnaireVersion !== model.questionnaireVersion) {
       next.questionnaireConfirmed = questionnaireVersion === draft.documents.questionnaireConfirmed
         ? questionnaireVersion
@@ -639,7 +638,7 @@ export function DocumentSubmissionFlow({
                 <ProcedureSign
                   key={procedure}
                   procedure={procedure}
-                  name={model.value({ key: 'name', label: '성명' }).trim()}
+                  name={applicantName}
                   signature={validSignature(procedure)}
                   changed={Boolean(revised[procedure])}
                   onSign={(signature) =>

@@ -30,6 +30,7 @@ const pledgeVersion = '2026.11 · 미리보기'
 type FormProps = {
   item: ReliefCase
   procedure: Procedure
+  applicantName: string
   answers: AdditionalAnswers
   onBack: () => void
 }
@@ -37,6 +38,7 @@ type FormProps = {
 export function CaseAdditionalForm({
   item,
   procedure,
+  applicantName,
   answers,
   onBack,
   onChange,
@@ -79,6 +81,9 @@ export function CaseAdditionalForm({
         이미 제출한 거래와 증빙은 이 신청의 제출 내역에 남아 있어요.
       </HistoryNotice>
       <div className="space-y-4">
+        <div className={historyCard}>
+          <HistoryFacts rows={[['신청인', applicantName]]} />
+        </div>
         {procedure === 'compensation' && (
           <div className="space-y-2 text-sm font-bold">
             <p>사고 발생일 · 필수</p>
@@ -153,6 +158,7 @@ export function CaseAdditionalForm({
 export function CaseAdditionalReview({
   item,
   procedure,
+  applicantName,
   answers,
   onBack,
   agreed,
@@ -189,6 +195,7 @@ export function CaseAdditionalReview({
         <h3 className={historySubheading}>새로 제출할 신청서</h3>
         <HistoryFacts
           rows={[
+            ['신청인', applicantName],
             ['신청 유형', name],
             ...(answers.occurrenceDate ? [['사고 발생일', answers.occurrenceDate] as const] : []),
             ['최초 피해 인지 일시', answers.incident.replace('T', ' ')],
@@ -269,6 +276,7 @@ export function CaseAdditionalComplete({
         <HistoryFacts
           rows={[
             ['접수번호', item.id],
+            ...(submission.applicantName ? [['신청인', submission.applicantName] as const] : []),
             ['신청 유형', name],
             ['접수 일시', caseDate(submission.submittedAt, true)],
           ]}

@@ -8,6 +8,7 @@ const supportItems = ['고객센터', '분실신고', responseCenter, '금융소
 
 type CustomerSupportScreenProps = {
   easy: boolean
+  customerName?: string
   notify: (message: string) => void
   responseCenterPinned: boolean
   setResponseCenterPinned: (pinned: boolean) => void
@@ -15,6 +16,7 @@ type CustomerSupportScreenProps = {
 
 export function CustomerSupportScreen({
   easy,
+  customerName,
   notify,
   responseCenterPinned,
   setResponseCenterPinned,
@@ -28,7 +30,13 @@ export function CustomerSupportScreen({
   }
 
   return (
-    <ScreenLayout title="전체 메뉴" variant="menu" largeTitle={easy} hideScrollbar>
+    <ScreenLayout
+      title={customerName ? `${customerName}님` : '로그인해 주세요'}
+      onTitleClick={() => go(customerName ? 'profile' : 'login')}
+      variant="menu"
+      largeTitle={easy}
+      hideScrollbar
+    >
       {responseCenterPinned && (
         <section aria-labelledby="menu-favorites-title" className="border-b border-[#edf0f2] px-5 pt-6 pb-5 min-[390px]:px-6">
           <h2 id="menu-favorites-title" className={`font-bold text-[#69747d] ${headingSize}`}>

@@ -1,11 +1,13 @@
 'use client'
 
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react'
 import { Provider, useDispatch, useSelector } from 'react-redux'
-import axios from 'axios'
 import { applicationProcedures, restoreDraft, slice, store, type Draft, type SaveApplicationDraft, type Submission } from './application'
 import { WorkspaceDialog } from './components/WorkspaceDialog'
+import { useCustomerSession } from './customerSession'
 import { NavigationContext, type ModalId, type ScreenId } from './navigation'
+import { AccountHelpScreen } from './screens/auth/AccountHelpScreen'
+import { CustomerLoginScreen } from './screens/auth/CustomerLoginScreen'
 import { AllAccountsScreen } from './screens/bank/AllAccountsScreen'
 import { ApplicationCompleteScreen } from './screens/relief-application/application/ApplicationCompleteScreen'
 import { ApplicationEligibilityScreen } from './screens/relief-application/application/ApplicationEligibilityScreen'
@@ -21,9 +23,12 @@ import './theme.scss'
 
 const ApplicationHistoryFlow = lazy(() => import('./screens/relief-application/cases/ApplicationHistoryFlow'))
 
-const api = axios.create({ baseURL: '/', timeout: 10000 })
-const storageKey = 'withone-demo'
+const publicScreens = new Set<ScreenId>([
+  'home', 'menu', 'responseCenter', 'reliefSubmission',
+  'login', 'signup', 'findId', 'resetPassword',
+])
 const responseCenterPinKey = 'withwon-response-center-pinned'
+const defaultPhone = '010-0000-1234'
 const newReceiptNumber = () => `WO-${crypto.randomUUID().slice(0, 12).toUpperCase()}`
 
 function readSubmissions(data: { submissions?: Submission[]; submitted?: boolean } | null): Submission[] {
@@ -32,6 +37,9 @@ function readSubmissions(data: { submissions?: Submission[]; submitted?: boolean
 }
 
 function Workspace() {
+  const { checking, session, login, logout } = useCustomerSession()
+  const customerId = session?.userId
+  const storageKey = customerId === undefined ? undefined : `withone-demo:${customerId}`
   const draft = useSelector((s: ReturnType<typeof store.getState>) => s.application)
   const dispatch = useDispatch()
   const update = (value: Partial<Draft>) => dispatch(slice.actions.update(value))
@@ -40,31 +48,52 @@ function Workspace() {
   const [balanceHidden, setBalanceHidden] = useState(true)
   const [responseCenterPinned, setResponseCenterPinned] = useState(false)
   const [history, setHistory] = useState<ScreenId[]>([])
+  const [afterLogin, setAfterLogin] = useState<ScreenId | null>(null)
   const [modal, setModal] = useState<ModalId>('')
   const [toast, setToast] = useState('')
   const [savedDraft, setSavedDraft] = useState<Draft | null>(null)
   const [submissions, setSubmissions] = useState<Submission[]>([])
-  const [phone, setPhone] = useState('010-0000-1234')
+  const [phone, setPhone] = useState(defaultPhone)
   const [lastResultId, setLastResultId] = useState<string>()
   useEffect(() => {
     try {
       setResponseCenterPinned(localStorage.getItem(responseCenterPinKey) === 'true')
+    } catch {
+      // A browser without storage can still open the public menu.
+    }
+  }, [])
+  useLayoutEffect(() => {
+    dispatch(slice.actions.reset(''))
+    setSavedDraft(null)
+    setSubmissions([])
+    setPhone(defaultPhone)
+    setLastResultId(undefined)
+    setBalanceHidden(true)
+    if (!storageKey) return
+    try {
       const data = JSON.parse(localStorage.getItem(storageKey) || 'null')
       if (data) {
-        if (data.draft) update(restoreDraft(data.draft))
+        if (data.draft) dispatch(slice.actions.update(restoreDraft(data.draft)))
         const savedApplication =
           data.savedDraft === undefined && data.saved && (!data.submitted || data.draft?.step < 10)
             ? data.draft
             : data.savedDraft
         if (savedApplication) setSavedDraft(restoreDraft(savedApplication))
         setSubmissions(readSubmissions(data))
-        setPhone(data.phone || '010-0000-1234')
+        setPhone(data.phone || defaultPhone)
       }
     } catch {
       setToast('저장한 내용을 불러오지 못했어요.')
     }
-    api.get('/demo-information.json').catch(() => undefined)
-  }, [])
+  }, [dispatch, storageKey])
+  useLayoutEffect(() => {
+    if (session || publicScreens.has(screen)) return
+    setScreen('home')
+    setHistory([])
+    setAfterLogin(null)
+    setModal('')
+    setToast('로그인이 만료됐어요. 다시 로그인해 주세요.')
+  }, [screen, session])
   useEffect(() => {
     if (toast) {
       const timer = setTimeout(() => setToast(''), 3500)
@@ -72,8 +101,37 @@ function Workspace() {
     }
   }, [toast])
   const go = (next: ScreenId) => {
+    if (checking && (next === 'login' || !publicScreens.has(next))) {
+      setToast('로그인 상태를 확인하고 있어요.')
+      return
+    }
+    if (next === 'login' && session) return
+    if (!session && !publicScreens.has(next)) {
+      setAfterLogin(next)
+      setHistory((h) => [...h, screen])
+      setScreen('login')
+      return
+    }
     setHistory((h) => [...h, screen])
     setScreen(next)
+  }
+  const finishLogin = () => {
+    setToast('')
+    setScreen(afterLogin ?? history.at(-1) ?? 'home')
+    if (!afterLogin) setHistory((h) => h.slice(0, -1))
+    setAfterLogin(null)
+  }
+  const signIn = async (loginId: string, password: string, signal: AbortSignal) => {
+    await login(loginId, password, signal)
+    finishLogin()
+  }
+  const signOut = () => {
+    setScreen('home')
+    setHistory([])
+    setModal('')
+    setAfterLogin(null)
+    setToast('')
+    void logout().catch(() => setToast('이 화면에서 로그아웃했어요. 서버 세션 종료는 확인하지 못했어요.'))
   }
   const saveResponseCenterPin = (pinned: boolean) => {
     setResponseCenterPinned(pinned)
@@ -88,6 +146,7 @@ function Workspace() {
     if (screen === 'apply' && draft.privacyConsent && draft.step > 2) {
       update({ step: draft.step - 1 })
     } else {
+      if (screen === 'login') setAfterLogin(null)
       setScreen(history[history.length - 1] || 'home')
       setHistory((h) => h.slice(0, -1))
     }
@@ -98,6 +157,7 @@ function Workspace() {
     remainingDraft?: (submission: Submission) => Draft | null,
     draftToSave = draft,
   ) => {
+    if (!storageKey) return false
     const time = new Date().toLocaleString('ko-KR')
     try {
       const stored = localStorage.getItem(storageKey)
@@ -210,11 +270,20 @@ function Workspace() {
   }
 
   function renderScreen() {
+    if (!session && !publicScreens.has(screen)) return null
     switch (screen) {
+      case 'login':
+        return <CustomerLoginScreen checking={checking} onLogin={signIn} />
+      case 'signup':
+      case 'findId':
+      case 'resetPassword':
+        return <AccountHelpScreen key={screen} screen={screen} />
       case 'home':
         return (
           <HomeScreen
             easy={easyHome}
+            signedIn={Boolean(session)}
+            checkingSession={checking}
             setEasy={setEasyHome}
             balanceHidden={balanceHidden}
             setBalanceHidden={setBalanceHidden}
@@ -234,6 +303,7 @@ function Workspace() {
         return (
           <CustomerSupportScreen
             easy={easyHome}
+            customerName={session?.profile.name}
             notify={setToast}
             responseCenterPinned={responseCenterPinned}
             setResponseCenterPinned={saveResponseCenterPin}
@@ -245,7 +315,8 @@ function Workspace() {
         return (
           <ReliefApplicationStartScreen
             start={() => go('applicationEligibility')}
-            resume={savedDraft ? resumeApplication : undefined}
+            resume={session && savedDraft ? resumeApplication : undefined}
+            signedIn={Boolean(session)}
           />
         )
       case 'applicationEligibility':
@@ -258,16 +329,18 @@ function Workspace() {
               신청 내역을 불러오고 있어요.
             </div>
           }>
-            <ApplicationHistoryFlow
+            {session && <ApplicationHistoryFlow
               key={screen}
+              customerId={session.userId}
+              applicantName={session.profile.name}
               submissions={submissions}
               submissionOptions={submissionOptions}
               showExamples={screen === 'applicationExamples'}
-            />
+            />}
           </Suspense>
         )
       case 'apply':
-        return (
+        return session && (
           <ApplyScreen
             draft={draft}
             update={update}
@@ -275,6 +348,7 @@ function Workspace() {
             submitApplication={submitApplication}
             submitted={currentSubmission?.testPackages ?? {}}
             phone={phone}
+            applicantName={session.profile.name}
           />
         )
       case 'complete':
@@ -282,7 +356,7 @@ function Workspace() {
           <ApplicationCompleteScreen submission={latestResult} {...submissionOptions(latestResult)} onBack={exitApplication} />
         )
       case 'profile':
-        return <ProfileScreen phone={phone} />
+        return session && <ProfileScreen phone={phone} name={session.profile.name} loginId={session.profile.loginId} onLogout={signOut} />
       case 'editProfile':
         return (
           <EditProfileScreen
@@ -306,7 +380,7 @@ function Workspace() {
           {toast}
         </div>
       )}
-      <WorkspaceDialog modal={modal} persist={persist} exitApplication={exitApplication} />
+      <WorkspaceDialog modal={!session && !publicScreens.has(screen) ? '' : modal} persist={persist} exitApplication={exitApplication} />
     </NavigationContext.Provider>
   )
 }
