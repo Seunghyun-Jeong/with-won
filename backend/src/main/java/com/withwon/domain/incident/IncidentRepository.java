@@ -26,6 +26,17 @@ public interface IncidentRepository extends JpaRepository<Incident, Long> {
 
     Optional<Incident> findByIdAndCustomer_Id(Long id, Long customerId);
 
+    @Query("""
+            select i from Incident i
+            where i.customer.id = :customerId and i.status = 'DRAFT'
+              and exists (
+                  select 1 from ApplicationFormVersion v
+                  where v.application.incident = i and v.versionType = 'DRAFT'
+              )
+            order by i.createdAt desc, i.id desc
+            """)
+    List<Incident> findSavedCustomerDrafts(@Param("customerId") Long customerId, Pageable pageable);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select i from Incident i where i.id = :incidentId and i.customer.id = :customerId")
     Optional<Incident> findCustomerIncidentForUpdate(@Param("incidentId") Long incidentId, @Param("customerId") Long customerId);

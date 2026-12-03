@@ -115,8 +115,8 @@ function Workspace() {
     }
     const controller = new AbortController()
     setEntry(undefined)
-    api.incidents(controller.signal).then((incidents) => {
-      if (!controller.signal.aborted) setEntry({ draft: incidents.find(({ incidentStatus }) => incidentStatus === 'DRAFT') })
+    api.latestSavedDraft(controller.signal).then((draft) => {
+      if (!controller.signal.aborted) setEntry({ draft })
     }).catch((error: unknown) => {
       if (!controller.signal.aborted) setEntry({ error: customerApiMessage(error) })
     })

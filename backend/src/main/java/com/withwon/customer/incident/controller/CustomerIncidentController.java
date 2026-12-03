@@ -14,6 +14,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -111,8 +112,20 @@ public class CustomerIncidentController {
         return ResponseEntity.ok(CustomerIncidentListResponse.from(incidents));
     }
 
+    @GetMapping("/drafts/latest")
+    @PreAuthorize("hasRole('CUSTOMER')")
+    public ResponseEntity<CustomerIncidentListItemResponse> latestSavedDraft(Authentication authentication) {
+        AuthSessionService.SessionPrincipal principal =
+                (AuthSessionService.SessionPrincipal) authentication.getPrincipal();
+        return customerIncidentService.findLatestSavedDraft(principal.userId())
+                .map(CustomerIncidentListItemResponse::from)
+                .map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.noContent().build());
+    }
+
     @GetMapping("/{incidentId}")
     @PreAuthorize("hasRole('CUSTOMER')")
+    @Transactional(readOnly = true)
     public ResponseEntity<CustomerIncidentDetailResponse> detail(
             Authentication authentication,
             @PathVariable Long incidentId,
