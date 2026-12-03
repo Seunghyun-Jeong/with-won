@@ -1,5 +1,6 @@
 package com.withwon.customer.evidence.service;
 
+import com.withwon.customer.evidence.controller.AdditionalEvidenceNotAllowedException;
 import com.withwon.customer.incident.controller.DraftUpdateNotAllowedException;
 import com.withwon.customer.incident.controller.IncidentNotFoundException;
 import com.withwon.customer.application.config.CustomerConsentPolicy;
@@ -28,6 +29,9 @@ public class CustomerEvidenceUploadService {
     private static final long MAX_DOCUMENT_SIZE = 20 * 1024 * 1024;
     private static final long MAX_AUDIO_SIZE = 50 * 1024 * 1024;
     private static final long MAX_BATCH_SIZE = 200 * 1024 * 1024;
+    private static final Set<String> ADDITIONAL_DOCUMENT_TYPES = Set.of(
+            DocumentType.EVIDENCE.name(), DocumentType.TRANSFER_HISTORY.name(), DocumentType.PHOTO.name(),
+            DocumentType.CALL_RECORDING.name(), DocumentType.TRANSCRIPT.name());
     private static final Set<String> ALLOWED_CONTENT_TYPES = Set.of(
             "application/pdf",
             "image/jpeg",
@@ -98,10 +102,17 @@ public class CustomerEvidenceUploadService {
     public UploadedEvidence upload(Long customerId, Long incidentId, String documentType,
                                    boolean refundTarget, boolean compensationTarget,
                                    Long supplementRequestId, String purpose, MultipartFile file) {
-        var incident = incidentRepository.findByIdAndCustomer_Id(incidentId, customerId)
-                .orElseThrow(IncidentNotFoundException::new);
         boolean amendment = "AMENDMENT".equals(purpose);
-        if (!incident.isDraft() && supplementRequestId == null && !amendment) {
+        boolean additional = "ADDITIONAL_EVIDENCE".equals(purpose);
+        var incident = (additional
+                ? incidentRepository.findCustomerIncidentForUpdate(incidentId, customerId)
+                : incidentRepository.findByIdAndCustomer_Id(incidentId, customerId))
+                .orElseThrow(IncidentNotFoundException::new);
+        if (additional && (incident.isDraft() || incident.getSubmittedAt() == null
+                || "CLOSED".equals(incident.getStatus()) || supplementRequestId != null)) {
+            throw new AdditionalEvidenceNotAllowedException();
+        }
+        if (!incident.isDraft() && supplementRequestId == null && !amendment && !additional) {
             throw new DraftUpdateNotAllowedException();
         }
         if (supplementRequestId != null) {
@@ -113,6 +124,9 @@ public class CustomerEvidenceUploadService {
             compensationTarget = request.isCompensationTarget();
         }
         String normalizedDocumentType = documentType == null ? "" : documentType.trim().toUpperCase(Locale.ROOT);
+        if (additional && !ADDITIONAL_DOCUMENT_TYPES.contains(normalizedDocumentType)) {
+            throw new IllegalArgumentException("This document type cannot be added after submission.");
+        }
         boolean recordedConsents = consents != null
                 && consents.existsByIncident_IdAndConsentType(incidentId, CustomerConsentPolicy.PRIVACY)
                 && consents.existsByIncident_IdAndConsentType(incidentId, CustomerConsentPolicy.EXTERNAL_AI);

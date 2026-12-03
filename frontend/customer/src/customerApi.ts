@@ -155,7 +155,7 @@ export function customerApi(accessToken: string, onExpired: () => void) {
     transactions: (id: number, signal?: AbortSignal) => allPages<ApiTransaction>(incident(id) + '/available-transactions', signal),
     evidence: (id: number, signal?: AbortSignal) => get<ApiEvidence[]>(incident(id) + '/evidences', undefined, signal),
     upload: (id: number, file: Blob, filename: string, documentType: string, types: ApplicationType[],
-      options?: { supplementRequestId?: number; purpose?: 'AMENDMENT' }) => {
+      options?: { supplementRequestId?: number; purpose?: 'AMENDMENT' | 'ADDITIONAL_EVIDENCE' }) => {
       const form = new FormData()
       form.append('file', file, filename)
       form.append('documentType', documentType)
@@ -194,7 +194,9 @@ export function customerApiMessage(error: unknown) {
     case 401: return '로그인이 만료됐어요. 다시 로그인해 주세요.'
     case 403: return '이 정보에 접근할 권한이 없어요.'
     case 404: return '신청 정보를 찾을 수 없어요.'
-    case 409: return '신청 내용이 변경됐어요. 목록에서 다시 열어 최신 정보를 확인해 주세요.'
+    case 409: return error.response.data?.code === 'ADDITIONAL_EVIDENCE_NOT_ALLOWED'
+      ? '접수 후 진행 중인 신청에 추가 증빙을 첨부할 수 있어요. 신청 상세를 다시 열어 상태를 확인해 주세요.'
+      : '신청 내용이 변경됐어요. 목록에서 다시 열어 최신 정보를 확인해 주세요.'
     case 413: return '서버에서 허용하는 파일 용량을 넘었어요.'
     default: return '서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.'
   }

@@ -460,7 +460,8 @@ export function DocumentSubmissionFlow({
         </section>
         {api && remoteId !== undefined && !hasPriorSubmission && (
           <section className="space-y-3 rounded-xl border border-[#e0e8ef] p-4">
-            <h3 className="text-sm font-bold">추가 증빙</h3>
+            <h3 className="text-sm font-bold">신청 서류 첨부</h3>
+            <p className={mutedText}>이번 신청에 필요한 서류를 첨부해 주세요.</p>
             {extraFiles.map((item) => <div key={item.evidenceFileId} className="flex items-center justify-between gap-2 break-all text-sm">
               <span>{item.originalName}</span>
               <button type="button" className="min-h-11 shrink-0 font-semibold text-[#0864ba]"
@@ -493,8 +494,8 @@ export function DocumentSubmissionFlow({
           {[...item.reasons, ...item.notices].map(({ message }) => <p key={message}>{message}</p>)}
         </div>)}
         <section className="space-y-2">
-          <h3 className="font-bold text-[#203b57]">추가 자료</h3>
-          <p className={mutedText}>진술조서나 이체확인증을 요청받았다면 해당 신청에 첨부해 주세요.</p>
+          <h3 className="font-bold text-[#203b57]">보완 요청 서류 제출</h3>
+          <p className={mutedText}>담당자에게 보완 요청을 받은 경우, 해당 신청에 요청받은 서류를 제출해 주세요.</p>
           {unsigned.map((procedure) => (
             <div key={procedure} className="flex flex-wrap items-center gap-2">
               <button
