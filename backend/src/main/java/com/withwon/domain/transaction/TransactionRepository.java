@@ -27,7 +27,7 @@ public interface TransactionRepository extends JpaRepository<BankTransaction, Lo
                             SELECT 1 FROM incident_transactions selected
                             WHERE selected.incident_id <> :incidentId
                               AND selected.reserved_transaction_id = t.id
-                        ) THEN TRUE ELSE FALSE END AS selectable
+                        ) THEN 1 ELSE 0 END AS selectable
             FROM transactions t
             JOIN accounts a ON a.id = t.account_id
             WHERE a.customer_id = :customerId
