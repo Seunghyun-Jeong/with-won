@@ -1,0 +1,194 @@
+import axios from 'axios'
+import type { CustomerContact } from './customerProfile'
+
+export type ApplicationType = 'REFUND' | 'COMPENSATION'
+export type ApiApplication = { applicationId: number; applicationType: string; status: string; version: number }
+export type ApiIncident = {
+  incidentId: number
+  incidentNumber: string
+  incidentStatus: string
+  version: number
+  createdAt: string
+  submittedAt: string | null
+}
+export type ApiIncidentDraft = Pick<ApiIncident, 'incidentId' | 'version'> & { applications: ApiApplication[] }
+export type ApiEvidence = {
+  evidenceFileId: number
+  evidenceVersionId?: number
+  documentType: string
+  originalName: string | null
+  mimeType: string | null
+  sizeBytes: number | null
+}
+export type ApiCheckItem = {
+  itemCode: string
+  question: string
+  answerType: string
+  answerOptions: string | string[] | null
+  required: boolean
+  scope: string
+}
+export type ConsentForm = { consentType: 'PRIVACY' | 'EXTERNAL_AI' | 'SUBMISSION'; consentVersion: string; content: string }
+export type ApplicationConfig = { schemaVersion: string; checkItems: ApiCheckItem[]; consentForms: ConsentForm[] }
+export type ApiAccount = { accountId: number; accountNumber: string; balance: number }
+export type ApiTransaction = {
+  transactionId: number
+  amount: number
+  transactedAt: string
+  maskedRecipient: string | null
+  selectable: boolean
+  accountId: number
+  counterpartyBank: string | null
+}
+export type ApiFormVersion = {
+  formVersionId: number
+  applicationId: number
+  versionNo: number
+  versionType: string
+  formData: string
+  schemaVersion: string
+}
+export type ApiSupplement = {
+  supplementRequestId: number; refundTarget: boolean; compensationTarget: boolean
+  message: string; requiredItems: string; status: string; dueAt: string | null
+}
+export type ApiIncidentDetail = ApiIncident & {
+  applications: ApiApplication[]
+  customerProfile: { name: string; phone: string | null }
+  incidentDescription: string | null
+  consents: { consentType: string; policyVersion: string }[]
+  incidentTransactions: { transactionId: number; reviewStatus: string }[]
+  applicationFormVersions: ApiFormVersion[]
+  confirmedFormVersionId: number | null
+  supplementRequests: ApiSupplement[]
+  amendmentRequests: { amendmentRequestId: number; requestType: string; status: string; reason: string }[]
+  refundResults: { refundResultId: number; maskedAccountNumber: string; refundAmount: number; noticeDate: string }[]
+}
+export type ApiNotification = {
+  notificationId: number; incidentId: number | null; title: string; message: string; read: boolean; createdAt: string
+}
+export type ApiOutcome = {
+  applicationId: number; applicationType: string; status: string; message: string | null; amount: number | null
+}
+export type ReliefForm = {
+  applicant?: { name?: string; birthDate?: string; address?: string; phone?: string; email?: string; telephone?: string }
+  victimAccountTransfers?: {
+    financialInstitution: string; branch: string; assetType: string; accountInfo: string; holderName: string
+    transferredAt?: string; amount?: number; virtualAssetTypeAndQuantity?: string
+  }[]
+  fraudAccountDeposits?: {
+    financialInstitution: string; accountInfo: string; holderName: string; depositedAt?: string
+    amount?: number; virtualAssetTypeAndQuantity?: string
+  }[]
+  refundAssetAccount?: { financialInstitution: string; accountInfo: string; holderName: string }
+  applicationReason?: string
+  refundAccountNumber?: string
+}
+export type DraftRequest = {
+  version: number
+  applicationTypes?: ApplicationType[]
+  incidentDescription: string
+  reliefApplicationForm: ReliefForm
+  transactionSelectionMode: 'LEDGER' | 'EVIDENCE_ONLY'
+  transactionIds?: number[]
+  customerDraft: object
+  compensationForm?: {
+    firstRecognizedAt: string; incidentDescription: string; additionalNotes: string
+    schemaVersion: string; answers: { itemCode: string; answer: string }[]
+  }
+}
+type Page<T> = { content: T[]; totalPages: number }
+export type Precheck = { canProceed: boolean; evidences: {
+  evidenceFileId: number; status: string; canProceed: boolean
+  reasons: { message: string }[]; notices: { message: string }[]
+}[] }
+
+export function customerApi(accessToken: string, onExpired: () => void) {
+  const http = axios.create({
+    baseURL: '/api/v1/customer',
+    headers: { Authorization: `Bearer ${accessToken}` },
+    timeout: 20_000,
+  })
+  http.interceptors.response.use(undefined, (error: unknown) => {
+    if (axios.isAxiosError(error) && error.response?.status === 401) onExpired()
+    return Promise.reject(error)
+  })
+  const get = <T>(path: string, params?: object, signal?: AbortSignal) =>
+    http.get<T>(path, { params, signal }).then(({ data }) => data)
+  const write = <T>(method: 'POST' | 'PATCH' | 'DELETE', path: string, data?: unknown, key?: string, timeout?: number) =>
+    http.request<T>({ method, url: path, data, timeout, headers: key ? { 'Idempotency-Key': key } : undefined })
+      .then(({ data }) => data)
+  const incident = (id: number) => `/incidents/${id}`
+  async function allPages<T>(path: string, signal?: AbortSignal) {
+    const content: T[] = []
+    for (let page = 0; ; page++) {
+      const result = await get<Page<T>>(path, { page, size: 100 }, signal)
+      content.push(...result.content)
+      if (page + 1 >= result.totalPages) return content
+    }
+  }
+
+  return {
+    config: (signal?: AbortSignal) => get<ApplicationConfig>('/application-config', undefined, signal),
+    accounts: (signal?: AbortSignal) => get<ApiAccount[]>('/accounts', undefined, signal),
+    profile: (signal?: AbortSignal) => get<CustomerContact>('/profile', undefined, signal),
+    saveProfile: (contact: CustomerContact) => write<CustomerContact>('PATCH', '/profile', contact),
+    incidents: (signal?: AbortSignal) => allPages<ApiIncident>('/incidents', signal),
+    detail: (id: number, signal?: AbortSignal) => get<ApiIncidentDetail>(incident(id), undefined, signal),
+    results: (id: number, signal?: AbortSignal) => get<ApiOutcome[]>(incident(id) + '/results', undefined, signal),
+    create: (applicationTypes: ApplicationType[], key: string) =>
+      write<ApiIncidentDraft>('POST', '/incidents', { applicationTypes }, key),
+    save: (id: number, data: DraftRequest) => write<ApiIncidentDraft>('PATCH', incident(id) + '/draft', data),
+    addProcedure: (id: number, applicationType: ApplicationType, version: number) =>
+      write<ApiIncidentDraft>('PATCH', incident(id) + '/draft', { applicationTypes: [applicationType], version }),
+    deleteDraft: (id: number) => write<void>('DELETE', incident(id)),
+    consent: (id: number, forms: ConsentForm[]) => write<{ version: number }>('POST', incident(id) + '/consents', {
+      consents: forms.map(({ consentType, consentVersion }) => ({ consentType, consentVersion, agreed: true })),
+    }),
+    transactions: (id: number, signal?: AbortSignal) => allPages<ApiTransaction>(incident(id) + '/available-transactions', signal),
+    evidence: (id: number, signal?: AbortSignal) => get<ApiEvidence[]>(incident(id) + '/evidences', undefined, signal),
+    upload: (id: number, file: Blob, filename: string, documentType: string, types: ApplicationType[],
+      options?: { supplementRequestId?: number; purpose?: 'AMENDMENT' }) => {
+      const form = new FormData()
+      form.append('file', file, filename)
+      form.append('documentType', documentType)
+      form.append('refundTarget', String(types.includes('REFUND')))
+      form.append('compensationTarget', String(types.includes('COMPENSATION')))
+      if (options?.supplementRequestId) form.append('supplementRequestId', String(options.supplementRequestId))
+      if (options?.purpose) form.append('purpose', options.purpose)
+      return write<ApiEvidence>('POST', incident(id) + '/evidences', form, undefined, 120_000)
+    },
+    deleteEvidence: (id: number, evidenceId: number) => write<void>('DELETE', incident(id) + `/evidences/${evidenceId}`),
+    download: (id: number, evidenceId: number) => http
+      .get<Blob>(incident(id) + `/evidences/${evidenceId}/content`, { responseType: 'blob' }).then(({ data }) => data),
+    prechecks: (id: number, signal?: AbortSignal) => get<Precheck>(incident(id) + '/evidences/prechecks', undefined, signal),
+    submit: (id: number, ids: number[], version: number, consentVersion: string, key: string) =>
+      write<{ incidentNumber: string; submittedAt: string }>('POST', incident(id) + '/submit', {
+        applicationIds: ids, version, submissionConsent: { consentVersion, agreed: true },
+      }, key),
+    respond: (requestId: number, body: { version: number; message: string; evidenceVersionIds: number[];
+      applicationUpdates: { applicationId: number; compensationForm: ReliefForm }[] }, key: string) =>
+      write<void>('POST', `/supplement-requests/${requestId}/submissions`, body, key),
+    amend: (id: number, body: { version: number; amendmentType: string; applicationIds: number[];
+      reason: string; changes: object; evidenceVersionIds: number[] }, key: string) =>
+      write<void>('POST', incident(id) + '/amendment-requests', body, key),
+    notifications: (signal?: AbortSignal) => allPages<ApiNotification>('/notifications/page', signal),
+    readNotification: (id: number) => write<void>('PATCH', `/notifications/${id}/read`),
+    readAllNotifications: () => write<void>('PATCH', '/notifications/read-all'),
+  }
+}
+
+export type CustomerApi = ReturnType<typeof customerApi>
+
+export function customerApiMessage(error: unknown) {
+  if (!axios.isAxiosError(error)) return error instanceof Error ? error.message : '다시 시도해 주세요.'
+  switch (error.response?.status) {
+    case 400: return '필수 정보와 첨부 서류를 확인해 주세요.'
+    case 401: return '로그인이 만료됐어요. 다시 로그인해 주세요.'
+    case 403: return '이 정보에 접근할 권한이 없어요.'
+    case 404: return '신청 정보를 찾을 수 없어요.'
+    case 409: return '신청 내용이 변경됐어요. 목록에서 다시 열어 최신 정보를 확인해 주세요.'
+    case 413: return '서버에서 허용하는 파일 용량을 넘었어요.'
+    default: return '서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.'
+  }
+}

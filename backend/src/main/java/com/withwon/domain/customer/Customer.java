@@ -30,6 +30,15 @@ public class Customer {
     @Column(nullable = false, length = 20)
     private String phone;
 
+    @Column(length = 200)
+    private String email;
+
+    @Column(name = "home_telephone", length = 20)
+    private String homeTelephone;
+
+    @Column(name = "home_address", length = 200)
+    private String homeAddress;
+
     @Column(nullable = false)
     private boolean active;
 
@@ -64,6 +73,17 @@ public class Customer {
 
     public String getPhone() {
         return phone;
+    }
+
+    public String getEmail() { return email; }
+    public String getHomeTelephone() { return homeTelephone; }
+    public String getHomeAddress() { return homeAddress; }
+
+    public void updateContact(String phone, String email, String telephone, String address) {
+        this.phone = phone;
+        this.email = email;
+        this.homeTelephone = telephone;
+        this.homeAddress = address;
     }
 
     public boolean isActive() {

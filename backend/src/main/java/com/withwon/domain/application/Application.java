@@ -118,6 +118,10 @@ public class Application {
         this.status = "AWAITING_SUPPLEMENT";
     }
 
+    public void resumeAfterSupplement() {
+        if ("AWAITING_SUPPLEMENT".equals(this.status)) this.status = "REVIEW";
+    }
+
     // EMP-25: 철회 요청(직원-33)이 승인되면 해당 신청 절차만 끝난다(직원-34, 직원-44의 "철회(끝)").
     public void withdraw() {
         this.status = "WITHDRAWN";

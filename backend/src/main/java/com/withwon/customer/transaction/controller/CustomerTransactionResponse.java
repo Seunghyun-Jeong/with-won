@@ -10,7 +10,9 @@ public record CustomerTransactionResponse(
         BigDecimal amount,
         LocalDateTime transactedAt,
         String maskedRecipient,
-        boolean selectable) {
+        boolean selectable,
+        Long accountId,
+        String counterpartyBank) {
 
     public static CustomerTransactionResponse from(TransactionSearchProjection projection) {
         return new CustomerTransactionResponse(
@@ -18,6 +20,6 @@ public record CustomerTransactionResponse(
                 projection.getAmount(),
                 projection.getTransactedAt(),
                 projection.getMaskedRecipient(),
-                Boolean.TRUE.equals(projection.getSelectable()));
+                Boolean.TRUE.equals(projection.getSelectable()), projection.getAccountId(), projection.getCounterpartyBank());
     }
 }

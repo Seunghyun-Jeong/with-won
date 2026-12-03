@@ -53,6 +53,21 @@ export function FieldInput({
     </>
   )
 
+  if (item.checkbox) {
+    return <label data-document-field={item.key} className="flex min-h-11 items-start gap-2 rounded-lg border border-[#d6e2ee] p-3 text-sm">
+      <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-[#1975ce]" checked={value === '예'}
+        onChange={(event) => onChange(event.target.checked ? '예' : '아니오')} />
+      <span>{item.label}</span>
+    </label>
+  }
+
+  if (item.readOnly && (item.type === 'datetime-local' || item.type === 'date')) {
+    return <div data-document-field={item.key} className="space-y-1.5 text-sm">
+      {label}
+      <p className={inputStyle}>{value.replace('T', ' ')}</p>
+      {hint}
+    </div>
+  }
   if (question && item.choices) {
     return (
       <fieldset data-document-field={item.key} className="min-w-0 space-y-2 text-sm">

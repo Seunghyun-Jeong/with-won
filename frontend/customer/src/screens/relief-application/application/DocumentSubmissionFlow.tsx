@@ -1,7 +1,10 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import { useEffect, useRef, useState } from 'react'
-import { applicationProcedures, type Draft, type Procedure, type SaveApplicationDraft } from '@/application'
+import { applicationProcedures, store, type Draft, type Procedure, type SaveApplicationDraft } from '@/application'
 import { Icon } from '@/components/ui'
+import type { ApplicationApplicant } from '@/customerProfile'
+import { customerApiMessage, type ApiEvidence, type CustomerApi, type Precheck } from '@/customerApi'
+import { applicationTypes } from '@/customerApplication'
 import { useNavigation } from '@/navigation'
 import { ApplicationStepLayout, applicationButton } from './ApplicationStepLayout'
 import {
@@ -66,6 +69,9 @@ function ProcedureSign({
 }) {
   const [agreed, setAgreed] = useState<boolean[]>([])
   const [reviewed, setReviewed] = useState(false)
+  const [typedName, setTypedName] = useState('')
+  const signerName = typedName.trim()
+  const nameMismatch = signerName !== '' && signerName !== name
   const consents = requiredConsents[procedure]
 
   return (
@@ -111,17 +117,23 @@ function ProcedureSign({
             <span>서명할 신청인 성명</span>
             <input
               className={inputStyle}
-              value={name}
-              readOnly
+              autoComplete="off"
+              value={typedName}
+              onChange={(event) => setTypedName(event.target.value)}
+              aria-invalid={nameMismatch}
+              aria-describedby={nameMismatch ? `${procedure}-signer-error` : undefined}
             />
           </label>
+          {nameMismatch && (
+            <p id={`${procedure}-signer-error`} className="text-xs text-[#a23a19]">신청서의 성명과 같게 입력해 주세요.</p>
+          )}
           <button
             type="button"
             className={secondaryButton}
             disabled={
-              !name || !reviewed || !consents.every((_, index) => agreed[index])
+              !signerName || nameMismatch || !reviewed || !consents.every((_, index) => agreed[index])
             }
-            onClick={() => onSign({ name, signedAt: new Date().toISOString(), consents })}
+            onClick={() => onSign({ name: signerName, signedAt: new Date().toISOString(), consents })}
           >
             서명하기
           </button>
@@ -133,20 +145,24 @@ function ProcedureSign({
 
 export function DocumentSubmissionFlow({
   draft,
-  phone,
-  applicantName,
+  applicant,
   update,
   save,
   submitted,
   onSubmit,
+  busy,
+  submissionConsent,
+  api,
 }: {
   draft: Draft
-  phone: string
-  applicantName: string
+  applicant: ApplicationApplicant
   update: (value: Partial<Draft>) => void
   save: SaveApplicationDraft
   submitted: TestPackages
   onSubmit: (packages: TestPackages, transactionCount: number, total: number) => void
+  busy?: boolean
+  submissionConsent?: string
+  api?: CustomerApi
 }) {
   const { back, setModal } = useNavigation()
   const [editor, setEditor] = useState<Editor>()
@@ -154,11 +170,37 @@ export function DocumentSubmissionFlow({
   const [editorExit, setEditorExit] = useState(false)
   const [signatures, setSignatures] = useState<Partial<Record<Procedure, SavedSignature>>>({})
   const [revised, setRevised] = useState<Partial<Record<Procedure, boolean>>>({})
+  const [agreement, setAgreement] = useState('')
+  const [precheck, setPrecheck] = useState<Precheck>()
+  const [extraFiles, setExtraFiles] = useState<ApiEvidence[]>([])
+  const [file, setFile] = useState<File>()
+  const [extraType, setExtraType] = useState('EVIDENCE')
+  const [extraBusy, setExtraBusy] = useState(false)
+  const [extraError, setExtraError] = useState('')
   const [origin, setOrigin] = useState(8)
   const [selectedSupplement, setSelectedSupplement] = useState<SupplementName>('진술조서')
   const editorContent = useRef<HTMLDivElement>(null)
   const { step } = draft
   const documents = editingDocuments ?? draft.documents
+  const remoteId = draft.remote?.incidentId
+  const [filesChanged, setFilesChanged] = useState(0)
+  useEffect(() => {
+    if (!api || remoteId === undefined) return
+    const controller = new AbortController()
+    const client = api
+    function refresh() {
+      if (remoteId === undefined || document.visibilityState === 'hidden') return
+      client.prechecks(remoteId, controller.signal).then((report) => {
+        if (!controller.signal.aborted) setPrecheck(report)
+      }).catch(() => {})
+    }
+    api.evidence(remoteId, controller.signal).then((items) => {
+      if (!controller.signal.aborted) setExtraFiles(items.filter(({ documentType }) => !['ID_CARD', 'INCIDENT_CONFIRMATION'].includes(documentType)))
+    }).catch(() => {})
+    refresh()
+    const timer = window.setInterval(refresh, 4000)
+    return () => { controller.abort(); window.clearInterval(timer) }
+  }, [api, remoteId, filesChanged, draft.remote?.version])
   const { attachments } = documents
   const [checkedAttachments, setCheckedAttachments] = useState<{
     source: typeof attachments
@@ -182,16 +224,19 @@ export function DocumentSubmissionFlow({
     }
   }, [attachments])
 
-  const applicant = { applicantName, phone }
   const model = formModel({ ...draft, documents }, applicant)
   const hasPriorSubmission = Boolean(submitted.refund || submitted.compensation)
-  const unsigned = applicationProcedures.filter((procedure) => !submitted[procedure])
+  const unsigned = draft.procedures.filter((procedure) => !submitted[procedure])
   const nextProcedure = unsigned[0]
   const missingAttachments = checkedAttachments?.source === attachments ? checkedAttachments.missing : undefined
   const attachment = (key: AttachmentKey) =>
     missingAttachments?.includes(key) ? undefined : attachments[key]
   const readyForSign = Boolean(nextProcedure && missingAttachments?.length === 0 && model.canSubmit(nextProcedure))
   const canSign = (procedure: Procedure) => readyForSign && model.canSubmit(procedure)
+  const blockingPrecheck = precheck?.evidences.some(({ status }) => status === 'BLOCKED' || status === 'CHECKING')
+  const readyForServerSubmission = Boolean(submissionConsent && unsigned.length && missingAttachments?.length === 0
+    && model.ready('refund') && unsigned.every((procedure) => model.canSubmit(procedure)))
+  const agreementVersion = draft.remote ? JSON.stringify(unsigned.map(model.packet)) : ''
   const version = (procedure: Procedure) => JSON.stringify(model.packet(procedure))
   const validSignature = (procedure: Procedure) =>
     signatures[procedure]?.version === version(procedure) && canSign(procedure)
@@ -247,10 +292,11 @@ export function DocumentSubmissionFlow({
     else close(8, draft.documents)
   }
 
-  function saveEditor(destination?: number) {
-    if (!save({ ...draft, documents, step: destination ?? step }, destination === undefined)) return
-    if (destination === undefined) commitDocuments(documents)
-    else close(destination)
+  async function saveEditor(destination?: number) {
+    if (!await save({ ...draft, documents, step: destination ?? step }, destination === undefined)) return
+    const saved = draft.remote ? store.getState().application.documents : documents
+    if (destination === undefined) commitDocuments(saved)
+    else close(destination, saved)
   }
 
   function previous() {
@@ -260,11 +306,13 @@ export function DocumentSubmissionFlow({
   }
 
   function submit() {
-    if (!unsigned.length) return
+    if (!unsigned.length || busy || (draft.remote && (!readyForServerSubmission || agreement !== agreementVersion))) return
     const packages: TestPackages = {}
     const submittedAt = new Date().toISOString()
     for (const procedure of unsigned) {
-      const signature = validSignature(procedure)
+      const signature = draft.remote
+        ? { name: applicant.name, signedAt: submittedAt, consents: [submissionConsent ?? ''] }
+        : validSignature(procedure)
       if (!signature || submitted[procedure]) return
       packages[procedure] = {
         ...model.packet(procedure),
@@ -362,7 +410,8 @@ export function DocumentSubmissionFlow({
           </p>
         )}
         <section aria-label="제출 서류 목록" className="space-y-2">
-          {documentKeys.map((key) => {
+          {documentKeys.filter((key) => !draft.remote || unsigned.includes('compensation')
+            || (key !== 'compensation' && key !== 'questionnaire')).map((key) => {
             const state = status(key)
             const submittedAlready = state === '제출 완료'
             const issue = documentIssue(key)
@@ -409,6 +458,40 @@ export function DocumentSubmissionFlow({
             )
           })}
         </section>
+        {api && remoteId !== undefined && !hasPriorSubmission && (
+          <section className="space-y-3 rounded-xl border border-[#e0e8ef] p-4">
+            <h3 className="text-sm font-bold">추가 증빙</h3>
+            {extraFiles.map((item) => <div key={item.evidenceFileId} className="flex items-center justify-between gap-2 break-all text-sm">
+              <span>{item.originalName}</span>
+              <button type="button" className="min-h-11 shrink-0 font-semibold text-[#0864ba]"
+                disabled={busy || extraBusy} onClick={() => void changeExtra(() => api.deleteEvidence(remoteId, item.evidenceFileId))}>삭제</button>
+            </div>)}
+            <label className="block space-y-1 text-sm font-semibold">서류 종류
+              <select className={inputStyle} value={extraType} onChange={(event) => setExtraType(event.target.value)}>
+                <option value="EVIDENCE">기타 증빙</option>
+                <option value="RELIEF_APPLICATION">작성한 피해구제신청서</option>
+                <option value="TRANSFER_HISTORY">이체 내역</option>
+                <option value="CALL_RECORDING">통화 녹음</option>
+              </select>
+            </label>
+            <input type="file" key={filesChanged} aria-label="추가 증빙 파일" disabled={extraBusy}
+              accept=".jpg,.jpeg,.png,.pdf,.mp3,.wav,.m4a" onChange={(event) => setFile(event.target.files?.[0])} />
+            <button type="button" className={secondaryButton} disabled={!file || busy || extraBusy}
+              onClick={() => {
+                if (!file) return
+                void changeExtra(async () => {
+                  await api.upload(remoteId, file, file.name, extraType, unsigned.map((procedure) => applicationTypes[procedure]))
+                  setFile(undefined)
+                })
+              }}>{extraBusy ? '처리 중' : '첨부하기'}</button>
+            {extraError && <p role="alert" className="text-sm text-[#a23a19]">{extraError}</p>}
+          </section>
+        )}
+        {precheck?.evidences.map((item) => <div key={item.evidenceFileId} className="space-y-1 rounded-xl bg-[#f4f7fa] p-3 text-sm">
+          <p className="font-semibold">{item.status === 'CHECKING' ? '서류 사전 점검 중' : item.status === 'BLOCKED' ? '다시 첨부해 주세요'
+            : item.status === 'UNAVAILABLE' ? '담당자가 서류를 확인해요' : '서류 확인 결과'}</p>
+          {[...item.reasons, ...item.notices].map(({ message }) => <p key={message}>{message}</p>)}
+        </div>)}
         <section className="space-y-2">
           <h3 className="font-bold text-[#203b57]">추가 자료</h3>
           <p className={mutedText}>진술조서나 이체확인증을 요청받았다면 해당 신청에 첨부해 주세요.</p>
@@ -429,6 +512,20 @@ export function DocumentSubmissionFlow({
         </section>
       </div>
     )
+  }
+
+  async function changeExtra(action: () => Promise<void>) {
+    if (extraBusy || busy) return
+    setExtraBusy(true)
+    setExtraError('')
+    try {
+      await action()
+      setFilesChanged((value) => value + 1)
+    } catch (error) {
+      setExtraError(customerApiMessage(error))
+    } finally {
+      setExtraBusy(false)
+    }
   }
 
   function documentEditor(active: Editor) {
@@ -485,7 +582,8 @@ export function DocumentSubmissionFlow({
     return (
       <div className="space-y-3">
         {(['refund', 'compensation', 'questionnaire'] as const)
-          .filter((key) => !submitted[key === 'questionnaire' ? 'compensation' : key])
+          .filter((key) => !submitted[key === 'questionnaire' ? 'compensation' : key]
+            && (!draft.remote || key === 'refund' || unsigned.includes('compensation')))
           .map((key) => (
             <details key={key} className={card}>
               <summary className="cursor-pointer text-sm font-bold text-[#203b57]">
@@ -565,7 +663,7 @@ export function DocumentSubmissionFlow({
         </ul>
       )}
       <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2">
-        <button type="button" className={secondaryButton} onClick={() => saveEditor()}>
+        <button type="button" disabled={busy} className={secondaryButton} onClick={() => saveEditor()}>
           임시 저장
         </button>
         <button
@@ -576,6 +674,8 @@ export function DocumentSubmissionFlow({
             if (!canSaveEditor) return
             if (editor === 'questionnaire') {
               close(origin, { ...documents, questionnaireConfirmed: model.questionnaireVersion })
+            } else if (draft.remote && (editor === 'id' || editor === 'police') && !hasPriorSubmission) {
+              void saveEditor(origin)
             } else {
               close()
             }
@@ -589,25 +689,26 @@ export function DocumentSubmissionFlow({
     <button
       type="button"
       className={applicationButton}
-      disabled={!unsigned.length || !unsigned.every((procedure) => validSignature(procedure))}
+      disabled={busy || extraBusy || (draft.remote ? !readyForServerSubmission || agreement !== agreementVersion
+        : !unsigned.length || !unsigned.every((procedure) => validSignature(procedure)))}
       onClick={submit}
     >
-      제출
+      {busy ? '제출 확인 중' : '제출'}
     </button>
   ) : (
     <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2">
-      <button type="button" className={secondaryButton} onClick={() => save()}>
+      <button type="button" disabled={busy} className={secondaryButton} onClick={() => save()}>
         임시 저장
       </button>
       <button
         type="button"
         className={applicationButton}
-        disabled={!readyForSign}
+        disabled={busy || extraBusy || (draft.remote ? !readyForServerSubmission || Boolean(blockingPrecheck) : !readyForSign)}
         onClick={() => {
-          if (readyForSign) update({ step: step + 1 })
+          update({ step: step + 1 })
         }}
       >
-        {step === 8 ? '제출 서류 검토' : '동의 및 서명'}
+        {step === 8 ? '제출 서류 검토' : draft.remote ? '신청 동의' : '동의 및 서명'}
       </button>
     </div>
   )
@@ -616,7 +717,7 @@ export function DocumentSubmissionFlow({
     <ApplicationStepLayout
       step={step}
       screenKey={editor}
-      title={heading}
+      title={draft.remote && step === 10 ? '신청 내용을 확인하고 제출해 주세요' : heading}
       onBack={previous}
       onExit={editor ? exitEditor : () => setModal('exit')}
       footer={footer}
@@ -628,6 +729,12 @@ export function DocumentSubmissionFlow({
           documentList()
         ) : step === 9 ? (
           review()
+        ) : draft.remote ? (
+          <label className="flex items-start gap-3 rounded-xl border border-[#d9dee4] p-4 text-sm leading-relaxed">
+            <input type="checkbox" className={checkbox} disabled={busy}
+              checked={agreement === agreementVersion} onChange={(event) => setAgreement(event.target.checked ? agreementVersion : '')} />
+            <span>{submissionConsent}</span>
+          </label>
         ) : (
           <>
             <button type="button" className={secondaryButton} onClick={() => update({ step: 9 })}>
@@ -638,7 +745,7 @@ export function DocumentSubmissionFlow({
                 <ProcedureSign
                   key={procedure}
                   procedure={procedure}
-                  name={applicantName}
+                  name={applicant.name}
                   signature={validSignature(procedure)}
                   changed={Boolean(revised[procedure])}
                   onSign={(signature) =>
@@ -680,7 +787,7 @@ export function DocumentSubmissionFlow({
                 </button>
               </Dialog.Close>
             </div>
-            <button type="button" className={applicationButton} onClick={() => saveEditor(8)}>
+            <button type="button" disabled={busy} className={applicationButton} onClick={() => saveEditor(8)}>
               임시저장하고 종료
             </button>
             <button type="button" className={`${secondaryButton} w-full`} onClick={() => close(8, draft.documents)}>

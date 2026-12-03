@@ -16,6 +16,9 @@ type AllAccountsScreenProps = {
   balanceHidden: boolean
   setBalanceHidden: (hidden: boolean) => void
   notify: (message: string) => void
+  realAccounts?: DemoAccount[]
+  accountMessage?: string
+  onAccountRetry?: () => void
 }
 
 const accountGroups = [
@@ -26,7 +29,6 @@ const accountGroups = [
   total: group.accounts.reduce((sum, account) => sum + account.balance, 0),
 }))
 
-const totalBalance = accountGroups.reduce((sum, group) => sum + group.total, 0)
 const focus = 'focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#136bbb]'
 
 function AccountListCard({
@@ -89,8 +91,14 @@ function AccountListCard({
   )
 }
 
-export function AllAccountsScreen({ easy, balanceHidden, setBalanceHidden, notify }: AllAccountsScreenProps) {
+export function AllAccountsScreen({ easy, balanceHidden, setBalanceHidden, notify, realAccounts, accountMessage,
+  onAccountRetry }: AllAccountsScreenProps) {
   const [showOtherBanks, setShowOtherBanks] = useState(false)
+  const groups = realAccounts === undefined ? accountGroups : [{
+    id: 'customer-accounts', title: '우리은행 계좌', accounts: realAccounts,
+    total: realAccounts.reduce((sum, account) => sum + account.balance, 0),
+  }]
+  const totalBalance = groups.reduce((sum, group) => sum + group.total, 0)
 
   return (
     <ScreenLayout title="전체계좌조회" variant="menu" largeTitle={easy}>
@@ -116,6 +124,11 @@ export function AllAccountsScreen({ easy, balanceHidden, setBalanceHidden, notif
           <p className={`mt-4 rounded-2xl bg-[#f2f6fa] px-4 py-8 text-center text-[#526577] ${easy ? 'text-lg' : 'text-base'}`}>
             연결된 다른 금융 계좌가 없어요.
           </p>
+        ) : accountMessage ? (
+          <div role="status" className="mt-4 rounded-xl bg-[#edf5fd] p-4 text-sm">
+            {accountMessage}
+            {onAccountRetry && <button type="button" className="ml-2 min-h-11 font-semibold underline" onClick={onAccountRetry}>다시 조회</button>}
+          </div>
         ) : (
           <>
             <section aria-label="계좌 잔액 요약" className="mt-4 rounded-2xl bg-[#eaf3fb] p-4">
@@ -141,7 +154,7 @@ export function AllAccountsScreen({ easy, balanceHidden, setBalanceHidden, notif
             </section>
 
             <div role="group" aria-label="계좌 종류로 이동" className="mt-4 flex flex-wrap gap-2">
-              {accountGroups.map(({ id, title }) => (
+              {groups.map(({ id, title }) => (
                 <button
                   key={id}
                   type="button"
@@ -157,7 +170,7 @@ export function AllAccountsScreen({ easy, balanceHidden, setBalanceHidden, notif
               ))}
             </div>
 
-            {accountGroups.map(({ id, title, accounts, total }) => (
+            {groups.map(({ id, title, accounts, total }) => (
               <section key={id} id={id} aria-labelledby={`${id}-title`} className="mt-4 scroll-mt-3">
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-[#dce5ee] px-1 py-2">
                   <h2 id={`${id}-title`} className={`font-bold ${easy ? 'text-xl' : 'text-base'}`}>

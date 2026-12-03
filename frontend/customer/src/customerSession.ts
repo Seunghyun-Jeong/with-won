@@ -1,5 +1,5 @@
 import axios from 'axios'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 const api = axios.create({ baseURL: '/api/v1/auth', timeout: 10000 })
 const localAuthApi = axios.create({ baseURL: '/__withwon_local_auth', timeout: 10000 })
@@ -143,5 +143,13 @@ export function useCustomerSession() {
     if (session) await sessionApi(session.accessToken).post('/logout', null, { headers: authorization(session.accessToken) })
   }
 
-  return { checking, session, login, logout }
+  const expire = useCallback((accessToken: string) => {
+    setSession((current) => {
+      if (current?.accessToken !== accessToken) return current
+      storeToken(null)
+      return null
+    })
+  }, [])
+
+  return { checking, session, login, logout, expire }
 }

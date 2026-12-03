@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { applicationProcedures, procedureNames, type Procedure } from '@/application'
+import type { ApplicationConfig } from '@/customerApi'
 import { ApplicationStepLayout, applicationButton } from './ApplicationStepLayout'
 
 const consentDetails = [
@@ -10,19 +12,71 @@ const consentDetails = [
 
 export function ApplicationPrivacyConsentScreen({
   accepted,
+  config,
+  procedures,
+  busy,
+  locked,
   onContinue,
 }: {
   accepted: boolean
-  onContinue: () => void
+  config?: ApplicationConfig
+  procedures: readonly Procedure[]
+  busy?: boolean
+  locked?: boolean
+  onContinue: (procedures: readonly Procedure[]) => void
 }) {
   const [checked, setChecked] = useState(accepted)
+  const [selected, setSelected] = useState(procedures)
+  const [agreements, setAgreements] = useState<string[]>([])
+
+  if (config) {
+    const forms = config.consentForms.filter(({ consentType }) => consentType !== 'SUBMISSION')
+    return (
+      <ApplicationStepLayout step={2} title="신청 절차 및 정보 이용 동의" footer={
+        <button type="button" className={applicationButton}
+          disabled={busy || !selected.length || forms.length !== 2 || agreements.length !== forms.length}
+          onClick={() => onContinue(selected)}>
+          {busy ? '등록하고 있어요' : '동의하고 다음'}
+        </button>
+      }>
+        <fieldset disabled={busy || locked} className="space-y-2">
+          <legend className="mb-2 font-bold">신청할 절차</legend>
+          {applicationProcedures.map((procedure) => (
+            <label key={procedure} className="flex min-h-11 items-center gap-3 rounded-xl bg-[#edf5fd] px-4 py-2">
+              <input type="checkbox" checked={selected.includes(procedure)} onChange={(event) => {
+                const enabled = event.target.checked
+                setSelected((previous) => enabled ? [...previous, procedure] : previous.filter((item) => item !== procedure))
+              }} />
+              {procedureNames[procedure]}
+            </label>
+          ))}
+        </fieldset>
+        <fieldset disabled={busy} className="mt-6 space-y-3">
+          <legend className="mb-2 font-bold">필수 동의</legend>
+          {forms.map(({ consentType, consentVersion, content }) => (
+            <label key={consentType} className="block space-y-2 rounded-xl border border-[#d9dee4] p-4">
+              <span className="flex items-center gap-2 font-semibold">
+                <input type="checkbox" checked={agreements.includes(consentType)} onChange={(event) => {
+                  const agreed = event.target.checked
+                  setAgreements((previous) => agreed ? [...previous, consentType] : previous.filter((item) => item !== consentType))
+                }} />
+                {consentType === 'PRIVACY' ? '개인정보 수집·이용 동의' : '외부 AI 처리 동의'}
+              </span>
+              <span className="block text-sm leading-relaxed text-[#545d65]">{content}</span>
+              <span className="block text-xs text-[#545d65]">{consentVersion}</span>
+            </label>
+          ))}
+        </fieldset>
+      </ApplicationStepLayout>
+    )
+  }
 
   return (
     <ApplicationStepLayout
       step={2}
       title="개인정보 수집·이용 동의"
       footer={
-        <button type="button" className={applicationButton} disabled={!checked} onClick={onContinue}>
+        <button type="button" className={applicationButton} disabled={!checked} onClick={() => onContinue(procedures)}>
           다음
         </button>
       }

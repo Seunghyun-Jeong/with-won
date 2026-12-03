@@ -18,8 +18,12 @@ public record ReliefApplicationFormRequest(
             String birthDate,
             String address,
             String phone,
-            String email
+            String email,
+            String telephone
     ) {
+        public ApplicantProfile(String name, String birthDate, String address, String phone, String email) {
+            this(name, birthDate, address, phone, email, null);
+        }
     }
 
     public record TransferEntry(

@@ -22,6 +22,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -42,6 +43,8 @@ public class UploadPrecheckQueryService {
     private final ApplicationConsentRepository consents;
     private final AiEvidenceRepository evidences;
     private final AiJobRepository jobs;
+    @Value("${withwon.ai.job-queue.enabled:false}")
+    private boolean queueEnabled = true;
 
     public UploadPrecheckQueryService(IncidentRepository incidents, ApplicationConsentRepository consents,
             AiEvidenceRepository evidences, AiJobRepository jobs) {
@@ -67,6 +70,7 @@ public class UploadPrecheckQueryService {
             PrecheckVerdict verdict = consented ? verdict(version, jobByKey.get(readKey(version)), jobByKey.get(precheckKey(version)))
                     : verdict(PrecheckStatus.NOT_CONSENTED, PrecheckReason.NOT_CONSENTED,
                             "서류를 점검하려면 외부 AI 처리에 동의해 주세요.");
+            if (!queueEnabled && verdict.status() == PrecheckStatus.CHECKING) verdict = PrecheckVerdict.unavailable();
             items.add(new Item(version.getEvidenceFile().getId(), version.getId(), version.getEvidenceFile().getDocumentType(),
                     verdict.status(), verdict.status().canProceed(), verdict.reasons(), verdict.notices()));
         }

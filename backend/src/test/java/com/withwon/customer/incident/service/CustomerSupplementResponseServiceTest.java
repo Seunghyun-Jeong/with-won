@@ -47,6 +47,7 @@ class CustomerSupplementResponseServiceTest {
         supplementRequest = mock(SupplementRequest.class);
         when(supplementRequest.getIncidentId()).thenReturn(12L);
         when(supplementRequest.getIncidentVersion()).thenReturn(3L);
+        when(supplementRequest.getStatus()).thenReturn("SENT");
     }
 
     @Test
@@ -74,6 +75,8 @@ class CustomerSupplementResponseServiceTest {
 
         var application = mock(com.withwon.domain.application.Application.class);
         when(application.getId()).thenReturn(1L);
+        when(application.getApplicationType()).thenReturn("REFUND");
+        when(supplementRequest.isRefundTarget()).thenReturn(true);
         when(applicationRepository.findByIdAndIncident_Id(1L, 12L))
                 .thenReturn(Optional.of(application));
 
@@ -125,12 +128,12 @@ class CustomerSupplementResponseServiceTest {
     }
 
     @Test
-    void rejectsSubmissionWithoutApplicationUpdate() {
+    void rejectsSubmissionWithoutContent() {
         when(responseRepository.findByRequestKey("key-3")).thenReturn(Optional.empty());
         when(requestRepository.findByIdAndIncident_Customer_Id(55L, 7L))
                 .thenReturn(Optional.of(supplementRequest));
 
-        var request = new SupplementResponseRequest(List.of(), "message", List.of(), 3L);
+        var request = new SupplementResponseRequest(List.of(), "", List.of(), 3L);
 
         assertThrows(IllegalArgumentException.class,
                 () -> service.submitWithResult(7L, 55L, request, "key-3"));

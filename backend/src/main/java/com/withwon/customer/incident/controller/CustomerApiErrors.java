@@ -1,0 +1,32 @@
+package com.withwon.customer.incident.controller;
+
+import com.withwon.customer.evidence.controller.EvidenceDeletionNotAllowedException;
+import com.withwon.customer.evidence.controller.EvidenceNotFoundException;
+import com.withwon.domain.notification.NotificationNotFoundException;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+@RestControllerAdvice(basePackages = "com.withwon.customer")
+public class CustomerApiErrors {
+    @ExceptionHandler(IllegalArgumentException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    ErrorBody invalidRequest() {
+        return new ErrorBody("INVALID_CUSTOMER_REQUEST");
+    }
+
+    @ExceptionHandler({EvidenceNotFoundException.class, NotificationNotFoundException.class})
+    @ResponseStatus(HttpStatus.NOT_FOUND)
+    ErrorBody unavailable() {
+        return new ErrorBody("CUSTOMER_RESOURCE_NOT_FOUND");
+    }
+
+    @ExceptionHandler(EvidenceDeletionNotAllowedException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    ErrorBody evidenceConflict() {
+        return new ErrorBody("EVIDENCE_DELETION_NOT_ALLOWED");
+    }
+
+    record ErrorBody(String code) {}
+}

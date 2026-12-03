@@ -146,7 +146,8 @@ public class CustomerIncidentController {
                 .toList();
         var supplementRequests = includeAll || requestedIncludes.contains("SUPPLEMENTS")
                 ? customerIncidentService.findCustomerSupplementRequests(principal.userId(), incidentId)
-                .stream().map(CustomerIncidentSupplementResponse::from).toList()
+                .stream().filter(request -> !"DRAFT".equals(request.getStatus()))
+                .map(CustomerIncidentSupplementResponse::from).toList()
                 : java.util.List.<CustomerIncidentSupplementResponse>of();
         var amendmentRequests = includeAll || requestedIncludes.contains("AMENDMENTS")
                 ? customerIncidentService.findCustomerAmendmentRequests(principal.userId(), incidentId)
@@ -219,7 +220,8 @@ public class CustomerIncidentController {
                 (AuthSessionService.SessionPrincipal) authentication.getPrincipal();
         var updated = draftUpdateService.update(principal.userId(), incidentId, request);
         return ResponseEntity.ok(UpdateIncidentDraftResponse.from(
-                updated.incident(), updated.applications(), updated.savedAt()));
+                updated.incident(), updated.applications(), updated.savedAt(), updated.selectedCount(),
+                updated.selectedAmount().longValueExact(), updated.version()));
     }
 
     @org.springframework.web.bind.annotation.PostMapping(

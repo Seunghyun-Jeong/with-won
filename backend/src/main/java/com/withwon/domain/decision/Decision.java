@@ -116,6 +116,10 @@ public class Decision {
         return amount;
     }
 
+    public String getNoticeText() {
+        return noticeText;
+    }
+
     public String getRequestHash() {
         return requestHash;
     }

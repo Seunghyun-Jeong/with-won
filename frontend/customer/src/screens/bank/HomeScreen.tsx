@@ -4,7 +4,7 @@ import { ScreenLayout } from '@/components/ScreenLayout'
 import { Icon } from '@/components/ui'
 import { useNavigation } from '@/navigation'
 import accountCard from './AccountCard.module.scss'
-import { bankLogoPath, copyAccountNumber, stoppedAccount } from './demoAccounts'
+import { bankLogoPath, copyAccountNumber, stoppedAccount, type DemoAccount } from './demoAccounts'
 import { HomeNotices } from './HomeNotices'
 
 type HomeScreenProps = {
@@ -15,10 +15,16 @@ type HomeScreenProps = {
   balanceHidden: boolean
   setBalanceHidden: (hidden: boolean) => void
   notify: (message: string) => void
+  realAccount?: DemoAccount | null
+  accountMessage?: string
+  onAccountRetry?: () => void
+  onNotifications?: () => void
 }
 
-export function HomeScreen({ easy, signedIn, checkingSession, setEasy, balanceHidden, setBalanceHidden, notify }: HomeScreenProps) {
+export function HomeScreen({ easy, signedIn, checkingSession, setEasy, balanceHidden, setBalanceHidden, notify,
+  realAccount, accountMessage, onAccountRetry, onNotifications }: HomeScreenProps) {
   const { go } = useNavigation()
+  const account = realAccount === undefined ? stoppedAccount : realAccount
   const onApply = () => go('reliefSubmission')
   const onHistory = () => go('submissionHistory')
   const onAccounts = () => go('allAccounts')
@@ -76,6 +82,7 @@ export function HomeScreen({ easy, signedIn, checkingSession, setEasy, balanceHi
             ].map(([icon, label]) => (
               <button
                 key={label}
+                disabled={label === '자산·소비' && !signedIn}
                 onClick={() =>
                   label === '홈'
                     ? homeContent.current?.scrollTo({
@@ -84,9 +91,7 @@ export function HomeScreen({ easy, signedIn, checkingSession, setEasy, balanceHi
                           ? 'instant'
                           : 'smooth',
                       })
-                    : label === '자산·소비' && !signedIn
-                      ? go('login')
-                      : notify(`${label} 메뉴는 은행 홈 디자인 미리보기예요.`)
+                    : notify(`${label} 메뉴는 은행 홈 디자인 미리보기예요.`)
                 }
                 aria-current={label === '홈' ? 'page' : undefined}
                 className={`flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl text-center focus-visible:ring-2 focus-visible:ring-blue-600 ${textSize.small} ${label === '홈' ? 'font-bold text-[#008df7]' : 'text-[#414c54]'}`}
@@ -143,17 +148,17 @@ export function HomeScreen({ easy, signedIn, checkingSession, setEasy, balanceHi
             <button
               ref={noticeButton}
               aria-label={easy ? undefined : '알림 확인'}
-              aria-expanded={notice}
-              aria-controls="home-notices"
+              aria-expanded={onNotifications ? undefined : notice}
+              aria-controls={onNotifications ? undefined : 'home-notices'}
               className={`${control} relative`}
-              onClick={() => setNotice((n) => !n)}
+              onClick={onNotifications ?? (() => setNotice((n) => !n))}
             >
               {easy ? (
                 '알림'
               ) : (
                 <>
                   <Icon name="bell" size={25} />
-                  <span className="absolute right-1 top-2 h-1.5 w-1.5 rounded-full bg-red-500" />
+                  {!onNotifications && <span className="absolute right-1 top-2 h-1.5 w-1.5 rounded-full bg-red-500" />}
                 </>
               )}
             </button>
@@ -212,7 +217,7 @@ export function HomeScreen({ easy, signedIn, checkingSession, setEasy, balanceHi
         </div>
         {signedIn ? <>
         <section className="relative -mt-2 overflow-hidden rounded-[20px] bg-white">
-          <div className={`${accountCard.body} ${easy ? accountCard.easy : ''}`}>
+          {account ? <div className={`${accountCard.body} ${easy ? accountCard.easy : ''}`}>
             <div className={accountCard.header}>
               <img
                 src={bankLogoPath}
@@ -222,9 +227,9 @@ export function HomeScreen({ easy, signedIn, checkingSession, setEasy, balanceHi
                 className={accountCard.logo}
               />
               <h2 className={`${accountCard.title} ${easy ? 'text-xl min-[360px]:text-[22px]' : 'text-lg'}`}>
-                {stoppedAccount.title}
+                {account.title}
               </h2>
-              <span className={accountCard.badge}>{stoppedAccount.status}</span>
+              {account.status && <span className={accountCard.badge}>{account.status}</span>}
               <button
                 type="button"
                 aria-label="계좌 메뉴"
@@ -235,25 +240,28 @@ export function HomeScreen({ easy, signedIn, checkingSession, setEasy, balanceHi
               </button>
             </div>
             <div className={accountCard.number}>
-              <span>{stoppedAccount.number}</span>
+              <span>{account.number}</span>
               <button
                 type="button"
                 aria-label="계좌번호 복사"
                 className={accountCard.copy}
-                onClick={() => copyAccountNumber(stoppedAccount.number, notify)}
+                onClick={() => copyAccountNumber(account.number, notify)}
               >
                 <Icon name="copy" size={18} />
               </button>
             </div>
             <div className={accountCard.balance}>
               <p className={balanceHidden ? accountCard.hiddenBalance : accountCard.visibleBalance}>
-                {balanceHidden ? '잔액 숨김' : won(stoppedAccount.balance)}
+                {balanceHidden ? '잔액 숨김' : won(account.balance)}
               </p>
               <button type="button" disabled className={accountCard.transfer}>
                 이체
               </button>
             </div>
-          </div>
+          </div> : <div className="p-4 text-sm" role="status">
+            {accountMessage}
+            {onAccountRetry && <button type="button" className="ml-2 min-h-11 font-semibold underline" onClick={onAccountRetry}>다시 조회</button>}
+          </div>}
           <button
             onClick={onApply}
             className={`flex min-h-11 w-full items-center justify-center gap-1 bg-gradient-to-r from-[#288cf6] to-[#2994fb] px-2 py-3 font-bold tracking-[-0.5px] text-white focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white ${textSize.banner}`}

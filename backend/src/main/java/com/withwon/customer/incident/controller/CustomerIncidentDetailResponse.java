@@ -1,6 +1,7 @@
 package com.withwon.customer.incident.controller;
 
 import com.withwon.customer.intake.controller.CreatedApplicationResponse;
+import com.withwon.customer.application.config.CustomerConsentPolicy;
 import com.withwon.domain.evidence.DocumentType;
 import com.withwon.domain.incident.Incident;
 
@@ -59,10 +60,13 @@ public record CustomerIncidentDetailResponse(
         Set<String> submittedDocumentTypes = evidenceFiles.stream()
                 .map(item -> item.documentType())
                 .collect(java.util.stream.Collectors.toSet());
+        boolean electronicConsent = consents.stream().anyMatch(item -> CustomerConsentPolicy.PRIVACY.equals(item.consentType()));
         List<CustomerIncidentDocumentChecklistItem> documentChecklist =
                 REQUIRED_CUSTOMER_DOCUMENT_TYPES.stream()
                         .map(documentType -> new CustomerIncidentDocumentChecklistItem(
-                                documentType.name(), true, submittedDocumentTypes.contains(documentType.name())))
+                                documentType.name(), !electronicConsent || documentType != DocumentType.TRANSFER_HISTORY,
+                                submittedDocumentTypes.contains(documentType.name())
+                                        || (electronicConsent && documentType == DocumentType.PRIVACY_CONSENT)))
                         .toList();
         int totalRequiredDocuments = (int) documentChecklist.stream()
                 .filter(item -> item.required())
