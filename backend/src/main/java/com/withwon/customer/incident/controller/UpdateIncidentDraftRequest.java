@@ -13,6 +13,7 @@ public record UpdateIncidentDraftRequest(
         List<Long> transactionIds,
         CompensationForm compensationForm,
         Map<String, Object> customerDraft,
+        Long refundAccountSourceVersionId,
         @NotNull Long version
 ) {
 
@@ -23,11 +24,11 @@ public record UpdateIncidentDraftRequest(
     public UpdateIncidentDraftRequest(List<String> applicationTypes,
                                       String incidentDescription,
                                       Long version) {
-        this(applicationTypes, incidentDescription, null, null, null, null, null, version);
+        this(applicationTypes, incidentDescription, null, null, null, null, null, null, version);
     }
 
     public UpdateIncidentDraftRequest(List<String> applicationTypes, String incidentDescription,
                                       ReliefApplicationFormRequest form, Long version) {
-        this(applicationTypes, incidentDescription, form, null, null, null, null, version);
+        this(applicationTypes, incidentDescription, form, null, null, null, null, null, version);
     }
 }
