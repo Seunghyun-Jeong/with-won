@@ -23,7 +23,7 @@ export type AdditionalAnswers = {
   story: string
   directTransfer: 'yes' | 'no' | ''
 }
-export type AdditionalSubmission = AdditionalAnswers & { procedure: Procedure; submittedAt: string }
+export type AdditionalSubmission = AdditionalAnswers & { applicantName?: string; procedure: Procedure; submittedAt: string }
 export type SupplementSubmission = { file: CaseEvidence; note: string; submittedAt: string; requestId?: string }
 
 export function additionalApplicationReady(procedure: Procedure, answers: AdditionalAnswers) {
@@ -201,9 +201,9 @@ export function savedSupplement(
 
 const caseActivityKey = 'withwon-case-activity-v1'
 
-export function readCaseActivities(): Record<string, CaseActivity> {
+export function readCaseActivities(customerId: number): Record<string, CaseActivity> {
   try {
-    const data: unknown = JSON.parse(localStorage.getItem(caseActivityKey) ?? '{}')
+    const data: unknown = JSON.parse(localStorage.getItem(`${caseActivityKey}:${customerId}`) ?? '{}')
     if (data && typeof data === 'object' && !Array.isArray(data))
       return data as Record<string, CaseActivity>
   } catch {
@@ -212,8 +212,8 @@ export function readCaseActivities(): Record<string, CaseActivity> {
   return {}
 }
 
-export function saveCaseActivity(caseId: string, patch: Partial<CaseActivity>) {
-  const records = readCaseActivities()
+export function saveCaseActivity(customerId: number, caseId: string, patch: Partial<CaseActivity>) {
+  const records = readCaseActivities(customerId)
   const current = records[caseId]
   if (
     (current?.additional && (patch.additional || patch.draft))
@@ -221,14 +221,14 @@ export function saveCaseActivity(caseId: string, patch: Partial<CaseActivity>) {
     return records
   }
   const updated = { ...records, [caseId]: { ...current, ...patch } }
-  localStorage.setItem(caseActivityKey, JSON.stringify(updated))
+  localStorage.setItem(`${caseActivityKey}:${customerId}`, JSON.stringify(updated))
   return updated
 }
 
-export function saveCaseSupplement(item: ReliefCase, record: SupplementSubmission) {
-  const current = readCaseActivities()[item.id]
+export function saveCaseSupplement(customerId: number, item: ReliefCase, record: SupplementSubmission) {
+  const current = readCaseActivities(customerId)[item.id]
   if (!canSubmitSupplement(item, current)) return undefined
-  return saveCaseActivity(item.id, {
+  return saveCaseActivity(customerId, item.id, {
     previousSupplements: current?.supplement
       ? [...(current.previousSupplements ?? []), current.supplement]
       : current?.previousSupplements,

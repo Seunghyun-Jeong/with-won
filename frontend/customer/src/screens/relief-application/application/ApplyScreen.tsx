@@ -30,6 +30,7 @@ type ApplyScreenProps = {
   submitApplication: (packages: TestPackages, transactionCount: number, total: number) => void
   submitted: TestPackages
   phone: string
+  applicantName: string
 }
 
 const titles = [
@@ -106,6 +107,7 @@ export function ApplyScreen({
   submitApplication,
   submitted,
   phone,
+  applicantName,
 }: ApplyScreenProps) {
   const { back, setModal } = useNavigation()
   const [victimConfirmed, setVictimConfirmed] = useState(false)
@@ -120,7 +122,7 @@ export function ApplyScreen({
   const refundAccount = refundAccounts.find(({ number }) => number === draft.refundAccount)
   const { documents } = draft
   const applicant = [
-    ['이름', documents.values.name ?? demoApplicant.name],
+    ['이름', applicantName],
     ['생년월일', documents.values.birth ?? demoApplicant.birth],
     ['주소', documents.values.address ?? demoApplicant.address],
     ['연락처', documents.values.mobile ?? phone],
@@ -357,7 +359,7 @@ export function ApplyScreen({
   }
 
   if (step >= 8) {
-    return <DocumentSubmissionFlow draft={draft} phone={phone} update={update} save={save} submitted={submitted} onSubmit={submitApplication} />
+    return <DocumentSubmissionFlow draft={draft} phone={phone} applicantName={applicantName} update={update} save={save} submitted={submitted} onSubmit={submitApplication} />
   }
 
   return (

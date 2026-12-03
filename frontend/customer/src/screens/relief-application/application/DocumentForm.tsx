@@ -142,7 +142,8 @@ export function FieldInput({
           list={item.suggestions ? suggestionsId : undefined}
           value={item.calculated && value ? Number(value).toLocaleString('ko-KR') + '원' : value}
           disabled={item.bank || item.calculated}
-          required={!item.optional && !item.bank && !item.calculated}
+          readOnly={item.readOnly}
+          required={isRequiredInput(item)}
           onChange={(event) => onChange(event.target.value)}
         />
       )}
@@ -208,7 +209,7 @@ export function FormEditor({
               value={model.value(item)}
               onChange={(value) => onChange(item.key, value)}
               automatic={
-                item.calculated || (Boolean(model.defaults[item.key]) && !(item.key in revised))
+                item.calculated || item.readOnly || (Boolean(model.defaults[item.key]) && !(item.key in revised))
               }
               shared={model.shared(item).map((key) => documentNames[key])}
               question={title === '사고 관련 확인 사항'}

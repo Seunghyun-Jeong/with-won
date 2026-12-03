@@ -70,9 +70,11 @@ const focus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visi
 export function ReliefApplicationStartScreen({
   start,
   resume,
+  signedIn,
 }: {
   start: () => void
   resume?: () => void
+  signedIn: boolean
 }) {
   const { go } = useNavigation()
   const heading = useRef<HTMLHeadingElement>(null)
@@ -116,13 +118,13 @@ export function ReliefApplicationStartScreen({
               임시 저장한 신청 이어서 작성
             </button>
           )}
-          <button
+          {signedIn && <button
             type="button"
             onClick={() => go('submissionHistory')}
             className={`mx-auto min-h-11 rounded-lg px-3 text-sm font-semibold text-[#586572] underline underline-offset-4 ${focus}`}
           >
             신청내역 조회하기
-          </button>
+          </button>}
         </div>
       }
     >

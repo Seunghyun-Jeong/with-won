@@ -4,6 +4,7 @@ import { Icon } from './ui'
 
 type ScreenLayoutProps = {
   title?: string
+  onTitleClick?: () => void
   largeTitle?: boolean
   variant?: 'home' | 'menu' | 'submission'
   onBack?: () => void
@@ -16,7 +17,7 @@ type ScreenLayoutProps = {
   children: ReactNode
 }
 
-function Logo() {
+export function WithWonLogo() {
   return (
     <div className="inline-flex items-center gap-1 text-[23px] leading-none font-extrabold tracking-[-1.1px] text-[#082ca5]">
       <span className="relative h-7 w-[42px]" aria-hidden="true">
@@ -31,6 +32,7 @@ function Logo() {
 
 export function ScreenLayout({
   title,
+  onTitleClick,
   largeTitle,
   variant,
   onBack,
@@ -78,7 +80,7 @@ export function ScreenLayout({
           className={`relative z-20 shrink-0 border-b bg-inherit pt-[env(safe-area-inset-top)] ${isMenu || isSubmission ? 'border-[#edf0f2]' : 'border-[#cdddf5]'}`}
         >
           <div
-            className={`relative mx-auto flex items-center justify-center ${isMenu ? 'h-16 px-13' : isSubmission ? 'h-14 px-16' : 'h-16 px-16'}`}
+            className={`relative mx-auto flex items-center ${onTitleClick ? 'justify-start' : 'justify-center'} ${isMenu ? 'h-16 px-13' : isSubmission ? 'h-14 px-16' : 'h-16 px-16'}`}
           >
             <button
               type="button"
@@ -89,13 +91,17 @@ export function ScreenLayout({
               {backIcon ?? <Icon name="back" size={21} />}
             </button>
             {isSubmission ? (
-              <Logo />
+              <WithWonLogo />
             ) : (
               <h1
                 tabIndex={-1}
-                className={`min-w-0 text-center font-bold outline-none ${largeTitle ? 'text-xl leading-tight break-keep' : 'text-base'}`}
+                className={`min-w-0 font-bold outline-none ${onTitleClick ? (largeTitle ? 'text-2xl leading-tight' : 'text-xl') : `text-center ${largeTitle ? 'text-xl leading-tight break-keep' : 'text-base'}`}`}
               >
-                {title}
+                {onTitleClick ? (
+                  <button type="button" onClick={onTitleClick} className="block min-h-11 max-w-full truncate rounded-sm text-left underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4" title={title}>
+                    {title}
+                  </button>
+                ) : title}
               </h1>
             )}
             {headerAction}

@@ -4,16 +4,17 @@ import { secondary, Notice, Heading } from '@/components/ui'
 
 type DocumentPreviewScreenProps = {
   preview: string
+  applicantName: string
   zoom: number
   setZoom: Dispatch<SetStateAction<number>>
 }
 
-export function DocumentPreviewScreen({ preview, zoom, setZoom }: DocumentPreviewScreenProps) {
+export function DocumentPreviewScreen({ preview, applicantName, zoom, setZoom }: DocumentPreviewScreenProps) {
   return (
     <ScreenLayout title="증빙 원본 보기">
       <Heading title="증빙 원본" description={preview} />
       <Notice>
-        PDF 원본에 포함된 문서 미리보기 예시예요. 실제 개인정보나 업로드한 파일의 원본이 아닙니다.
+        증빙 서류 미리보기 예시예요.
       </Notice>
       <div className="mt-5 overflow-auto rounded-xl border border-[#cdddf5] bg-[#e2eaf5] p-5">
         <div className="min-h-72 origin-top bg-white p-6 shadow-sm" style={{ width: `${zoom}%` }}>
@@ -22,7 +23,7 @@ export function DocumentPreviewScreen({ preview, zoom, setZoom }: DocumentPrevie
           </h3>
           {[
             ['접수 유형', '보이스피싱 피해구제'],
-            ['신청인', '김○○'],
+            ['신청인', applicantName],
             ['신청 절차', '환급 · 자율배상'],
             ['첨부 증빙', '사건사고사실확인원 외'],
             ['제출일', '2026.11.25'],

@@ -9,13 +9,15 @@ import { HomeNotices } from './HomeNotices'
 
 type HomeScreenProps = {
   easy: boolean
+  signedIn: boolean
+  checkingSession: boolean
   setEasy: (easy: boolean) => void
   balanceHidden: boolean
   setBalanceHidden: (hidden: boolean) => void
   notify: (message: string) => void
 }
 
-export function HomeScreen({ easy, setEasy, balanceHidden, setBalanceHidden, notify }: HomeScreenProps) {
+export function HomeScreen({ easy, signedIn, checkingSession, setEasy, balanceHidden, setBalanceHidden, notify }: HomeScreenProps) {
   const { go } = useNavigation()
   const onApply = () => go('reliefSubmission')
   const onHistory = () => go('submissionHistory')
@@ -33,11 +35,11 @@ export function HomeScreen({ easy, setEasy, balanceHidden, setBalanceHidden, not
     ['나의 꾸준한 저축습관', '오늘부터 차곡차곡', '우리와 함께 시작해 보세요'],
   ]
   useEffect(() => {
-    if (!paused) {
+    if (signedIn && !paused) {
       const timer = setInterval(() => setSlide((s) => (s + 1) % promotions.length), 5000)
       return () => clearInterval(timer)
     }
-  }, [paused])
+  }, [paused, signedIn])
   const textSize = easy
     ? {
         small: 'text-base',
@@ -82,7 +84,9 @@ export function HomeScreen({ easy, setEasy, balanceHidden, setBalanceHidden, not
                           ? 'instant'
                           : 'smooth',
                       })
-                    : notify(`${label} 메뉴는 은행 홈 디자인 미리보기예요.`)
+                    : label === '자산·소비' && !signedIn
+                      ? go('login')
+                      : notify(`${label} 메뉴는 은행 홈 디자인 미리보기예요.`)
                 }
                 aria-current={label === '홈' ? 'page' : undefined}
                 className={`flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl text-center focus-visible:ring-2 focus-visible:ring-blue-600 ${textSize.small} ${label === '홈' ? 'font-bold text-[#008df7]' : 'text-[#414c54]'}`}
@@ -116,7 +120,7 @@ export function HomeScreen({ easy, setEasy, balanceHidden, setBalanceHidden, not
             </button>
           </div>
           <div className={`flex items-center gap-0.5 ${easy ? 'ml-auto' : ''}`}>
-            {!easy && (
+            {!easy && signedIn && (
               <button aria-label="내 지갑" className={control} onClick={onAccounts}>
                 <Icon name="wallet" size={26} />
               </button>
@@ -162,6 +166,8 @@ export function HomeScreen({ easy, setEasy, balanceHidden, setBalanceHidden, not
           <div id="home-notices" className="z-10 col-start-1 row-start-1 min-w-0 self-start">
             {notice && (
               <HomeNotices
+                key={signedIn ? 'customer' : 'guest'}
+                signedIn={signedIn}
                 onApply={onApply}
                 onClose={() => {
                   setNotice(false)
@@ -179,7 +185,7 @@ export function HomeScreen({ easy, setEasy, balanceHidden, setBalanceHidden, not
               className="block h-auto w-full"
             />
           </div>
-          <div className={`absolute inset-x-0 bottom-4 z-10 flex items-center justify-between gap-2 font-semibold text-[#626e78] ${textSize.body}`}>
+          {signedIn && <div className={`absolute inset-x-0 bottom-4 z-10 flex items-center justify-between gap-2 font-semibold text-[#626e78] ${textSize.body}`}>
             <button
               type="button"
               disabled
@@ -202,8 +208,9 @@ export function HomeScreen({ easy, setEasy, balanceHidden, setBalanceHidden, not
                 <span className="h-[15px] w-[15px] rounded-full bg-white" />
               </span>
             </button>
-          </div>
+          </div>}
         </div>
+        {signedIn ? <>
         <section className="relative -mt-2 overflow-hidden rounded-[20px] bg-white">
           <div className={`${accountCard.body} ${easy ? accountCard.easy : ''}`}>
             <div className={accountCard.header}>
@@ -265,83 +272,97 @@ export function HomeScreen({ easy, setEasy, balanceHidden, setBalanceHidden, not
         >
           전체계좌보기
         </button>
-        <section aria-labelledby="recommended-services-title" className="mt-6">
-          <h2 id="recommended-services-title" className={`mb-4 font-bold ${textSize.heading}`}>
-            추천서비스
-          </h2>
-          <div className="grid grid-cols-2 gap-3">
-            <button
-              onClick={onApply}
-              className={`rounded-2xl bg-white p-4 text-left font-bold break-keep shadow-sm ${textSize.body}`}
-            >
-              보이스피싱 피해구제
-              <small className={`mt-2 block font-normal text-[#596571] ${textSize.small}`}>
-                WithWon 신청하기
-              </small>
-            </button>
-            <button
-              onClick={onHistory}
-              className={`rounded-2xl bg-white p-4 text-left font-bold break-keep shadow-sm ${textSize.body}`}
-            >
-              내 신청 내역
-              <small className={`mt-2 block font-normal text-[#596571] ${textSize.small}`}>
-                제출 내역 확인하기
-              </small>
-            </button>
-          </div>
-        </section>
-        <section className="relative mt-6 min-h-[132px] overflow-hidden rounded-[20px] bg-gradient-to-r from-[#cff4dc] to-[#e5f5e4] px-6 py-6">
+        </> : (
           <button
-            className="relative z-10 block max-w-[75%] text-left"
-            onClick={
-              slide === 2 ? onApply : () => notify('실제 이벤트 참여는 제공되지 않는 미리보기예요.')
-            }
+            type="button"
+            disabled={checkingSession}
+            onClick={() => go('login')}
+            className={`relative -mt-2 block min-h-14 w-full rounded-[16px] bg-[#167ce2] px-4 py-3 font-bold text-white hover:bg-[#116ac4] focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 disabled:bg-[#587b9e] ${textSize.heading}`}
           >
-            <h3 className={`font-bold ${textSize.promotion}`}>
-              {promotions[slide][0]}
-              <br />
-              {promotions[slide][1]}
-            </h3>
-            <p className={`mt-2 text-[#536e60] ${textSize.body}`}>{promotions[slide][2]}</p>
+            {checkingSession ? '로그인 상태 확인 중' : '로그인'}
           </button>
-          <div className="absolute -right-1 top-5 h-24 w-28" aria-hidden="true">
-            <div className="absolute left-4 top-0 h-20 w-20 rounded-full border-[3px] border-white/90 bg-[radial-gradient(circle_at_30%_25%,#fff_0%,#e7fcff_35%,#adcac1_100%)] shadow-lg">
-              <span className="absolute bottom-3 left-5 h-8 w-5 -rotate-12 rounded-sm bg-[#f2aa41]" />
-              <span className="absolute bottom-3 right-3 h-5 w-6 rotate-12 rounded bg-[#ed5d48]" />
-              <span className="absolute left-7 top-5 h-3 w-3 rounded-full bg-[#ff7765]" />
-            </div>
-            <div className="absolute bottom-0 left-3 h-4 w-[86px] rounded-[50%] bg-gradient-to-b from-[#eef1f0] to-[#849691]" />
-          </div>
-          <div className="relative z-10 -mb-3 mt-2 flex justify-end gap-2">
-            <div className={`flex h-7 items-center rounded-full bg-white px-1 text-[#55626d] ${textSize.body}`}>
+        )}
+        {signedIn && (
+          <section aria-labelledby="recommended-services-title" className="mt-6">
+            <h2 id="recommended-services-title" className={`mb-4 font-bold ${textSize.heading}`}>
+              추천서비스
+            </h2>
+            <div className="grid grid-cols-2 gap-3">
               <button
-                aria-label="이전 이벤트"
-                onClick={() => setSlide((s) => (s + promotions.length - 1) % promotions.length)}
-                className="flex min-h-11 min-w-7 items-center justify-center"
+                onClick={onApply}
+                className={`rounded-2xl bg-white p-4 text-left font-bold break-keep shadow-sm ${textSize.body}`}
               >
-                <Icon name="back" size={15} />
+                보이스피싱 피해구제
+                <small className={`mt-2 block font-normal text-[#596571] ${textSize.small}`}>
+                  WithWon 신청하기
+                </small>
               </button>
-              <span>
-                {slide + 1} / {promotions.length}
-              </span>
               <button
-                aria-label="다음 이벤트"
-                onClick={() => setSlide((s) => (s + 1) % promotions.length)}
-                className="flex min-h-11 min-w-7 items-center justify-center"
+                onClick={onHistory}
+                className={`rounded-2xl bg-white p-4 text-left font-bold break-keep shadow-sm ${textSize.body}`}
               >
-                <Icon name="arrow" size={15} />
+                내 신청 내역
+                <small className={`mt-2 block font-normal text-[#596571] ${textSize.small}`}>
+                  제출 내역 확인하기
+                </small>
               </button>
             </div>
+          </section>
+        )}
+        {signedIn && (
+          <section className="relative mt-6 min-h-[132px] overflow-hidden rounded-[20px] bg-gradient-to-r from-[#cff4dc] to-[#e5f5e4] px-6 py-6">
             <button
-              aria-label={paused ? '이벤트 자동 재생' : '이벤트 일시 정지'}
-              aria-pressed={!paused}
-              onClick={() => setPaused((p) => !p)}
-              className={`flex h-7 min-h-7 min-w-7 items-center justify-center rounded-full bg-white font-bold text-[#55626d] ${textSize.small}`}
+              className="relative z-10 block max-w-[75%] text-left"
+              onClick={
+                slide === 2 ? onApply : () => notify('실제 이벤트 참여는 제공되지 않는 미리보기예요.')
+              }
             >
-              {paused ? 'Ⅱ' : 'Ⅱ'}
+              <h3 className={`font-bold ${textSize.promotion}`}>
+                {promotions[slide][0]}
+                <br />
+                {promotions[slide][1]}
+              </h3>
+              <p className={`mt-2 text-[#536e60] ${textSize.body}`}>{promotions[slide][2]}</p>
             </button>
-          </div>
-        </section>
+            <div className="absolute -right-1 top-5 h-24 w-28" aria-hidden="true">
+              <div className="absolute left-4 top-0 h-20 w-20 rounded-full border-[3px] border-white/90 bg-[radial-gradient(circle_at_30%_25%,#fff_0%,#e7fcff_35%,#adcac1_100%)] shadow-lg">
+                <span className="absolute bottom-3 left-5 h-8 w-5 -rotate-12 rounded-sm bg-[#f2aa41]" />
+                <span className="absolute bottom-3 right-3 h-5 w-6 rotate-12 rounded bg-[#ed5d48]" />
+                <span className="absolute left-7 top-5 h-3 w-3 rounded-full bg-[#ff7765]" />
+              </div>
+              <div className="absolute bottom-0 left-3 h-4 w-[86px] rounded-[50%] bg-gradient-to-b from-[#eef1f0] to-[#849691]" />
+            </div>
+            <div className="relative z-10 -mb-3 mt-2 flex justify-end gap-2">
+              <div className={`flex h-7 items-center rounded-full bg-white px-1 text-[#55626d] ${textSize.body}`}>
+                <button
+                  aria-label="이전 이벤트"
+                  onClick={() => setSlide((s) => (s + promotions.length - 1) % promotions.length)}
+                  className="flex min-h-11 min-w-7 items-center justify-center"
+                >
+                  <Icon name="back" size={15} />
+                </button>
+                <span>
+                  {slide + 1} / {promotions.length}
+                </span>
+                <button
+                  aria-label="다음 이벤트"
+                  onClick={() => setSlide((s) => (s + 1) % promotions.length)}
+                  className="flex min-h-11 min-w-7 items-center justify-center"
+                >
+                  <Icon name="arrow" size={15} />
+                </button>
+              </div>
+              <button
+                aria-label={paused ? '이벤트 자동 재생' : '이벤트 일시 정지'}
+                aria-pressed={!paused}
+                onClick={() => setPaused((p) => !p)}
+                className={`flex h-7 min-h-7 min-w-7 items-center justify-center rounded-full bg-white font-bold text-[#55626d] ${textSize.small}`}
+              >
+                {paused ? 'Ⅱ' : 'Ⅱ'}
+              </button>
+            </div>
+          </section>
+        )}
       </div>
     </ScreenLayout>
   )
