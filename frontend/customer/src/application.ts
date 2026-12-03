@@ -1,7 +1,7 @@
 import { configureStore, createSlice, type PayloadAction } from '@reduxjs/toolkit'
 import { demandAccounts, stoppedAccount } from './screens/bank/demoAccounts'
 import type { DocumentDraft, TestPackages } from './screens/relief-application/application/submissionDocuments'
-import type { ApiCheckItem } from './customerApi'
+import type { ApiCheckItem, RefundAccountDetails, RefundAccountHistoryEntry } from './customerApi'
 import type { CaseProgress } from './screens/relief-application/cases/caseHistory'
 
 export const procedureNames = {
@@ -14,12 +14,17 @@ export type Procedure = keyof typeof procedureNames
 export const applicationProcedures = ['refund', 'compensation'] as const satisfies readonly Procedure[]
 export const applicationProcedureLabel = applicationProcedures.map((id) => procedureNames[id]).join(' · ')
 
+export type RefundAccountSelection =
+  | { kind: 'manual'; account: RefundAccountDetails }
+  | { kind: 'history'; entry: RefundAccountHistoryEntry; account?: RefundAccountDetails }
+
 type Draft = {
   step: number
   privacyConsent: boolean
   procedures: readonly Procedure[]
   debitAccount: string
   refundAccount: string
+  refundAccountSelection?: RefundAccountSelection
   transactions: number[]
   occurrenceDate: string
   incident: string
@@ -139,6 +144,7 @@ function restoreDraft(saved: Partial<Draft> & { files?: Record<string, string> }
     privacyConsent: saved.privacyConsent === true,
     debitAccount: saved.debitAccount ?? transactions[saved.transactions?.[0] ?? -1]?.account ?? '',
     refundAccount: saved.refundAccount ?? '',
+    refundAccountSelection: saved.refundAccountSelection,
     transactions: saved.transactions ?? [],
     occurrenceDate: saved.occurrenceDate ?? '',
     incident: !saved.documents && saved.incident === '2026-11-18T14:40' && !saved.story

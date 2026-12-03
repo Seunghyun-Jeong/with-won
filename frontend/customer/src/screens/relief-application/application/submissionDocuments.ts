@@ -212,6 +212,12 @@ export function formModel(draft: Draft, applicant: ApplicationApplicant) {
   const rawAwareness = doc.values.incident ?? doc.earlier.incident ?? draft.incident
   const awarenessDate = rawAwareness.slice(0, 10)
   const legacyTime = rawAwareness.match(/[T ](\d{2}:\d{2})(?::.*)?$/)?.[1] ?? ''
+  const selection = draft.refundAccountSelection
+  const refundFields: Record<string, string> | undefined = selection && {
+    refundBank: selection.account?.financialInstitution.trim() ?? (selection.kind === 'history' ? selection.entry.financialInstitution : ''),
+    refundAccount: selection.account?.accountInfo.trim() ?? '',
+    refundOwner: selection.account?.holderName.trim() ?? '',
+  }
   const asset = field('asset', '자산종류', {
     suggestions: ['원화', '가상자산'],
     readOnly: Boolean(draft.remote),
@@ -242,7 +248,7 @@ export function formModel(draft: Draft, applicant: ApplicationApplicant) {
   if (isOwnAccount(doc.values.debitAccount ?? defaults.debitAccount, doc.values.debitBank ?? defaults.debitBank)) {
     customerNameFields.add('debitOwner')
   }
-  if (isOwnAccount(doc.values.refundAccount ?? defaults.refundAccount, doc.values.refundBank ?? defaults.refundBank)) {
+  if (!refundFields && isOwnAccount(doc.values.refundAccount ?? defaults.refundAccount, doc.values.refundBank ?? defaults.refundBank)) {
     customerNameFields.add('refundOwner')
   }
   const transactionFields = selected.map((entry, index) => {
@@ -295,6 +301,7 @@ export function formModel(draft: Draft, applicant: ApplicationApplicant) {
   })
   const value = (item: Field) => {
     if (item.bank) return ''
+    if (refundFields && Object.prototype.hasOwnProperty.call(refundFields, item.key)) return refundFields[item.key]
     if (customerNameFields.has(item.key)) return applicant.name
     if (item.key === 'incident') return awarenessDate
     if (draft.remote && item.readOnly) return defaults[item.key] ?? ''
@@ -387,9 +394,9 @@ export function formModel(draft: Draft, applicant: ApplicationApplicant) {
       {
         title: '피해환급자산 입금·이전 계좌등',
         fields: [
-          field('refundBank', '금융회사등'),
-          field('refundAccount', '계좌번호 또는 계정정보'),
-          field('refundOwner', '명의인', { readOnly: customerNameFields.has('refundOwner') }),
+          field('refundBank', '금융회사등', { readOnly: Boolean(refundFields) }),
+          field('refundAccount', '계좌번호 또는 계정정보', { readOnly: Boolean(refundFields) }),
+          field('refundOwner', '명의인', { readOnly: Boolean(refundFields) || customerNameFields.has('refundOwner') }),
         ],
       },
       {

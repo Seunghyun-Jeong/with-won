@@ -1,13 +1,14 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import {
   selectedTransactions,
   transactions,
   won,
   type Draft,
+  type RefundAccountSelection,
   type SaveApplicationDraft,
 } from '@/application'
 import type { ApplicationApplicant } from '@/customerProfile'
-import type { ApiAccount, ApplicationConfig, CustomerApi } from '@/customerApi'
+import type { ApiAccount, ApplicationConfig, CustomerApi, RefundAccountDetails, RefundAccountHistoryEntry } from '@/customerApi'
 import type { Procedure } from '@/application'
 import { useNavigation } from '@/navigation'
 import { demandAccounts, type DemoAccount } from '@/screens/bank/demoAccounts'
@@ -45,7 +46,7 @@ const titles = [
   '피해 거래를 선택해 주세요',
   '사기이용계좌와 피해자 정보를 확인해 주세요',
   '피해 경위를 작성해 주세요',
-  '환급받을 계좌를 선택해 주세요',
+  '환급받을 계좌를 입력하거나 선택해 주세요',
 ]
 
 const panel = 'rounded-xl bg-[#f4f5f7] p-4'
@@ -58,6 +59,12 @@ const field =
 const choiceCard =
   'flex items-center gap-3 rounded-[10px] border-2 border-[#d9dee4] bg-white px-3.5 py-3 has-checked:border-[#2086e7] has-checked:bg-[#edf5fd]'
 const refundAccounts = demandAccounts.filter((account) => !account.status)
+const emptyRefundAccount: RefundAccountDetails = { financialInstitution: '', accountInfo: '', holderName: '' }
+const refundInputs = [
+  { key: 'financialInstitution', label: '금융기관', placeholder: '은행 이름', maxLength: 80 },
+  { key: 'accountInfo', label: '계좌번호', placeholder: '숫자와 하이픈 입력', maxLength: 40 },
+  { key: 'holderName', label: '예금주', placeholder: '예금주 이름', maxLength: 80 },
+] as const
 
 function Choice({
   name,
@@ -122,7 +129,22 @@ export function ApplyScreen({
 }: ApplyScreenProps) {
   const { back, setModal } = useNavigation()
   const [victimConfirmed, setVictimConfirmed] = useState(false)
+  const [history, setHistory] = useState<RefundAccountHistoryEntry[]>()
+  const [historyError, setHistoryError] = useState(false)
+  const [historyAttempt, setHistoryAttempt] = useState(0)
   const { step } = draft
+  useEffect(() => {
+    if (!api || step !== 7) return
+    const controller = new AbortController()
+    setHistory(undefined)
+    setHistoryError(false)
+    api.refundAccountHistory(controller.signal).then((entries) => {
+      if (!controller.signal.aborted) setHistory(entries)
+    }).catch(() => {
+      if (!controller.signal.aborted) setHistoryError(true)
+    })
+    return () => controller.abort()
+  }, [api, step, historyAttempt])
   const selected = selectedTransactions(draft)
   const total = selected.reduce((sum, entry) => sum + entry.amount, 0)
   const serverAccounts: DemoAccount[] | undefined = accounts?.map(({ accountNumber, balance }) => ({
@@ -136,6 +158,16 @@ export function ApplyScreen({
   const recipients = [...new Set(selected.map((entry) => entry.recipient))]
   const debitAccount = debitAccounts.find(({ number }) => number === draft.debitAccount)
   const refundAccount = payoutAccounts.find(({ number }) => number === draft.refundAccount)
+  const refundSelection = draft.refundAccountSelection
+  const manualAccount = refundSelection?.kind === 'manual' ? refundSelection.account : undefined
+  const validAccountNumber = /^\d+(?:[ -]\d+)*$/.test(manualAccount?.accountInfo.trim() ?? '')
+  const refundReady = refundSelection?.kind === 'history'
+    ? Boolean(api)
+    : manualAccount ? Boolean(manualAccount.financialInstitution.trim() && validAccountNumber && manualAccount.holderName.trim())
+      : Boolean(refundAccount)
+  const historyEntries = refundSelection?.kind === 'history' && !history?.some(
+    ({ sourceVersionId }) => sourceVersionId === refundSelection.entry.sourceVersionId,
+  ) ? [refundSelection.entry, ...(history ?? [])] : history ?? []
   const { documents } = draft
   const applicantDefaults = applicantFormValues(applicant, !draft.remote)
   const applicantValue = (key: keyof typeof applicantDefaults) =>
@@ -160,8 +192,18 @@ export function ApplyScreen({
     selected.length > 0,
     recipients.length > 0 && victimConfirmed,
     hasIncident,
-    !!refundAccount,
+    refundReady,
   ][step - 3]
+
+  function chooseRefundAccount(number: string, selection?: RefundAccountSelection) {
+    const values = { ...draft.documents.values }
+    const earlier = { ...draft.documents.earlier }
+    for (const key of ['refundBank', 'refundAccount', 'refundOwner']) {
+      delete values[key]
+      delete earlier[key]
+    }
+    update({ refundAccount: number, refundAccountSelection: selection, documents: { ...draft.documents, values, earlier } })
+  }
 
   function updateEarlier(key: string, value: string) {
     if (key === 'incident' && value === incident) return
@@ -351,20 +393,63 @@ export function ApplyScreen({
         )
       case 7:
         return (
-          <fieldset className="space-y-2.5">
-            <legend className={`mb-1 ${sectionTitle}`}>내 입금계좌</legend>
-            <p className={`mb-4 ${description}`}>피해환급금이 결정되면 선택한 계좌로 입금돼요.</p>
+          <fieldset className="space-y-2.5" disabled={busy}>
+            <legend className={`mb-1 ${sectionTitle}`}>환급받을 계좌</legend>
+            {payoutAccounts.length > 0 && <p className={description}>내 보유 계좌</p>}
             {payoutAccounts.map(({ title, number }) => (
               <Choice
                 key={number}
                 name="refund-account"
                 label={title}
-                checked={draft.refundAccount === number}
-                onChange={() => update({ refundAccount: number })}
+                checked={!refundSelection && draft.refundAccount === number}
+                onChange={() => chooseRefundAccount(number)}
               >
                 우리은행 {number}
               </Choice>
             ))}
+            {api && (
+              <div className="space-y-2.5">
+                <p className={description}>이전 신청에서 사용한 계좌</p>
+                {historyError && (
+                  <div className={description} role="status">
+                    이전 계좌를 불러오지 못했어요.{' '}
+                    <button type="button" className="font-semibold text-[#126ac0] underline"
+                      onClick={() => setHistoryAttempt((attempt) => attempt + 1)}>다시 시도</button>
+                  </div>
+                )}
+                {!historyError && !history && <p className={description} role="status">이전 계좌를 불러오는 중이에요.</p>}
+                {!historyError && history && historyEntries.length === 0 && <p className={description}>사용한 계좌가 없어요.</p>}
+                {historyEntries.map((entry) => (
+                  <Choice key={entry.sourceVersionId} name="refund-account" label={entry.financialInstitution}
+                    checked={refundSelection?.kind === 'history' && refundSelection.entry.sourceVersionId === entry.sourceVersionId}
+                    onChange={() => chooseRefundAccount('', { kind: 'history', entry })}>
+                    {entry.maskedAccountNumber}
+                  </Choice>
+                ))}
+              </div>
+            )}
+            <Choice name="refund-account" label="직접 입력" checked={Boolean(manualAccount)}
+              onChange={() => chooseRefundAccount('', { kind: 'manual', account: { ...emptyRefundAccount } })}>
+              다른 계좌로 환급받기
+            </Choice>
+            {manualAccount && (
+              <div className={`${panel} space-y-3`}>
+                {refundInputs.map(({ key, label, placeholder, maxLength }) => (
+                  <label key={key} className="block text-sm font-semibold">
+                    {label}
+                    <input type="text" className={field} value={manualAccount[key]} placeholder={placeholder}
+                      maxLength={maxLength} inputMode={key === 'accountInfo' ? 'tel' : undefined}
+                      onChange={(event) => update({
+                        refundAccountSelection: { kind: 'manual', account: { ...manualAccount, [key]: event.target.value } },
+                      })} />
+                  </label>
+                ))}
+                {!!manualAccount.accountInfo.trim() && !validAccountNumber && (
+                  <p className="text-sm text-[#a72533]" role="status">계좌번호는 숫자와 하이픈 또는 공백으로 입력해 주세요.</p>
+                )}
+                {api && <p className={description}>제출하면 다음 신청에서 이 계좌를 다시 선택할 수 있어요.</p>}
+              </div>
+            )}
           </fieldset>
         )
     }
@@ -409,7 +494,9 @@ export function ApplyScreen({
             type="button"
             className={applicationButton}
             disabled={busy || !stageReady}
-            onClick={() => {
+            onClick={async () => {
+              if (step === 7 && refundSelection?.kind === 'history' && !refundSelection.account &&
+                !await save(draft, false)) return
               if (step === 5) setVictimConfirmed(false)
               update({ step: step + 1 })
             }}

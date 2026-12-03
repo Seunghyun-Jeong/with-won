@@ -7,7 +7,7 @@ import { WorkspaceDialog } from './components/WorkspaceDialog'
 import { ScreenLayout } from './components/ScreenLayout'
 import { button } from './components/ui'
 import { customerApi, customerApiMessage, type ApiAccount, type ApiIncident, type ApplicationConfig } from './customerApi'
-import { applicationTypes, draftRequest, ledgerTransactions, procedureFor, restoreServerDraft, syncDraftEvidence } from './customerApplication'
+import { applicationTypes, draftRequest, latestDraftForm, ledgerTransactions, procedureFor, restoreServerDraft, syncDraftEvidence } from './customerApplication'
 import { defaultCustomerContact, readCustomerContact, type CustomerContact } from './customerProfile'
 import { useCustomerSession } from './customerSession'
 import { NavigationContext, type ModalId, type ScreenId } from './navigation'
@@ -336,6 +336,16 @@ function Workspace() {
         const saved = await api.save(remote.incidentId, draftRequest(updatedDraft, applicant, config, detail.incidentStatus !== 'DRAFT'))
         if (!current()) return
         update({ remote: { ...remote, version: saved.version }, documents: updatedDraft.documents })
+        const selection = updatedDraft.refundAccountSelection
+        if (selection?.kind === 'history' && !selection.account) {
+          const savedDetail = await api.detail(remote.incidentId)
+          if (!current()) return
+          const account = latestDraftForm(savedDetail)?.refundAssetAccount
+          if (savedDetail.version !== saved.version || !account?.accountInfo) {
+            throw new Error('환급계좌를 확인하지 못했어요. 다시 시도해 주세요.')
+          }
+          update({ refundAccountSelection: { ...selection, account } })
+        }
         if (showConfirmation) setToast('서버에 임시 저장했어요.')
       })
     }
