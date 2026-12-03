@@ -185,8 +185,8 @@ export const documentDescriptions: Record<DocumentKey, string> = {
   police: '필수 · 경찰 발급 서류 첨부',
 }
 
-export const applicantFormValues = ({ phone, email, telephone, address }: ApplicationApplicant, demo = true) => ({
-  birth: demo ? '1993-04-12' : '',
+export const applicantFormValues = ({ birthDate, phone, email, telephone, address }: ApplicationApplicant, demo = true) => ({
+  birth: birthDate || (demo ? '1993-04-12' : ''),
   mobile: phone,
   email,
   telephone,
@@ -214,11 +214,10 @@ export function formModel(draft: Draft, applicant: ApplicationApplicant) {
   const legacyTime = rawAwareness.match(/[T ](\d{2}:\d{2})(?::.*)?$/)?.[1] ?? ''
   const asset = field('asset', '자산종류', {
     suggestions: ['원화', '가상자산'],
-    readOnly: draft.remote && !draft.evidenceOnly,
+    readOnly: Boolean(draft.remote),
     hint: '가상자산을 입력하면 금액 대신 종류와 수량을 기재할 수 있어요.',
   })
   const defaults: Record<string, string> = {
-    ...applicantFormValues(applicant, !draft.remote),
     debitBank: draft.debitAccount ? '우리은행' : '',
     debitAccount: draft.debitAccount,
     asset: selected.length ? '원화' : '',
@@ -229,6 +228,7 @@ export function formModel(draft: Draft, applicant: ApplicationApplicant) {
     story: draft.story,
     notes: draft.notes,
     ...doc.earlier,
+    ...applicantFormValues(applicant, !draft.remote),
     incident: awarenessDate,
     incidentTime: legacyTime,
   }
@@ -371,7 +371,7 @@ export function formModel(draft: Draft, applicant: ApplicationApplicant) {
           email,
         ],
       },
-      ...(!draft.evidenceOnly ? [sourceAccount] : []),
+      sourceAccount,
       ...transactionFields.map(
         ({ count, bank, account, owner, incomingAt, incomingAmount, incomingAsset }) => ({
           title: `사기이용계좌등 입금·이전내역${transactionFields.length > 1 ? ` · 거래 ${count}` : ''}`,
@@ -410,11 +410,12 @@ export function formModel(draft: Draft, applicant: ApplicationApplicant) {
       },
     ],
     compensation: [
-      { title: '신청인', fields: draft.remote ? [name, { ...mobile, readOnly: true }] : [name, birth, mobile, email] },
+      { title: '신청인', fields: [name, birth, mobile, email] },
       {
         title: '피해 거래',
         fields: [
-          ...(!draft.evidenceOnly ? [{ ...debitAccount, readOnly: Boolean(draft.remote) }, total] : []),
+          { ...debitAccount, readOnly: Boolean(draft.remote) },
+          total,
           { ...occurrenceField, minDate: compensationStartDate },
           incidentField,
           { ...incidentTimeField, error: compensationTimeIssue },
@@ -506,7 +507,7 @@ export function formModel(draft: Draft, applicant: ApplicationApplicant) {
       isRequiredInput(item) && (item.validateOnSave ? invalid(item) : !value(item).trim()),
     ))
   const ready = (key: FormKey) =>
-    !missing(key).length && (key === 'questionnaire' || draft.evidenceOnly || selected.length > 0)
+    !missing(key).length && (key === 'questionnaire' || selected.length > 0)
   const questionnaireReady =
     ready('questionnaire') && doc.questionnaireConfirmed === questionnaireVersion
 

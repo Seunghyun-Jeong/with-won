@@ -89,7 +89,7 @@ export type DraftRequest = {
   applicationTypes?: ApplicationType[]
   incidentDescription: string
   reliefApplicationForm: ReliefForm
-  transactionSelectionMode: 'LEDGER' | 'EVIDENCE_ONLY'
+  transactionSelectionMode: 'LEDGER'
   transactionIds?: number[]
   customerDraft: object
   compensationForm?: {

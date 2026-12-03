@@ -1,4 +1,4 @@
-import { restoreDraft, selectedTransactions, type Draft, type Procedure, type Transaction } from './application'
+import { requireTransactionSelection, restoreDraft, selectedTransactions, type Draft, type Procedure, type Transaction } from './application'
 import type { ApiAccount, ApiIncidentDetail, ApiTransaction, ApplicationConfig, ApplicationType, CustomerApi, DraftRequest, ReliefForm } from './customerApi'
 import type { ApplicationApplicant } from './customerProfile'
 import { loadAttachment, saveAttachmentBlob } from './screens/relief-application/application/attachmentStore'
@@ -43,7 +43,7 @@ export function draftRequest(draft: Draft, applicant: ApplicationApplicant, conf
     version: remote.version,
     applicationTypes: followUp ? draft.procedures.map((procedure) => applicationTypes[procedure]) : undefined,
     incidentDescription: value('story'),
-    transactionSelectionMode: draft.evidenceOnly ? 'EVIDENCE_ONLY' : 'LEDGER',
+    transactionSelectionMode: 'LEDGER',
     transactionIds: followUp ? undefined : draft.transactions,
     customerDraft,
     reliefApplicationForm: {
@@ -123,12 +123,13 @@ export async function restoreServerDraft(api: CustomerApi, incident: ApiIncident
   draft.documents.submissionId ||= crypto.randomUUID()
   const ledger = ledgerTransactions(available, accounts)
   draft.transactions = selected
-  draft.debitAccount ||= ledger.find(({ id }) => id != null && selected.includes(id))?.account ?? ''
+  if (!accounts.some(({ accountNumber }) => accountNumber === draft.debitAccount)) {
+    draft.debitAccount = ledger.find(({ id, disabled }) => id != null && !disabled && selected.includes(id))?.account ?? ''
+  }
   if (!saved && incident.incidentStatus !== 'DRAFT') {
     const original = incident.applicationFormVersions.find(({ versionType }) => versionType === 'SUBMITTED')
     const form = original && JSON.parse(original.formData) as ReliefForm | undefined
     if (form) {
-      draft.evidenceOnly = selected.length === 0
       draft.refundAccount = form.refundAccountNumber ?? ''
       draft.story = form.applicationReason ?? ''
       draft.occurrenceDate = form.victimAccountTransfers?.[0]?.transferredAt?.slice(0, 10) ?? ''
@@ -155,5 +156,5 @@ export async function restoreServerDraft(api: CustomerApi, incident: ApiIncident
     }
   }
   draft.remote = { incidentId: incident.incidentId, version: incident.version, transactions: ledger, checkItems: config.checkItems }
-  return draft
+  return requireTransactionSelection(draft)
 }

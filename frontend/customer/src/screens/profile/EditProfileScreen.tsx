@@ -3,6 +3,7 @@ import { ScreenLayout } from '@/components/ScreenLayout'
 import { button, secondary } from '@/components/ui'
 import { formatPhone, phoneDigits, validContactEmail, type CustomerContact } from '@/customerProfile'
 import { useNavigation } from '@/navigation'
+import { koreaToday, validApplicationDate } from '@/screens/relief-application/application/applicationDates'
 
 type EditProfileScreenProps = {
   contact: CustomerContact
@@ -12,6 +13,7 @@ type EditProfileScreenProps = {
 
 const formId = 'customer-contact-form'
 const fields = [
+  { key: 'birthDate', label: '생년월일', type: 'date', autoComplete: 'bday' },
   { key: 'phone', label: '휴대폰번호', type: 'tel', autoComplete: 'section-mobile tel-national', placeholder: '010-1234-5678', maxLength: 24 },
   { key: 'email', label: '이메일', type: 'email', autoComplete: 'email', placeholder: 'name@example.com', maxLength: 200 },
   { key: 'telephone', label: '집전화번호', type: 'tel', autoComplete: 'section-home tel-national', placeholder: '02-123-4567', maxLength: 24 },
@@ -26,7 +28,9 @@ export function EditProfileScreen({ contact, onSave, server }: EditProfileScreen
   const phone = phoneDigits(values.phone)
   const telephone = phoneDigits(values.telephone)
   const email = values.email.trim()
+  const birthDate = values.birthDate ?? ''
   const errors = {
+    birthDate: birthDate && !validApplicationDate(birthDate, '1000-01-01') ? '생년월일을 확인해 주세요.' : '',
     phone: /^01[016789]\d{7,8}$/.test(phone) ? '' : '휴대폰번호를 확인해 주세요.',
     email: email && !validContactEmail(email) ? '이메일 주소를 확인해 주세요.' : '',
     telephone: telephone && !/^0(?:2|[3-6][1-5]|70|50[2-8])\d{7,8}$/.test(telephone)
@@ -49,7 +53,7 @@ export function EditProfileScreen({ contact, onSave, server }: EditProfileScreen
     }
     setSaving(true)
     try {
-      if (await onSave({ phone: formatPhone(phone), email, telephone: formatPhone(telephone), address: values.address.trim() })) back()
+      if (await onSave({ birthDate, phone: formatPhone(phone), email, telephone: formatPhone(telephone), address: values.address.trim() })) back()
     } finally {
       setSaving(false)
     }
@@ -74,7 +78,7 @@ export function EditProfileScreen({ contact, onSave, server }: EditProfileScreen
           {server ? '계정에 저장한 정보가 피해구제 서류 작성에 사용돼요.' : '이 브라우저에 저장한 정보가 피해구제 서류 작성에 사용돼요.'}
         </p>
         <form id={formId} noValidate onSubmit={save} className="mt-5 space-y-4 rounded-[18px] border border-[#dce6f2] bg-[#f6f9fe] p-4">
-          {fields.map(({ key, label, type, autoComplete, placeholder, maxLength }) => {
+          {fields.map(({ key, label, type, autoComplete, ...inputOptions }) => {
             const fieldId = `${formId}-${key}`
             const error = attempted ? errors[key] : ''
             return (
@@ -85,11 +89,12 @@ export function EditProfileScreen({ contact, onSave, server }: EditProfileScreen
                   name={key}
                   type={type}
                   autoComplete={autoComplete}
-                  placeholder={placeholder}
+                  {...inputOptions}
                   className={inputStyle}
-                  maxLength={maxLength}
+                  min={key === 'birthDate' ? '1000-01-01' : undefined}
+                  max={key === 'birthDate' ? koreaToday() : undefined}
                   required={key === 'phone'}
-                  value={values[key]}
+                  value={values[key] ?? ''}
                   onChange={(event) => update(key, event.target.value)}
                   aria-invalid={error ? true : undefined}
                   aria-describedby={error ? `${fieldId}-error` : undefined}

@@ -139,7 +139,7 @@ export function ApplyScreen({
   const { documents } = draft
   const applicantDefaults = applicantFormValues(applicant, !draft.remote)
   const applicantValue = (key: keyof typeof applicantDefaults) =>
-    (documents.values[key] ?? documents.earlier[key] ?? applicantDefaults[key]) || '미등록'
+    (documents.values[key] ?? applicantDefaults[key]) || '미등록'
   const victimDetails = [
     ['이름', applicant.name],
     ['생년월일', applicantValue('birth')],
@@ -158,7 +158,7 @@ export function ApplyScreen({
   const stageReady = [
     !!debitAccount,
     selected.length > 0,
-    (recipients.length > 0 || draft.evidenceOnly) && victimConfirmed,
+    recipients.length > 0 && victimConfirmed,
     hasIncident,
     !!refundAccount,
   ][step - 3]
@@ -411,7 +411,7 @@ export function ApplyScreen({
             disabled={busy || !stageReady}
             onClick={() => {
               if (step === 5) setVictimConfirmed(false)
-              update({ step: step + 1, ...(step === 4 ? { evidenceOnly: false } : {}) })
+              update({ step: step + 1 })
             }}
           >
             {step === 7 ? '서류 준비하기' : '다음'}
@@ -420,12 +420,6 @@ export function ApplyScreen({
       }
     >
       {renderStep()}
-      {draft.remote && (step === 3 || step === 4) && (
-        <button type="button" disabled={busy} className={`mt-5 min-h-11 text-sm font-bold text-[#126ac0] underline ${focus}`}
-          onClick={() => update({ evidenceOnly: true, transactions: [], step: 5 })}>
-          거래를 고르지 않고 증빙만으로 신청하기
-        </button>
-      )}
     </ApplicationStepLayout>
   )
 }

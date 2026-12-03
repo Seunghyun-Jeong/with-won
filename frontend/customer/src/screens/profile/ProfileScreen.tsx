@@ -14,6 +14,7 @@ export function ProfileScreen({ contact, name, loginId }: ProfileScreenProps) {
   const details = [
     ['이름', name],
     ['아이디', loginId],
+    ['생년월일', contact.birthDate?.replace(/-/g, '.')],
     ['휴대폰번호', maskMobile(contact.phone)],
     ['이메일', contact.email],
     ['집주소', contact.address],
