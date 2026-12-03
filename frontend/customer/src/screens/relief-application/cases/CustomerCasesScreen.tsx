@@ -140,8 +140,10 @@ export default function CustomerCasesScreen({ api, initialIncident, onResume, bu
       : version ? (shownForm ? <div className={historyCard}>
         <HistoryFacts rows={[
           ['신청인', shownForm.applicant?.name || '미등록'],
+          ['생년월일', shownForm.applicant?.birthDate || '미등록'],
           ['주소', shownForm.applicant?.address || '미등록'],
           ['휴대폰번호', shownForm.applicant?.phone || '미등록'],
+          ['집전화번호', shownForm.applicant?.telephone || '미등록'],
           ['이메일', shownForm.applicant?.email || '미등록'],
           ['신청 사유', shownForm.applicationReason || '미등록'],
           ['문서 버전', version.versionNo],
