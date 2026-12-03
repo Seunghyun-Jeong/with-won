@@ -24,7 +24,7 @@ export async function listEmployeeIncidents(filters: URLSearchParams, signal: Ab
   query.set("size", "100");
   const loadPage = (page: number) => {
     query.set("page", String(page));
-    return employeeRequest<EmployeeIncidentListResponse>(`employee/incidents?${query}`, { signal });
+    return employeeRequest<EmployeeIncidentListResponse>(`employee/incidents?${query}`, { signal, cache: "no-store" });
   };
   const first = await loadPage(0);
   const items = [...first.content];
@@ -33,6 +33,20 @@ export async function listEmployeeIncidents(filters: URLSearchParams, signal: Ab
     items.push(...next.content);
   }
   return { ...first, content: items };
+}
+
+export async function countMyEmployeeIncidents(signal: AbortSignal) {
+  const query = new URLSearchParams({ assignmentStatus: "ASSIGNED", sort: "id,asc" });
+  const data = await listEmployeeIncidents(query, signal);
+  return countAssignedToEmployee(data);
+}
+
+export function countAssignedToEmployee({ content, employeeProfile }: EmployeeIncidentListResponse) {
+  return content.filter(({ assignment }) => assignment.assignedEmployeeId === employeeProfile.employeeId).length;
+}
+
+export function assignEmployeeIncident(incidentId: string) {
+  return employeeRequest(`employee/incidents/${encodeURIComponent(incidentId)}/assign`, { method: "POST" });
 }
 
 export async function login(loginId: string, password: string) {

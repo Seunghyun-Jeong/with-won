@@ -28,7 +28,8 @@
   --surface: #fff;
   --canvas: #f2f7fc;
   --inset: #f3f7fc;
-  font-family: "Noto Sans KR", "Malgun Gothic", sans-serif;
+  --font-ui: Wooridaum, "Noto Sans KR", "Malgun Gothic", sans-serif;
+  font-family: var(--font-ui);
   color: var(--ink);
   background: var(--canvas);
 }

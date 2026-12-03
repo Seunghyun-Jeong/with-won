@@ -1,3 +1,5 @@
+"use client";
+
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { analysisHref, type AnalysisScreen } from "../../analysis-routes";
@@ -5,7 +7,7 @@ import { compensationApplicationHref } from "../../compensation-application-rout
 import { caseReviewHref } from "../../case-review-routes";
 import { damageReviewHref } from "../../damage-review-routes";
 import { Pill } from "../../incident-list";
-import { demoIncidents } from "../../incident-data";
+import { demoRowsForView, useDemoAssignedIds } from "../../demo-assignments";
 import { isDemo } from "../../employee-service";
 import { prototype } from "../../figma-links";
 import styles from "../../page.module.css";
@@ -45,8 +47,9 @@ export function IncidentDetail({ incidentId, reviewBackground = false, reportVer
     const screen = screens[node];
     return screen ? analysisHref(incidentId, screen) : prototype(node);
   };
+  const assignedIds = useDemoAssignedIds();
   const row = isDemo ? (reviewBackground ? completedCases.find(({ id }) => id === incidentId) : undefined)
-    ?? demoIncidents.mine.find(({ id }) => id === incidentId) : undefined;
+    ?? demoRowsForView("mine", assignedIds).find(({ id }) => id === incidentId) : undefined;
   const example = isDemo && incidentId === "125";
   const number = isDemo ? row?.number ?? "—" : "—";
   const received = isDemo ? row?.received.replaceAll("-", ".") ?? "—" : "—";
