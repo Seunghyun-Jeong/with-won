@@ -1,6 +1,7 @@
 import { configureStore, createSlice, type PayloadAction } from '@reduxjs/toolkit'
 import { demandAccounts, stoppedAccount } from './screens/bank/demoAccounts'
 import type { DocumentDraft, TestPackages } from './screens/relief-application/application/submissionDocuments'
+import type { ApiCheckItem } from './customerApi'
 import type { CaseProgress } from './screens/relief-application/cases/caseHistory'
 
 export const procedureNames = {
@@ -16,7 +17,7 @@ export const applicationProcedureLabel = applicationProcedures.map((id) => proce
 type Draft = {
   step: number
   privacyConsent: boolean
-  procedures: typeof applicationProcedures
+  procedures: readonly Procedure[]
   debitAccount: string
   refundAccount: string
   transactions: number[]
@@ -26,11 +27,14 @@ type Draft = {
   notes: string
   confirmed: boolean
   documents: DocumentDraft
+  remote?: { incidentId: number; version: number; transactions: Transaction[]; checkItems: ApiCheckItem[] }
+  evidenceOnly?: boolean
 }
 
 type Submission = {
   submittedAt: string | null
   receiptNumber?: string
+  incidentId?: number
   testPackages?: TestPackages
   progress?: Partial<CaseProgress>
   summary?: {
@@ -93,6 +97,7 @@ const steps = [
 ] as const
 
 type Transaction = {
+  id?: number
   amount: number
   time?: string
   date: string
@@ -128,7 +133,7 @@ function restoreDraft(saved: Partial<Draft> & { files?: Record<string, string> }
   return {
     ...initialDraft,
     ...saved,
-    procedures: applicationProcedures,
+    procedures: saved.procedures?.length ? saved.procedures : applicationProcedures,
     step: legacy && savedStep < 5 ? savedStep + 1 : Math.min(savedStep, saved.documents ? 9 : 8),
     privacyConsent: saved.privacyConsent === true,
     debitAccount: saved.debitAccount ?? transactions[saved.transactions?.[0] ?? -1]?.account ?? '',
@@ -144,14 +149,15 @@ function restoreDraft(saved: Partial<Draft> & { files?: Record<string, string> }
 }
 
 function selectedTransactions(draft: Draft) {
+  const entries = draft.remote?.transactions ?? transactions
   return draft.transactions
-    .map((index) => transactions[index])
-    .filter((entry) => entry?.account === draft.debitAccount && !entry.disabled)
+    .map((id) => draft.remote ? entries.find((entry) => entry.id === id) : entries[id])
+    .filter((entry): entry is Transaction => Boolean(entry && entry.account === draft.debitAccount && !entry.disabled))
 }
 
 const won = (amount: number) => `${amount.toLocaleString('ko-KR')}원`
 export const displayReceiptNumber = (number: string) => number.replace(/^WO-TEST-/, 'WO-')
-export type SaveApplicationDraft = (next?: Draft, showConfirmation?: boolean) => boolean
+export type SaveApplicationDraft = (next?: Draft, showConfirmation?: boolean) => Promise<boolean>
 
 function recentSubmissions(submissions: Submission[], now = new Date()) {
   const cutoff = new Date(now.getFullYear(), now.getMonth() - 6, 1)
@@ -175,4 +181,5 @@ export {
   recentSubmissions,
   type Draft,
   type Submission,
+  type Transaction,
 }

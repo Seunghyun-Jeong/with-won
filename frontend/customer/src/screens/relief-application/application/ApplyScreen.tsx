@@ -6,8 +6,11 @@ import {
   type Draft,
   type SaveApplicationDraft,
 } from '@/application'
+import type { ApplicationApplicant } from '@/customerProfile'
+import type { ApiAccount, ApplicationConfig, CustomerApi } from '@/customerApi'
+import type { Procedure } from '@/application'
 import { useNavigation } from '@/navigation'
-import { demandAccounts } from '@/screens/bank/demoAccounts'
+import { demandAccounts, type DemoAccount } from '@/screens/bank/demoAccounts'
 import { ApplicationPrivacyConsentScreen } from './ApplicationPrivacyConsentScreen'
 import { ApplicationStepLayout, applicationButton } from './ApplicationStepLayout'
 import { DocumentSubmissionFlow } from './DocumentSubmissionFlow'
@@ -21,7 +24,7 @@ import {
   earliestAwarenessDate,
   validApplicationDate,
 } from './applicationDates'
-import { demoApplicant, earlierFields, type TestPackages } from './submissionDocuments'
+import { applicantFormValues, earlierFields, type TestPackages } from './submissionDocuments'
 
 type ApplyScreenProps = {
   draft: Draft
@@ -29,8 +32,12 @@ type ApplyScreenProps = {
   save: SaveApplicationDraft
   submitApplication: (packages: TestPackages, transactionCount: number, total: number) => void
   submitted: TestPackages
-  phone: string
-  applicantName: string
+  applicant: ApplicationApplicant
+  accounts?: ApiAccount[]
+  config?: ApplicationConfig
+  onConsent?: (procedures: readonly Procedure[]) => void
+  busy?: boolean
+  api?: CustomerApi
 }
 
 const titles = [
@@ -106,26 +113,40 @@ export function ApplyScreen({
   save,
   submitApplication,
   submitted,
-  phone,
-  applicantName,
+  applicant,
+  accounts,
+  config,
+  onConsent,
+  busy,
+  api,
 }: ApplyScreenProps) {
   const { back, setModal } = useNavigation()
   const [victimConfirmed, setVictimConfirmed] = useState(false)
   const { step } = draft
   const selected = selectedTransactions(draft)
   const total = selected.reduce((sum, entry) => sum + entry.amount, 0)
-  const entries = transactions
-    .map((entry, index) => ({ entry, index }))
+  const serverAccounts: DemoAccount[] | undefined = accounts?.map(({ accountNumber, balance }) => ({
+    number: accountNumber, balance, title: '우리은행 계좌',
+  }))
+  const payoutAccounts = serverAccounts ?? refundAccounts
+  const debitAccounts = serverAccounts ?? demandAccounts
+  const entries = (draft.remote?.transactions ?? transactions)
+    .map((entry, index) => ({ entry, index: entry.id ?? index }))
     .filter(({ entry }) => entry.account === draft.debitAccount)
   const recipients = [...new Set(selected.map((entry) => entry.recipient))]
-  const debitAccount = demandAccounts.find(({ number }) => number === draft.debitAccount)
-  const refundAccount = refundAccounts.find(({ number }) => number === draft.refundAccount)
+  const debitAccount = debitAccounts.find(({ number }) => number === draft.debitAccount)
+  const refundAccount = payoutAccounts.find(({ number }) => number === draft.refundAccount)
   const { documents } = draft
-  const applicant = [
-    ['이름', applicantName],
-    ['생년월일', documents.values.birth ?? demoApplicant.birth],
-    ['주소', documents.values.address ?? demoApplicant.address],
-    ['연락처', documents.values.mobile ?? phone],
+  const applicantDefaults = applicantFormValues(applicant, !draft.remote)
+  const applicantValue = (key: keyof typeof applicantDefaults) =>
+    (documents.values[key] ?? documents.earlier[key] ?? applicantDefaults[key]) || '미등록'
+  const victimDetails = [
+    ['이름', applicant.name],
+    ['생년월일', applicantValue('birth')],
+    ['휴대폰번호', applicantValue('mobile')],
+    ['이메일', applicantValue('email')],
+    ['집전화번호', applicantValue('telephone')],
+    ['집주소', applicantValue('address')],
   ] as const
   const occurrenceDate = documents.values.occurrenceDate ?? documents.earlier.occurrenceDate ?? draft.occurrenceDate
   const incident = (documents.values.incident ?? documents.earlier.incident ?? draft.incident).slice(0, 10)
@@ -137,7 +158,7 @@ export function ApplyScreen({
   const stageReady = [
     !!debitAccount,
     selected.length > 0,
-    recipients.length > 0 && victimConfirmed,
+    (recipients.length > 0 || draft.evidenceOnly) && victimConfirmed,
     hasIncident,
     !!refundAccount,
   ][step - 3]
@@ -166,7 +187,7 @@ export function ApplyScreen({
         return (
           <fieldset className="space-y-2.5">
             <legend className={`mb-4 ${sectionTitle}`}>내 출금계좌</legend>
-            {demandAccounts.map(({ title, number, status }) => (
+            {debitAccounts.map(({ title, number, status }) => (
               <Choice
                 key={number}
                 name="debit-account"
@@ -249,7 +270,7 @@ export function ApplyScreen({
               <h3 id="victim-heading" className={sectionTitle}>피해자 정보</h3>
               <p className={description}>신청서에 들어갈 정보예요. 등록된 정보를 확인해 주세요.</p>
               <div className={panel}>
-                <DetailList items={applicant} />
+                <DetailList items={victimDetails} />
               </div>
               <label className={`${choiceCard} min-h-13`}>
                 <input
@@ -333,7 +354,7 @@ export function ApplyScreen({
           <fieldset className="space-y-2.5">
             <legend className={`mb-1 ${sectionTitle}`}>내 입금계좌</legend>
             <p className={`mb-4 ${description}`}>피해환급금이 결정되면 선택한 계좌로 입금돼요.</p>
-            {refundAccounts.map(({ title, number }) => (
+            {payoutAccounts.map(({ title, number }) => (
               <Choice
                 key={number}
                 name="refund-account"
@@ -353,13 +374,19 @@ export function ApplyScreen({
     return (
       <ApplicationPrivacyConsentScreen
         accepted={draft.privacyConsent}
-        onContinue={() => update({ privacyConsent: true, step: Math.max(3, step) })}
+        config={config}
+        procedures={draft.procedures}
+        busy={busy}
+        locked={Boolean(draft.remote)}
+        onContinue={onConsent ?? (() => update({ privacyConsent: true, step: Math.max(3, step) }))}
       />
     )
   }
 
   if (step >= 8) {
-    return <DocumentSubmissionFlow draft={draft} phone={phone} applicantName={applicantName} update={update} save={save} submitted={submitted} onSubmit={submitApplication} />
+    return <DocumentSubmissionFlow draft={draft} applicant={applicant} update={update} save={save}
+      submitted={submitted} onSubmit={submitApplication} busy={busy} api={api}
+      submissionConsent={config?.consentForms.find(({ consentType }) => consentType === 'SUBMISSION')?.content} />
   }
 
   return (
@@ -373,6 +400,7 @@ export function ApplyScreen({
           <button
             type="button"
             className={`min-h-13 rounded-[14px] border border-[#cbd9e7] bg-white px-3.5 py-2 text-sm font-bold whitespace-nowrap text-[#345071] hover:bg-[#f4f8fe] ${focus}`}
+            disabled={busy}
             onClick={() => save()}
           >
             임시 저장
@@ -380,10 +408,10 @@ export function ApplyScreen({
           <button
             type="button"
             className={applicationButton}
-            disabled={!stageReady}
+            disabled={busy || !stageReady}
             onClick={() => {
               if (step === 5) setVictimConfirmed(false)
-              update({ step: step + 1 })
+              update({ step: step + 1, ...(step === 4 ? { evidenceOnly: false } : {}) })
             }}
           >
             {step === 7 ? '서류 준비하기' : '다음'}
@@ -392,6 +420,12 @@ export function ApplyScreen({
       }
     >
       {renderStep()}
+      {draft.remote && (step === 3 || step === 4) && (
+        <button type="button" disabled={busy} className={`mt-5 min-h-11 text-sm font-bold text-[#126ac0] underline ${focus}`}
+          onClick={() => update({ evidenceOnly: true, transactions: [], step: 5 })}>
+          거래를 고르지 않고 증빙만으로 신청하기
+        </button>
+      )}
     </ApplicationStepLayout>
   )
 }

@@ -1,4 +1,6 @@
 import { type Draft, type Procedure, selectedTransactions } from '@/application'
+import { validContactEmail, type ApplicationApplicant } from '@/customerProfile'
+import type { ApiCheckItem } from '@/customerApi'
 import { demandAccounts } from '@/screens/bank/demoAccounts'
 import {
   awarenessDateHelp,
@@ -38,7 +40,7 @@ export const requiredAttachmentKeys = ['id', 'police'] as const
 export type AttachmentKey = (typeof requiredAttachmentKeys)[number]
 export type DocumentKey = keyof typeof documentNames
 export type FormKey = Procedure | 'questionnaire'
-export type Attachment = { id: string; name: string; size: number; kind: 'image' | 'pdf' }
+export type Attachment = { id: string; name: string; size: number; kind: 'image' | 'pdf'; evidenceFileId?: number }
 export const supplementNames = ['진술조서', '이체확인증', '기타 추가 자료'] as const
 export type SupplementName = (typeof supplementNames)[number]
 export type Supplements = Partial<Record<SupplementName, Attachment | null>>
@@ -93,6 +95,7 @@ export type Field = {
   bank?: boolean
   calculated?: boolean
   readOnly?: boolean
+  checkbox?: boolean
   choices?: readonly string[]
   suggestions?: readonly string[]
   hint?: string
@@ -182,12 +185,27 @@ export const documentDescriptions: Record<DocumentKey, string> = {
   police: '필수 · 경찰 발급 서류 첨부',
 }
 
-export const demoApplicant = {
-  birth: '1993-04-12',
-  address: '서울특별시 마포구 상암동',
+export const applicantFormValues = ({ phone, email, telephone, address }: ApplicationApplicant, demo = true) => ({
+  birth: demo ? '1993-04-12' : '',
+  mobile: phone,
+  email,
+  telephone,
+  address,
+})
+
+export const checkAnswers = { YES: '예', NO: '아니오', UNKNOWN: '모름', NA: '잃어버린 적 없음' } as const
+
+export function checkAnswerChoices(item: ApiCheckItem) {
+  let options = item.answerOptions
+  if (typeof options === 'string') {
+    try { options = JSON.parse(options) as string[] } catch { options = null }
+  }
+  const codes = Array.isArray(options) ? options : ['YES', 'NO', 'UNKNOWN']
+  return codes.filter((code): code is keyof typeof checkAnswers =>
+    Object.prototype.hasOwnProperty.call(checkAnswers, code)).map((code) => checkAnswers[code])
 }
 
-export function formModel(draft: Draft, { applicantName, phone }: { applicantName: string; phone: string }) {
+export function formModel(draft: Draft, applicant: ApplicationApplicant) {
   const doc = draft.documents
   const today = koreaToday()
   const selected = selectedTransactions(draft)
@@ -196,11 +214,11 @@ export function formModel(draft: Draft, { applicantName, phone }: { applicantNam
   const legacyTime = rawAwareness.match(/[T ](\d{2}:\d{2})(?::.*)?$/)?.[1] ?? ''
   const asset = field('asset', '자산종류', {
     suggestions: ['원화', '가상자산'],
+    readOnly: draft.remote && !draft.evidenceOnly,
     hint: '가상자산을 입력하면 금액 대신 종류와 수량을 기재할 수 있어요.',
   })
   const defaults: Record<string, string> = {
-    ...demoApplicant,
-    mobile: phone,
+    ...applicantFormValues(applicant, !draft.remote),
     debitBank: draft.debitAccount ? '우리은행' : '',
     debitAccount: draft.debitAccount,
     asset: selected.length ? '원화' : '',
@@ -214,8 +232,12 @@ export function formModel(draft: Draft, { applicantName, phone }: { applicantNam
     incident: awarenessDate,
     incidentTime: legacyTime,
   }
+  for (const item of draft.remote?.checkItems ?? []) {
+    if (item.answerType === 'CHECKBOX') defaults[item.itemCode] = '아니오'
+  }
   const isOwnAccount = (number: string, bank: string) => bank.trim() === '우리은행' &&
-    demandAccounts.some((account) => account.number.replace(/-/g, '') === number.replace(/[\s-]/g, ''))
+    (draft.remote ? [draft.debitAccount, draft.refundAccount].includes(number) && Boolean(number)
+      : demandAccounts.some((account) => account.number.replace(/-/g, '') === number.replace(/[\s-]/g, '')))
   const customerNameFields = new Set(['name'])
   if (isOwnAccount(doc.values.debitAccount ?? defaults.debitAccount, doc.values.debitBank ?? defaults.debitBank)) {
     customerNameFields.add('debitOwner')
@@ -233,11 +255,12 @@ export function formModel(draft: Draft, { applicantName, phone }: { applicantNam
       confirmTime: true,
       allowDateOnly: true,
       validateOnSave: true,
+      readOnly: Boolean(draft.remote),
       error: entered.length === 10 && validApplicationDate(entered, undefined, today)
         ? '거래내역에서 이체 시각을 확인해 주세요.'
         : undefined,
     })
-    const amount = field(prefix + 'amount', '송금·이체·이전 금액 (원)', { type: 'amount' })
+    const amount = field(prefix + 'amount', '송금·이체·이전 금액 (원)', { type: 'amount', readOnly: Boolean(draft.remote) })
     const receiver = `recipient.${entry.recipient.bank}.${entry.recipient.account}.`
     const bank = field(receiver + 'bank', '받는 금융회사등')
     const account = field(receiver + 'account', '받는 계좌번호 또는 계정정보', {
@@ -272,8 +295,9 @@ export function formModel(draft: Draft, { applicantName, phone }: { applicantNam
   })
   const value = (item: Field) => {
     if (item.bank) return ''
-    if (customerNameFields.has(item.key)) return applicantName
+    if (customerNameFields.has(item.key)) return applicant.name
     if (item.key === 'incident') return awarenessDate
+    if (draft.remote && item.readOnly) return defaults[item.key] ?? ''
     return doc.values[item.key] ?? defaults[item.key] ?? ''
   }
   const occurrence = value(occurrenceField)
@@ -341,13 +365,13 @@ export function formModel(draft: Draft, { applicantName, phone }: { applicantNam
         fields: [
           name,
           birth,
-          field('address', '주소'),
+          field('address', '주소', { type: 'textarea' }),
           field('telephone', '전화번호', { type: 'tel', optional: true }),
           mobile,
           email,
         ],
       },
-      sourceAccount,
+      ...(!draft.evidenceOnly ? [sourceAccount] : []),
       ...transactionFields.map(
         ({ count, bank, account, owner, incomingAt, incomingAmount, incomingAsset }) => ({
           title: `사기이용계좌등 입금·이전내역${transactionFields.length > 1 ? ` · 거래 ${count}` : ''}`,
@@ -386,12 +410,11 @@ export function formModel(draft: Draft, { applicantName, phone }: { applicantNam
       },
     ],
     compensation: [
-      { title: '신청인', fields: [name, birth, mobile, email] },
+      { title: '신청인', fields: draft.remote ? [name, { ...mobile, readOnly: true }] : [name, birth, mobile, email] },
       {
         title: '피해 거래',
         fields: [
-          debitAccount,
-          total,
+          ...(!draft.evidenceOnly ? [{ ...debitAccount, readOnly: Boolean(draft.remote) }, total] : []),
           { ...occurrenceField, minDate: compensationStartDate },
           incidentField,
           { ...incidentTimeField, error: compensationTimeIssue },
@@ -402,7 +425,7 @@ export function formModel(draft: Draft, { applicantName, phone }: { applicantNam
         title: `피해 거래 ${count}`,
         fields: [sentAt, amount, bank, account, owner],
       })),
-      {
+      ...(!draft.remote ? [{
         title: '신고 및 피해구제 접수',
         fields: [
           agency,
@@ -413,10 +436,18 @@ export function formModel(draft: Draft, { applicantName, phone }: { applicantNam
           field('reliefAppliedAt', '기존 피해구제 신청일', { type: 'date', optional: true }),
           field('priorReceipt', '기존 신청에서 안내받은 접수번호', { optional: true }),
         ],
-      },
+      }] : []),
       { title: '사고 경위', fields: [story, notes] },
     ],
     questionnaire: [
+      ...(draft.remote ? [
+        { title: '사고 관련 질문', fields: draft.remote.checkItems.filter((item) => item.answerType !== 'CHECKBOX')
+          .map((item) => field(item.itemCode, item.question, { choices: checkAnswerChoices(item), optional: !item.required })) },
+        { title: '해당하는 상황을 모두 선택해 주세요', fields: draft.remote.checkItems.filter((item) => item.answerType === 'CHECKBOX' && item.itemCode.startsWith('EX_'))
+          .map((item) => field(item.itemCode, item.question, { checkbox: true, optional: true })) },
+        { title: '상대에게 제공한 정보를 모두 선택해 주세요', fields: draft.remote.checkItems.filter((item) => item.answerType === 'CHECKBOX' && item.itemCode.startsWith('FT_'))
+          .map((item) => field(item.itemCode, item.question, { checkbox: true, optional: true })) },
+      ] : [
       {
         title: '거래 확인 내역',
         fields: [
@@ -435,6 +466,7 @@ export function formModel(draft: Draft, { applicantName, phone }: { applicantNam
         ],
       },
       { title: '사고 관련 확인 사항', fields: questions },
+      ]),
     ],
   }
 
@@ -444,7 +476,7 @@ export function formModel(draft: Draft, { applicantName, phone }: { applicantNam
     if (!entered) return !item.optional
     if (item.type === 'amount')
       return !/^\d+$/.test(entered) || !Number.isSafeInteger(Number(entered)) || Number(entered) <= 0
-    if (item.type === 'email') return !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(entered)
+    if (item.type === 'email') return !validContactEmail(entered)
     if (item.type === 'time') return !validAwarenessTime(entered)
     if (item.type === 'date' || item.type === 'datetime-local')
       return Boolean(item.error) || !validApplicationDate(entered, item.minDate, today)
@@ -474,7 +506,7 @@ export function formModel(draft: Draft, { applicantName, phone }: { applicantNam
       isRequiredInput(item) && (item.validateOnSave ? invalid(item) : !value(item).trim()),
     ))
   const ready = (key: FormKey) =>
-    !missing(key).length && (key === 'questionnaire' || selected.length > 0)
+    !missing(key).length && (key === 'questionnaire' || draft.evidenceOnly || selected.length > 0)
   const questionnaireReady =
     ready('questionnaire') && doc.questionnaireConfirmed === questionnaireVersion
 

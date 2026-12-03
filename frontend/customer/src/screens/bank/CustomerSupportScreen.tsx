@@ -21,7 +21,7 @@ export function CustomerSupportScreen({
   responseCenterPinned,
   setResponseCenterPinned,
 }: CustomerSupportScreenProps) {
-  const { go } = useNavigation()
+  const { go, setModal } = useNavigation()
   const responseCenterButton = useRef<HTMLButtonElement>(null)
   const headingSize = easy ? 'text-[19px] leading-snug' : 'text-[15px]'
   const openResponseCenter = () => {
@@ -36,6 +36,15 @@ export function CustomerSupportScreen({
       variant="menu"
       largeTitle={easy}
       hideScrollbar
+      headerAction={customerName && (
+        <button
+          type="button"
+          className="ml-5 min-h-11 shrink-0 rounded-full border border-[#dae2ea] bg-[#f5f7fa] px-4 text-sm font-semibold text-[#354657] hover:bg-[#e3ebf5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2186e9]"
+          onClick={() => setModal('logout')}
+        >
+          로그아웃
+        </button>
+      )}
     >
       {responseCenterPinned && (
         <section aria-labelledby="menu-favorites-title" className="border-b border-[#edf0f2] px-5 pt-6 pb-5 min-[390px]:px-6">
