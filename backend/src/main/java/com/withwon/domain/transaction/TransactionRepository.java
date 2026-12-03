@@ -12,6 +12,9 @@ import java.util.List;
 
 public interface TransactionRepository extends JpaRepository<BankTransaction, Long> {
 
+    // EMP-36: 모의 입금이 이미 된 결정은 역분개 정책이 정해지기 전까지 정정을 막는다.
+    boolean existsByDecisionId(Long decisionId);
+
     @Query(value = """
             SELECT t.id AS transactionId,
                    t.amount AS amount,

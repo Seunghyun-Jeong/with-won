@@ -41,7 +41,7 @@ public class DecisionService {
     private static final String APPLICATION_TYPE_COMPENSATION = "COMPENSATION";
 
     /** depositTransactionId는 자율배상 승인에만 있다. */
-    private record Outcome(Decision decision, Long depositTransactionId) {
+    record Outcome(Decision decision, Long depositTransactionId) {
     }
 
     private final ApplicationRepository applications;
@@ -95,9 +95,7 @@ public class DecisionService {
         }
 
         LocalDateTime now = LocalDateTime.now();
-        Outcome outcome = APPLICATION_TYPE_COMPENSATION.equals(application.getApplicationType())
-                ? decideCompensation(employeeId, application, incident, request, idempotencyKey, requestHash, now)
-                : decideRefund(employeeId, application, incident, request, idempotencyKey, requestHash, now);
+        Outcome outcome = apply(employeeId, application, incident, request, idempotencyKey, requestHash, now, null);
 
         boolean allTerminal = applications.findAllByIncident_IdOrderByIdAsc(incident.getId()).stream()
                 .allMatch(Application::isTerminal);
@@ -109,8 +107,16 @@ public class DecisionService {
         return toResponse(outcome.decision(), application, incident, outcome.depositTransactionId());
     }
 
+    /** previousDecisionId가 있으면 정정(EMP-36)이다. 결정을 새로 만드는 로직은 최초 결정과 정정이 같다. */
+    Outcome apply(Long employeeId, Application application, Incident incident, DecisionRequest request,
+            String idempotencyKey, String requestHash, LocalDateTime now, Long previousDecisionId) {
+        return APPLICATION_TYPE_COMPENSATION.equals(application.getApplicationType())
+                ? decideCompensation(employeeId, application, incident, request, idempotencyKey, requestHash, now, previousDecisionId)
+                : decideRefund(employeeId, application, incident, request, idempotencyKey, requestHash, now, previousDecisionId);
+    }
+
     private Outcome decideRefund(Long employeeId, Application application, Incident incident, DecisionRequest request,
-            String idempotencyKey, String requestHash, LocalDateTime now) {
+            String idempotencyKey, String requestHash, LocalDateTime now, Long previousDecisionId) {
         String type = request.decisionType();
         if (Decision.TYPE_SUBMIT_TO_FSS.equals(type)) {
             application.submitToFss(now);
@@ -121,18 +127,18 @@ public class DecisionService {
         }
         applications.save(application);
         Decision decision = saveDecision(employeeId, application, incident, request, idempotencyKey, requestHash, now,
-                type, null, null, null);
+                type, null, null, null, previousDecisionId);
         return new Outcome(decision, null);
     }
 
     private Outcome decideCompensation(Long employeeId, Application application, Incident incident, DecisionRequest request,
-            String idempotencyKey, String requestHash, LocalDateTime now) {
+            String idempotencyKey, String requestHash, LocalDateTime now, Long previousDecisionId) {
         String type = request.decisionType();
         if (Decision.TYPE_REJECT.equals(type)) {
             application.reject(now);
             applications.save(application);
             Decision decision = saveDecision(employeeId, application, incident, request, idempotencyKey, requestHash, now,
-                    type, null, null, null);
+                    type, null, null, null, previousDecisionId);
             return new Outcome(decision, null);
         }
         if (!Decision.TYPE_APPROVE.equals(type)) {
@@ -158,7 +164,7 @@ public class DecisionService {
         application.completeCompensation(now);
         applications.save(application);
         Decision decision = saveDecision(employeeId, application, incident, request, idempotencyKey, requestHash, now,
-                type, calculation, calculation.getCompensationAmount(), account);
+                type, calculation, calculation.getCompensationAmount(), account, previousDecisionId);
 
         BankTransaction deposit = transactions.save(
                 BankTransaction.compensationPayout(account, decision.getId(), calculation.getCompensationAmount(), now));
@@ -173,15 +179,16 @@ public class DecisionService {
 
     private Decision saveDecision(Long employeeId, Application application, Incident incident, DecisionRequest request,
             String idempotencyKey, String requestHash, LocalDateTime now, String type, CompensationCalculation calculation,
-            java.math.BigDecimal amount, Account payoutAccount) {
+            java.math.BigDecimal amount, Account payoutAccount, Long previousDecisionId) {
         int nextVersionNo = decisions.findAllByApplication_IdOrderByVersionNoDesc(application.getId()).stream()
                 .findFirst().map(d -> d.getVersionNo() + 1).orElse(1);
         String internalEvidence = toJson(evidenceRefs.confirm(incident.getId(), request.evidenceReferences()));
-        return decisions.save(new Decision(application, employeeId, calculation, null, nextVersionNo, type, request.reason(),
-                internalEvidence, request.publicReason(), amount, now, idempotencyKey, requestHash, payoutAccount));
+        return decisions.save(new Decision(application, employeeId, calculation, previousDecisionId, nextVersionNo, type,
+                request.reason(), internalEvidence, request.publicReason(), amount, now, idempotencyKey, requestHash,
+                payoutAccount));
     }
 
-    private DecisionResponse toResponse(Decision decision, Application application, Incident incident, Long depositTransactionId) {
+    DecisionResponse toResponse(Decision decision, Application application, Incident incident, Long depositTransactionId) {
         return new DecisionResponse(decision.getId(), application.getStatus(),
                 decision.getAmount() == null ? null : decision.getAmount().longValueExact(), depositTransactionId,
                 incident.getStatus(), incident.getVersion());
