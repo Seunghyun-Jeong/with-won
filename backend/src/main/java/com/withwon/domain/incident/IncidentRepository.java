@@ -2,6 +2,7 @@ package com.withwon.domain.incident;
 
 import com.withwon.domain.application.Application;
 import com.withwon.domain.employee.Employee;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -22,6 +23,8 @@ public interface IncidentRepository extends JpaRepository<Incident, Long> {
     Page<Incident> findAllByCustomer_IdAndStatusOrderByCreatedAtDescIdDesc(
             Long customerId, String status, Pageable pageable);
 
+    // open-in-view가 꺼져 있어 응답을 만들 때 고객 이름을 지연 로딩하면 LazyInitializationException이 난다(고객 사건 상세). 같이 읽는다.
+    @EntityGraph(attributePaths = "customer")
     Optional<Incident> findByIdAndCustomer_Id(Long id, Long customerId);
 
     Optional<Incident> findByCustomer_IdAndSubmitKey(Long customerId, String submitKey);

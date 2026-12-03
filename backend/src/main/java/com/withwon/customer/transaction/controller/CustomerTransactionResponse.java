@@ -18,6 +18,6 @@ public record CustomerTransactionResponse(
                 projection.getAmount(),
                 projection.getTransactedAt(),
                 projection.getMaskedRecipient(),
-                Boolean.TRUE.equals(projection.getSelectable()));
+                projection.getSelectable() != null && projection.getSelectable().intValue() == 1);
     }
 }

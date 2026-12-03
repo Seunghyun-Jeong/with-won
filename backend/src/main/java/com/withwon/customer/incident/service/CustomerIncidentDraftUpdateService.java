@@ -25,6 +25,9 @@ import java.util.List;
 @Service
 public class CustomerIncidentDraftUpdateService {
 
+    // application_form_versions.schema_version이 VARCHAR(20)이라 20자를 넘으면 Data too long으로 저장이 실패한다.
+    private static final String RELIEF_SCHEMA_VERSION = "RELIEF_APP_V1";
+
     private final IncidentRepository incidentRepository;
     private final ApplicationRepository applicationRepository;
     private final ApplicationFormVersionRepository applicationFormVersionRepository;
@@ -33,8 +36,9 @@ public class CustomerIncidentDraftUpdateService {
 
     @Autowired
     public CustomerIncidentDraftUpdateService(IncidentRepository incidentRepository,
-                                              ApplicationRepository applicationRepository) {
-        this(incidentRepository, applicationRepository, null,
+                                              ApplicationRepository applicationRepository,
+                                              ApplicationFormVersionRepository applicationFormVersionRepository) {
+        this(incidentRepository, applicationRepository, applicationFormVersionRepository,
                 new ObjectMapper().registerModule(new JavaTimeModule()), Clock.systemUTC());
     }
 
@@ -121,7 +125,7 @@ public class CustomerIncidentDraftUpdateService {
                         .map(version -> version.getVersionNo() + 1)
                         .orElse(1);
                 applicationFormVersionRepository.save(new ApplicationFormVersion(
-                        application, nextVersion, "DRAFT", formData, "RELIEF_APPLICATION_V1"));
+                        application, nextVersion, "DRAFT", formData, RELIEF_SCHEMA_VERSION));
             }
         } catch (JsonProcessingException e) {
             throw new IllegalArgumentException("Could not serialize relief application form.", e);
