@@ -12,4 +12,6 @@ public interface IncidentTransactionRepository extends JpaRepository<IncidentTra
     List<IncidentTransaction> findAllByIncident_IdAndTransaction_IdIn(Long incidentId, Collection<Long> transactionIds);
 
     List<IncidentTransaction> findAllByIncident_IdAndReviewStatusOrderByIdAsc(Long incidentId, String reviewStatus);
+
+    boolean existsByReservedTransactionIdInAndIncident_IdNot(Collection<Long> transactionIds, Long incidentId);
 }

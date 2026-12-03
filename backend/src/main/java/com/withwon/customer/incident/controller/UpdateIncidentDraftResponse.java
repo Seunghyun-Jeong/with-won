@@ -18,13 +18,14 @@ public record UpdateIncidentDraftResponse(
 
     public static UpdateIncidentDraftResponse from(Incident incident,
                                                    List<Application> applications,
-                                                   LocalDateTime savedAt) {
+                                                   LocalDateTime savedAt, int selectedTransactionCount,
+                                                   long totalSelectedAmount, Long version) {
         return new UpdateIncidentDraftResponse(
                 incident.getId(),
                 applications.stream().map(CreatedApplicationResponse::from).toList(),
-                0,
-                0,
+                selectedTransactionCount,
+                totalSelectedAmount,
                 savedAt,
-                incident.getVersion());
+                version);
     }
 }

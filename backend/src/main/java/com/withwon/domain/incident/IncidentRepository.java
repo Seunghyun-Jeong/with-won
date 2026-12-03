@@ -2,7 +2,9 @@ package com.withwon.domain.incident;
 
 import com.withwon.domain.application.Application;
 import com.withwon.domain.employee.Employee;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -23,6 +25,14 @@ public interface IncidentRepository extends JpaRepository<Incident, Long> {
             Long customerId, String status, Pageable pageable);
 
     Optional<Incident> findByIdAndCustomer_Id(Long id, Long customerId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select i from Incident i where i.id = :incidentId and i.customer.id = :customerId")
+    Optional<Incident> findCustomerIncidentForUpdate(@Param("incidentId") Long incidentId, @Param("customerId") Long customerId);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update Incident i set i.version = i.version + 1 where i.id = :incidentId")
+    void advanceCustomerVersion(@Param("incidentId") Long incidentId);
 
     Optional<Incident> findByCustomer_IdAndSubmitKey(Long customerId, String submitKey);
 

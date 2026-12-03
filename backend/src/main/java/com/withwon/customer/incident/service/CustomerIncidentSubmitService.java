@@ -4,14 +4,20 @@ import com.withwon.customer.incident.controller.IncidentNotFoundException;
 import com.withwon.customer.incident.controller.IncidentVersionConflictException;
 import com.withwon.customer.incident.controller.SubmitIncidentRequest;
 import com.withwon.customer.incident.controller.SubmitIncidentResponse;
+import com.withwon.customer.application.config.CustomerConsentPolicy;
+import com.withwon.customer.application.config.CustomerApplicationProperties;
 import com.withwon.domain.application.Application;
+import com.withwon.domain.application.ApplicationConsent;
+import com.withwon.domain.application.ApplicationConsentRepository;
 import com.withwon.domain.application.ApplicationFormVersion;
 import com.withwon.domain.application.ApplicationFormVersionRepository;
 import com.withwon.domain.application.ApplicationRepository;
 import com.withwon.domain.evidence.DocumentType;
 import com.withwon.domain.evidence.EvidenceFileRepository;
+import com.withwon.domain.checkitem.CheckItemRepository;
 import com.withwon.domain.incident.Incident;
 import com.withwon.domain.incident.IncidentRepository;
+import com.withwon.integration.ai.service.UploadPrecheckQueryService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -32,6 +38,10 @@ public class CustomerIncidentSubmitService {
     private final ApplicationRepository applicationRepository;
     private final ApplicationFormVersionRepository formVersionRepository;
     private final EvidenceFileRepository evidenceFileRepository;
+    private final ApplicationConsentRepository consents;
+    private final UploadPrecheckQueryService prechecks;
+    private final CheckItemRepository checkItems;
+    private final CustomerApplicationProperties config;
     private final Clock clock;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -39,8 +49,11 @@ public class CustomerIncidentSubmitService {
     public CustomerIncidentSubmitService(IncidentRepository incidentRepository,
                                          ApplicationRepository applicationRepository,
                                          ApplicationFormVersionRepository formVersionRepository,
-                                         EvidenceFileRepository evidenceFileRepository) {
-        this(incidentRepository, applicationRepository, formVersionRepository, evidenceFileRepository, Clock.systemUTC());
+                                         EvidenceFileRepository evidenceFileRepository,
+                                         ApplicationConsentRepository consents, UploadPrecheckQueryService prechecks,
+                                         CheckItemRepository checkItems, CustomerApplicationProperties config) {
+        this(incidentRepository, applicationRepository, formVersionRepository, evidenceFileRepository, consents,
+                prechecks, checkItems, config, Clock.systemUTC());
     }
 
     CustomerIncidentSubmitService(IncidentRepository incidentRepository,
@@ -48,10 +61,24 @@ public class CustomerIncidentSubmitService {
                                   ApplicationFormVersionRepository formVersionRepository,
                                   EvidenceFileRepository evidenceFileRepository,
                                   Clock clock) {
+        this(incidentRepository, applicationRepository, formVersionRepository, evidenceFileRepository, null,
+                null, null, null, clock);
+    }
+
+    private CustomerIncidentSubmitService(IncidentRepository incidentRepository,
+                                  ApplicationRepository applicationRepository,
+                                  ApplicationFormVersionRepository formVersionRepository,
+                                  EvidenceFileRepository evidenceFileRepository,
+                                  ApplicationConsentRepository consents, UploadPrecheckQueryService prechecks,
+                                  CheckItemRepository checkItems, CustomerApplicationProperties config, Clock clock) {
         this.incidentRepository = incidentRepository;
         this.applicationRepository = applicationRepository;
         this.formVersionRepository = formVersionRepository;
         this.evidenceFileRepository = evidenceFileRepository;
+        this.consents = consents;
+        this.prechecks = prechecks;
+        this.checkItems = checkItems;
+        this.config = config;
         this.clock = clock;
     }
 
@@ -61,15 +88,12 @@ public class CustomerIncidentSubmitService {
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
             throw new IllegalArgumentException("Idempotency-Key must not be blank.");
         }
-        Incident incident = incidentRepository.findByIdAndCustomer_Id(incidentId, customerId)
+        var lookup = consents == null ? incidentRepository.findByIdAndCustomer_Id(incidentId, customerId)
+                : incidentRepository.findCustomerIncidentForUpdate(incidentId, customerId);
+        Incident incident = lookup
                 .orElseThrow(IncidentNotFoundException::new);
-        if (!request.version().equals(incident.getVersion())) {
-            throw new IncidentVersionConflictException();
-        }
-        if (!evidenceFileRepository.existsByIncident_IdAndDocumentType(incidentId, DocumentType.PRIVACY_CONSENT.name())) {
-            throw new IllegalArgumentException("PRIVACY_CONSENT file must be uploaded before submission.");
-        }
         if (request.applicationIds().isEmpty()
+                || request.applicationIds().stream().anyMatch(id -> id == null || id < 1)
                 || new HashSet<>(request.applicationIds()).size() != request.applicationIds().size()) {
             throw new IllegalArgumentException("applicationIds must contain unique values.");
         }
@@ -81,20 +105,41 @@ public class CustomerIncidentSubmitService {
         if (selected.size() != request.applicationIds().size()) {
             throw new IllegalArgumentException("All applicationIds must belong to the incident.");
         }
-        if (selected.stream().anyMatch(application -> !"DRAFT".equals(application.getStatus()))) {
-            throw new IllegalArgumentException("Only DRAFT applications can be submitted.");
-        }
-
         String requestHash = request.applicationIds().stream().sorted()
                 .map(String::valueOf).reduce((left, right) -> left + "\n" + right).orElseThrow();
         List<Application> previous = applicationRepository.findAllBySubmitKey(idempotencyKey);
         if (!previous.isEmpty()) {
-            if (previous.stream().anyMatch(application -> !requestHash.equals(application.getSubmitRequestHash()))) {
+            if (!new HashSet<>(previous.stream().map(Application::getId).toList()).equals(new HashSet<>(request.applicationIds()))
+                    || previous.stream().anyMatch(application -> !requestHash.equals(application.getSubmitRequestHash()))) {
                 throw new IllegalArgumentException("Idempotency-Key was already used for another request.");
             }
             return new SubmitIncidentResponse(incident.getIncidentNumber(),
                     previous.stream().map(Application::getId).toList(), incident.getSubmittedAt(), null,
                     incident.getVersion());
+        }
+
+        if (!request.version().equals(incident.getVersion())) throw new IncidentVersionConflictException();
+        if (selected.stream().anyMatch(application -> !"DRAFT".equals(application.getStatus()))) {
+            throw new IllegalArgumentException("Only DRAFT applications can be submitted.");
+        }
+        CustomerConsentPolicy submissionPolicy = null;
+        if (request.submissionConsent() != null && consents != null) {
+            if (!request.submissionConsent().agreed()
+                    || !consents.existsByIncident_IdAndConsentType(incidentId, CustomerConsentPolicy.PRIVACY)
+                    || !consents.existsByIncident_IdAndConsentType(incidentId, CustomerConsentPolicy.EXTERNAL_AI)) {
+                throw new IllegalArgumentException("Privacy, external AI and submission consents are required.");
+            }
+            submissionPolicy = CustomerConsentPolicy.require(CustomerConsentPolicy.SUBMISSION, request.submissionConsent().consentVersion());
+            for (var document : List.of(DocumentType.RELIEF_APPLICATION, DocumentType.ID_CARD, DocumentType.INCIDENT_CONFIRMATION)) {
+                if (!evidenceFileRepository.existsByIncident_IdAndDocumentType(incidentId, document.name())) {
+                    throw new IllegalArgumentException("Required evidence is missing: " + document.name());
+                }
+            }
+            if (incident.isDraft() && !prechecks.read(customerId, incidentId).canProceed()) {
+                throw new IllegalArgumentException("Evidence precheck must be completed before submission.");
+            }
+        } else if (!evidenceFileRepository.existsByIncident_IdAndDocumentType(incidentId, DocumentType.PRIVACY_CONSENT.name())) {
+            throw new IllegalArgumentException("Submission consent is required.");
         }
 
         LocalDateTime submittedAt = LocalDateTime.now(clock);
@@ -103,19 +148,43 @@ public class CustomerIncidentSubmitService {
                     .findTopByApplication_IdOrderByVersionNoDesc(application.getId())
                     .orElseThrow(() -> new IllegalArgumentException("Each application requires a saved form."));
             validateRequiredFormFields(draft.getFormData());
+            if (submissionPolicy != null && "COMPENSATION".equals(application.getApplicationType())) {
+                validateCompensation(draft);
+            }
             int nextVersion = draft.getVersionNo() + 1;
             ApplicationFormVersion submitted = formVersionRepository.save(new ApplicationFormVersion(
                     application, nextVersion, "SUBMITTED",
                     withSubmissionMetadata(draft.getFormData(), incident, submittedAt),
                     draft.getSchemaVersion()));
             submitted.markSubmitted(submittedAt);
+            if (submissionPolicy != null) {
+                var agreement = new ApplicationConsent(incident, submissionPolicy.consentType(),
+                        submissionPolicy.consentVersion(), submittedAt, submissionPolicy.content());
+                agreement.attach(application, submitted);
+                consents.save(agreement);
+            }
             application.submit(submittedAt, idempotencyKey, requestHash);
         }
-        incident.submit(submittedAt);
+        if (incident.isDraft() || consents == null) incident.submit(submittedAt);
+        if (consents != null) incidentRepository.flush();
         return new SubmitIncidentResponse(incident.getIncidentNumber(), selected.stream()
                 .map(Application::getId).toList(), submittedAt, null, incident.getVersion());
     }
 
+    private void validateCompensation(ApplicationFormVersion draft) {
+        if (!config.getSchemaVersion().equals(draft.getSchemaVersion())) {
+            throw new IllegalArgumentException("Please use the current compensation questionnaire.");
+        }
+        try {
+            JsonNode form = objectMapper.readTree(draft.getFormData());
+            requireText(form.path("compensationForm"), "firstRecognizedAt");
+            for (var item : checkItems.findEnabledConfigItems(draft.getSchemaVersion())) {
+                if (Boolean.TRUE.equals(item.getRequired())) requireText(form, item.getItemCode());
+            }
+        } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
+            throw new IllegalArgumentException("Compensation form data is invalid.", exception);
+        }
+    }
     private String withSubmissionMetadata(String formData, Incident incident, LocalDateTime submittedAt) {
         try {
             JsonNode parsed = objectMapper.readTree(formData);
@@ -123,6 +192,7 @@ public class CustomerIncidentSubmitService {
                 throw new IllegalArgumentException("Application form data must be a JSON object.");
             }
             String submissionDate = submittedAt.toLocalDate().toString();
+            form.remove("customerDraft");
             form.put("recipientFinancialCompany", RECIPIENT_FINANCIAL_COMPANY);
             form.put("receiptNumber", incident.getIncidentNumber());
             form.put("receiptDate", submissionDate);
@@ -138,8 +208,10 @@ public class CustomerIncidentSubmitService {
     private void validateRequiredFormFields(String formData) {
         try {
             JsonNode form = objectMapper.readTree(formData);
-            requireNonEmptyArray(form, "victimAccountTransfers");
-            requireNonEmptyArray(form, "fraudAccountDeposits");
+            if (form == null || !"EVIDENCE_ONLY".equals(form.path("transactionSelectionMode").asText())) {
+                requireNonEmptyArray(form, "victimAccountTransfers");
+                requireNonEmptyArray(form, "fraudAccountDeposits");
+            }
             requireObject(form, "refundAssetAccount");
             requireText(form, "applicationReason");
             requireText(form, "refundAccountNumber");
