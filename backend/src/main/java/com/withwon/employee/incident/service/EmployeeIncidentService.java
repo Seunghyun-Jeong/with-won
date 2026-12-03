@@ -2,6 +2,8 @@ package com.withwon.employee.incident.service;
 
 import com.withwon.domain.ai.AiAnalysisVersionRepository;
 import com.withwon.domain.amendment.AmendmentRequestRepository;
+import com.withwon.domain.audit.AuditLog;
+import com.withwon.domain.audit.AuditLogRepository;
 import com.withwon.domain.application.ApplicationFormVersionRepository;
 import com.withwon.domain.application.ApplicationRepository;
 import com.withwon.domain.employee.Employee;
@@ -52,6 +54,7 @@ public class EmployeeIncidentService {
     private final ApplicationReviewRepository applicationReviewRepository;
     private final AiAnalysisVersionRepository aiAnalysisVersionRepository;
     private final RefundResultRecordRepository refundResultRecordRepository;
+    private final AuditLogRepository auditLogRepository;
 
     public EmployeeIncidentService(EmployeeRepository employeeRepository,
                                    IncidentRepository incidentRepository,
@@ -61,7 +64,8 @@ public class EmployeeIncidentService {
                                    ApplicationFormVersionRepository applicationFormVersionRepository,
                                    ApplicationReviewRepository applicationReviewRepository,
                                    AiAnalysisVersionRepository aiAnalysisVersionRepository,
-                                   RefundResultRecordRepository refundResultRecordRepository) {
+                                   RefundResultRecordRepository refundResultRecordRepository,
+                                   AuditLogRepository auditLogRepository) {
         this.employeeRepository = employeeRepository;
         this.incidentRepository = incidentRepository;
         this.applicationRepository = applicationRepository;
@@ -71,6 +75,7 @@ public class EmployeeIncidentService {
         this.applicationReviewRepository = applicationReviewRepository;
         this.aiAnalysisVersionRepository = aiAnalysisVersionRepository;
         this.refundResultRecordRepository = refundResultRecordRepository;
+        this.auditLogRepository = auditLogRepository;
     }
 
     public EmployeeIncidentListResponse search(
@@ -107,11 +112,13 @@ public class EmployeeIncidentService {
     }
 
     // 담당 직원이 아니면 사건 요약·권한 정보만 내려주고 고객 정보/신청서/기한/이력은 비운다.
+    @Transactional
     public EmployeeIncidentDetailResponse getDetail(Long incidentId, Long requesterEmployeeId,
                                                     Set<String> includes, Long applicationId, Long versionId,
                                                     Long reportId) {
         Incident incident = incidentRepository.findById(incidentId)
                 .orElseThrow(IncidentNotFoundException::new);
+        auditLogRepository.save(AuditLog.of(incidentId, requesterEmployeeId, "VIEW", "INCIDENT", incidentId));
         boolean assignedToMe = incident.getAssignedEmployee() != null
                 && incident.getAssignedEmployee().getId().equals(requesterEmployeeId);
 

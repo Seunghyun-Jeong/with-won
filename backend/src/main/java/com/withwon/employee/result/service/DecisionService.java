@@ -7,6 +7,8 @@ import com.withwon.domain.account.Account;
 import com.withwon.domain.account.AccountRepository;
 import com.withwon.domain.application.Application;
 import com.withwon.domain.application.ApplicationRepository;
+import com.withwon.domain.audit.AuditLog;
+import com.withwon.domain.audit.AuditLogRepository;
 import com.withwon.domain.compensation.CompensationCalculation;
 import com.withwon.domain.compensation.CompensationCalculationRepository;
 import com.withwon.domain.decision.Decision;
@@ -53,6 +55,7 @@ public class DecisionService {
     private final AccountRepository accounts;
     private final NotificationRepository notifications;
     private final RefundCompletionService refundCompletion;
+    private final AuditLogRepository auditLogs;
     private final EvidenceRefService evidenceRefs;
     private final ObjectMapper objectMapper;
     private final EntityManager em;
@@ -60,8 +63,8 @@ public class DecisionService {
     public DecisionService(ApplicationRepository applications, EmployeeIncidentAccessService access,
             DecisionRepository decisions, CompensationCalculationRepository calculations,
             TransactionRepository transactions, AccountRepository accounts, NotificationRepository notifications,
-            RefundCompletionService refundCompletion, EvidenceRefService evidenceRefs, ObjectMapper objectMapper,
-            EntityManager em) {
+            RefundCompletionService refundCompletion, AuditLogRepository auditLogs, EvidenceRefService evidenceRefs,
+            ObjectMapper objectMapper, EntityManager em) {
         this.applications = applications;
         this.access = access;
         this.decisions = decisions;
@@ -70,6 +73,7 @@ public class DecisionService {
         this.accounts = accounts;
         this.notifications = notifications;
         this.refundCompletion = refundCompletion;
+        this.auditLogs = auditLogs;
         this.evidenceRefs = evidenceRefs;
         this.objectMapper = objectMapper;
         this.em = em;
@@ -108,6 +112,7 @@ public class DecisionService {
         }
 
         em.lock(incident, LockModeType.PESSIMISTIC_FORCE_INCREMENT);
+        auditLogs.save(AuditLog.of(incident.getId(), employeeId, "DECIDE", "APPLICATION", application.getId()));
         return toResponse(outcome.decision(), application, incident, outcome.depositTransactionId());
     }
 
