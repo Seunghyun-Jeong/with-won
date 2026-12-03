@@ -12,6 +12,7 @@ import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -31,15 +32,21 @@ import java.util.regex.Pattern;
  */
 public final class FormFieldExtractor {
 
-    private static final Pattern ACCOUNT = Pattern.compile("\\d{2,6}(-\\d{1,8}){1,3}");
+    static final Pattern ACCOUNT = Pattern.compile("\\d{2,6}(-\\d{1,8}){1,3}");
     private static final Pattern BANK = Pattern.compile("^[가-힣A-Za-z]*(은행|뱅크|금고|농협|우체국|증권)$");
-    private static final Pattern NAME = Pattern.compile("^[가-힣]{2,5}$");
+    static final Pattern NAME = Pattern.compile("^[가-힣]{2,5}$");
     // 촬영본은 "2026."과 "11. 18. 15:10"처럼 두 줄로 나뉘므로 줄을 이은 글에서 찾는다.
     private static final Pattern DATE_TIME = Pattern.compile("(\\d{4}\\.\\s*\\d{1,2}\\.\\s*\\d{1,2}\\.)\\s*(\\d{2}:\\d{2})");
     private static final Pattern ISSUE_NUMBER = Pattern.compile("제\\d{4}-\\d+호");
     private static final Pattern ISSUER = Pattern.compile("\\S+경찰서장");
     // "사건"이 "접수번호"와 다른 줄로 나뉘는 서류가 있어 "사건"은 요구하지 않는다.
-    private static final Pattern CASE_NUMBER = Pattern.compile("접수번호\\s*(\\S+경찰서)\\s*(\\d{4}-\\d{4,6})");
+    static final Pattern CASE_NUMBER_VALUE = Pattern.compile("\\d{4}-\\d{4,6}");
+    private static final Pattern CASE_NUMBER = Pattern.compile("접수번호\\s*(\\S+경찰서)\\s*(" + CASE_NUMBER_VALUE + ")");
+    // 김우리 신청서와 확인원 서식의 칸 이름 중 이름 모양(한글 2~5자)에 걸리는 것. 값 칸이 비면 오른쪽의 이 줄이 값으로 잘못 읽히므로 값 후보에서 뺀다.
+    // "예금주"는 사기이용계좌 쪽 OCR에서 라벨처럼 쓰여 같이 둔다.
+    private static final Set<String> LABELS = Set.of("성명", "생년월일", "주소", "전화번호", "명의인", "신청인", "피해자", "접수번호", "접수일자",
+            "개설점포", "금융회사등", "자산종류", "계정정보", "수량", "일시", "신청내용", "첨부서류", "피해일시", "피해장소", "피해상황",
+            "사고개요", "용도", "담당자", "처리기간", "수수료", "안내사항", "예금주");
     private static final Pattern DAMAGE = Pattern.compile("금\\s*([\\d,]+원)");
     private static final Pattern VICTIM_ACCOUNT = Pattern.compile("계좌\\((\\d[\\d-]+\\d)\\)");
     // OCR이 "예금주" 앞 "(" 를 빠뜨리기도 해서 선택으로 둔다.
@@ -178,9 +185,14 @@ public final class FormFieldExtractor {
     private static Found<String> rightOf(List<Indexed> candidates, Indexed label, Pattern pattern) {
         Predicate<Indexed> right = l -> l.page() == label.page()
                 && l.line().bbox().x() > label.line().bbox().x() + label.line().bbox().w() * 0.5
-                && sameRow(l, label) && pattern.matcher(l.text()).find();
+                && sameRow(l, label) && pattern.matcher(l.text()).find() && !isLabel(l.text());
         return candidates.stream().filter(right).min(Comparator.comparingDouble(l -> l.line().bbox().x()))
                 .map(l -> new Found<>(l.text(), l.seq())).orElse(null);
+    }
+
+    /** 서식의 칸 이름 줄인가(공백과 끝의 ":" 무시). 값 모양 확인(PrecheckFieldsService)도 같이 쓴다. */
+    static boolean isLabel(String text) {
+        return LABELS.contains(text.replaceAll("\\s+", "").replaceAll("[:：]$", ""));
     }
 
     private static boolean sameRow(Indexed a, Indexed b) {

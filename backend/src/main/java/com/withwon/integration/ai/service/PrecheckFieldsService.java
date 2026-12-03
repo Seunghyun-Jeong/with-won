@@ -27,8 +27,10 @@ import tools.jackson.databind.JsonNode;
  *
  * <p>근거 줄은 코드가 라벨로 한 번 더 확인한다. 마스킹이 발급번호, 사건번호, 계좌처럼 번호 칸을 모두 "[가린 번호]" 같은 라벨로 바꿔 LLM이 다른 번호 줄
  * ("제[가린 번호]호")을 사건번호의 근거로 댈 수 있고, 그 인용문은 원문에 있어 근거 검증(EvidenceVerifier)도 통과하기 때문이다(진짜 Claude로 확인).
- * 그래서 filled이고 VERIFIED여도 근거 줄이나 그 줄과 같은 행(같은 쪽, bbox 기준, FormFieldExtractor.sameRow)의 줄에 칸의 라벨({@link #LABELS})이
- * 있을 때만 채워진 것으로 본다. 판단은 코드가 하고 LLM은 어느 줄을 볼지 고르는 데만 쓴다. 근거의 fragment ID는 서류 줄 번호(seq)와 같게 보낸다
+ * 그래서 filled이고 VERIFIED여도 근거 줄이나 그 줄과 같은 행(같은 쪽, bbox 기준, FormFieldExtractor.sameRow)의 줄에 칸의 라벨({@link #LABELS})과
+ * 값 모양(사건번호, 계좌, 금액, 이름은 FormFieldExtractor와 같은 규칙)이 둘 다 있을 때만 채워진 것으로 본다. 라벨만 있고 값이 빈 칸을 LLM이 채워졌다고
+ * 답한 적이 있어서다("접수번호 경찰서 (날짜)"에 번호가 없는데 통과). 값 모양은 위치(라벨 오른쪽)는 보지 않는다. 정규식이 위치 때문에 못 찾은 값을
+ * 보완하는 것이 이 클래스의 역할이다. 발급기관은 "경찰서장" 자체가 값이라 라벨 확인만 한다. 판단은 코드가 하고 LLM은 어느 줄을 볼지 고르는 데만 쓴다. 근거의 fragment ID는 서류 줄 번호(seq)와 같게 보낸다
  * (AiJobService.precheck). 라벨은 원본 OCR 줄에서 공백을 무시하고 찾는다.
  *
  * <p>칸 이름은 스키마 enum({@link #FIELDS})으로 막고, 강제가 없는 LLM이면 형식 오류로 재요청한다(LlmTask).
@@ -125,8 +127,9 @@ public class PrecheckFieldsService {
                 continue;
             }
             ReadLine cited = lines.get((int) seq - 1);
-            if (lines.stream().anyMatch(l -> l.page() == cited.page() && (l == cited || FormFieldExtractor.sameRow(l, cited))
-                    && hasLabel(field, l))) {
+            List<ReadLine> row = lines.stream()
+                    .filter(l -> l.page() == cited.page() && (l == cited || FormFieldExtractor.sameRow(l, cited))).toList();
+            if (row.stream().anyMatch(l -> hasLabel(field, l)) && row.stream().anyMatch(l -> hasValue(field, l))) {
                 return true;
             }
         }
@@ -136,6 +139,18 @@ public class PrecheckFieldsService {
     private static boolean hasLabel(String field, ReadLine line) {
         String text = line.text().replaceAll("\\s+", "");
         return LABELS.get(field).stream().anyMatch(text::contains);
+    }
+
+    private static boolean hasValue(String field, ReadLine line) {
+        String text = line.text();
+        return switch (field) {
+            case NAME -> FormFieldExtractor.NAME.matcher(text.strip()).find() && !FormFieldExtractor.isLabel(text);
+            case VICTIM_ACCOUNT -> FormFieldExtractor.ACCOUNT.matcher(text).find();
+            case AMOUNT -> !AmountNormalizer.find(text).isEmpty();
+            // OCR이 하이픈 앞뒤에 공백을 넣기도 해서 공백을 지우고 본다.
+            case CASE_NUMBER -> FormFieldExtractor.CASE_NUMBER_VALUE.matcher(text.replaceAll("\\s+", "")).find();
+            default -> true;
+        };
     }
 
     private static List<String> shapeErrors(JsonNode root) {

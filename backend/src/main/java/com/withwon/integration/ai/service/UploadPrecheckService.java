@@ -56,7 +56,7 @@ import org.springframework.stereotype.Service;
 public class UploadPrecheckService {
 
     /** 점검 규칙이 바뀌면 올린다. 작업 fingerprint에 들어가 옛 결과가 새 규칙으로 다시 돈다. */
-    static final String RULES_VERSION = "precheck-v1";
+    static final String RULES_VERSION = "precheck-v2";
     private static final List<DocumentType> TARGETS = List.of(DocumentType.RELIEF_APPLICATION, DocumentType.INCIDENT_CONFIRMATION);
     private static final DateTimeFormatter AT = DateTimeFormatter.ofPattern("yyyy년 M월 d일 HH:mm");
 

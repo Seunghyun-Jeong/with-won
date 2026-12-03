@@ -111,6 +111,13 @@ class FormFieldExtractorTest {
     }
 
     @Test
+    void 성명_칸이_비고_오른쪽이_다른_라벨이면_이름을_못_찾는다() {
+        Lines l = new Lines(0).add(1, 0.10, 0.10, "성명").add(1, 0.40, 0.10, "생년월일").add(1, 0.60, 0.10, "1990.01.01");
+
+        assertThat(FormFieldExtractor.reliefForm(l.lines).name()).isNull();
+    }
+
+    @Test
     void 명의인_라벨이_없으면_피해자_계좌와_거래가_없다() {
         Lines l = new Lines(0).add(1, 0.10, 0.10, "성명").add(1, 0.30, 0.10, "홍길순");
 

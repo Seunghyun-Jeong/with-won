@@ -60,6 +60,27 @@ class ClovaOcrParserTest {
                 .hasMessageContaining("FAILURE");
     }
 
+    // CLOVA가 실제로 돌려준 모양 그대로(HTTP 200 안에 FAILURE와 오류 코드가 들어 있다).
+    private static String failure(String errorCode, String errorMsg) {
+        return "{\"images\":[{\"inferResult\":\"FAILURE\",\"message\":\"400 Bad Request: \\\"{\\\"errorCode\\\":\\\""
+                + errorCode + "\\\",\\\"errorMsg\\\":\\\"" + errorMsg + "\\\"}\\\"\"}]}";
+    }
+
+    @Test
+    void 글자_없음_오류_ENGN001은_줄_0개로_읽는다() {
+        String noText = failure("ENGN-001", "NO_TEXT");
+
+        assertThat(parser.parseImage(noText, 100, 100)).isEmpty();
+        assertThat(parser.parsePdf(noText, 1)).isEmpty();
+    }
+
+    @Test
+    void 다른_인식_오류_ENGN002는_예외를_던진다() {
+        assertThatThrownBy(() -> parser.parseImage(failure("ENGN-002", "BAD_IMAGE"), 100, 100))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("ENGN-002");
+    }
+
     @Test
     void 꼭짓점에_x가_없으면_0으로_읽지_않고_예외를_던진다() {
         String noX = "{\"images\":[{\"inferResult\":\"SUCCESS\",\"fields\":[{\"inferText\":\"가\",\"lineBreak\":true,"
