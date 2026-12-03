@@ -25,7 +25,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 사기 계좌별 모의 환급 결과 등록(EMP-27, 직원-37). 전달된 계좌만 upsert하고 미전달 계좌는 그대로 둔다("부분 등록").
  * "필요한 계좌"는 이 사건에서 확정된(CONFIRMED) 출금 거래들의 받는 계좌(counterparty) 집합이다 — 환급·자율배상 양쪽이 같은 집합을 본다("동시 신청에 적용").
- * 계좌별 피해액(확정 거래 합)을 넘는 환급액은 막는다. compensationStatus는 지금은 COMPENSATION 신청 절차의 현재 상태를 그대로 보여주기만 한다 —
+ * 계좌별 피해액(확정 거래 합)을 넘는 환급액은 막는다. 환급 신청 절차가 반려·철회로 끝났으면 입력값과 상관없이 0으로 등록한다(직원-37).
+ * compensationStatus는 지금은 COMPENSATION 신청 절차의 현재 상태를 그대로 보여주기만 한다 —
  * 전체 등록 후 상태 전이는 직원-44 상태 머신이 따로 구현될 때 이어붙인다.
  */
 @Service
@@ -65,6 +66,8 @@ public class RefundResultService {
         Map<String, String> bankCodeByAccount = confirmed.stream()
                 .collect(java.util.stream.Collectors.toMap(this::accountKey, OutgoingTransactionProjection::getCounterpartyBank, (a, b) -> a));
 
+        // 직원-37: 환급이 반려·철회로 끝나면 모든 계좌의 환급금을 0으로 본다. 직원이 입력한 금액과 상관없이 0으로 등록한다.
+        boolean refundEnded = refundCompletion.isRefundRejectedOrWithdrawn(incidentId);
         for (RefundResultItem item : request.refundResults()) {
             String key = item.fraudBankCode() + "/" + item.fraudAccountNumber();
             BigDecimal damage = requiredByAccount.get(key);
@@ -72,7 +75,8 @@ public class RefundResultService {
                 throw new ReviewRequestInvalidException(
                         "확정된 피해 거래의 수취 계좌가 아닙니다: " + item.fraudBankCode() + " " + item.fraudAccountNumber());
             }
-            if (item.refundAmount().compareTo(damage) > 0) {
+            BigDecimal refundAmount = refundEnded ? BigDecimal.ZERO : item.refundAmount();
+            if (refundAmount.compareTo(damage) > 0) {
                 throw new ReviewRequestInvalidException(
                         "환급액이 그 계좌의 확정 피해액을 넘습니다: " + item.fraudAccountNumber());
             }
@@ -80,10 +84,10 @@ public class RefundResultService {
             var existing = refundResults.findByIncident_IdAndFraudBankCodeAndFraudAccountNumber(
                     incidentId, item.fraudBankCode(), item.fraudAccountNumber());
             if (existing.isPresent()) {
-                existing.get().update(item.refundAmount(), item.noticeDate());
+                existing.get().update(refundAmount, item.noticeDate());
             } else {
                 refundResults.save(new RefundResultRecord(
-                        incident, item.fraudBankCode(), item.fraudAccountNumber(), item.refundAmount(), item.noticeDate()));
+                        incident, item.fraudBankCode(), item.fraudAccountNumber(), refundAmount, item.noticeDate()));
             }
         }
 
