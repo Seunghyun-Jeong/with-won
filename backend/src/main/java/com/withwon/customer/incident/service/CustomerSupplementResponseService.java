@@ -77,7 +77,6 @@ public class CustomerSupplementResponseService {
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
             throw new IllegalArgumentException("Idempotency-Key must not be blank.");
         }
-        validateVersion(request, supplementRequest);
         List<Long> evidenceIds = normalizedIds(request.evidenceVersionIds(), "evidenceVersionIds");
         List<SupplementResponseRequest.ApplicationUpdate> updates =
                 request.applicationUpdates() == null ? List.of() : request.applicationUpdates();
@@ -86,13 +85,22 @@ public class CustomerSupplementResponseService {
 
         var existing = responseRepository.findByRequestKey(idempotencyKey);
         if (existing.isPresent()) {
-            if (!requestHash.equals(existing.get().getRequestHash())) {
+            if (!customerId.equals(existing.get().getCustomerId())
+                    || !supplementRequest.getId().equals(existing.get().getSupplementRequestId())
+                    || !requestHash.equals(existing.get().getRequestHash())) {
                 throw new SupplementResponseConflictException();
             }
             return new SubmissionResult(existing.get(), readIds(existing.get().getFormVersionIds()),
                     supplementRequest.getIncidentVersion());
         }
 
+        validateVersion(request, supplementRequest);
+        if (!"SENT".equals(supplementRequest.getStatus())) {
+            throw new IllegalArgumentException("Only a sent supplement request can be answered.");
+        }
+        if (updates.isEmpty() && evidenceIds.isEmpty() && (request.message() == null || request.message().isBlank())) {
+            throw new IllegalArgumentException("Supplement content is required.");
+        }
         long evidenceCount = evidenceVersionRepository
                 .countByIdInAndEvidenceFile_Incident_IdAndEvidenceFile_Incident_Customer_Id(
                         evidenceIds, supplementRequest.getIncidentId(), customerId);
@@ -107,6 +115,11 @@ public class CustomerSupplementResponseService {
                     .findByIdAndIncident_Id(update.applicationId(), supplementRequest.getIncidentId())
                     .orElseThrow(() -> new IllegalArgumentException(
                             "applicationId must belong to the customer incident."));
+            boolean target = ("REFUND".equals(application.getApplicationType()) && supplementRequest.isRefundTarget())
+                    || ("COMPENSATION".equals(application.getApplicationType()) && supplementRequest.isCompensationTarget());
+            if (!target || "DRAFT".equals(application.getStatus())) {
+                throw new IllegalArgumentException("The application is not a submitted target of this request.");
+            }
             ApplicationFormVersion latest = formVersionRepository
                     .findTopByApplication_IdOrderByVersionNoDesc(application.getId())
                     .orElseThrow(() -> new IllegalArgumentException(
@@ -123,6 +136,14 @@ public class CustomerSupplementResponseService {
                 supplementRequest, customerId, request.message(), toJson(evidenceIds),
                 toJson(newFormVersionIds), submittedAt, idempotencyKey, requestHash));
         supplementRequest.markResponded();
+        var pending = requestRepository.findAllByIncident_IdOrderByCreatedAtDesc(supplementRequest.getIncidentId()).stream()
+                .filter(item -> "SENT".equals(item.getStatus()) && !item.getId().equals(supplementRequest.getId())).toList();
+        for (Application application : applicationRepository.findAllByIncident_IdOrderByIdAsc(supplementRequest.getIncidentId())) {
+            if ("REFUND".equals(application.getApplicationType()) && supplementRequest.isRefundTarget()
+                    && pending.stream().noneMatch(SupplementRequest::isRefundTarget)) application.resumeAfterSupplement();
+            if ("COMPENSATION".equals(application.getApplicationType()) && supplementRequest.isCompensationTarget()
+                    && pending.stream().noneMatch(SupplementRequest::isCompensationTarget)) application.resumeAfterSupplement();
+        }
         return new SubmissionResult(response, newFormVersionIds, supplementRequest.getIncidentVersion());
     }
 
@@ -133,9 +154,6 @@ public class CustomerSupplementResponseService {
     }
 
     private void validateUpdates(List<SupplementResponseRequest.ApplicationUpdate> updates) {
-        if (updates.isEmpty()) {
-            throw new IllegalArgumentException("applicationUpdates must contain at least one application update.");
-        }
         if (updates.stream().anyMatch(update -> update == null || update.applicationId() == null
                 || update.applicationId() < 1 || update.compensationForm() == null)) {
             throw new IllegalArgumentException(

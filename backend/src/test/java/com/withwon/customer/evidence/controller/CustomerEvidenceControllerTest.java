@@ -76,7 +76,7 @@ class CustomerEvidenceControllerTest {
         when(uploadService.upload(7L, 10L, "PRIVACY_CONSENT", false, false, file))
                 .thenReturn(new CustomerEvidenceUploadService.UploadedEvidence(evidenceFile, evidenceVersion));
 
-        var result = controller.upload(authentication, 10L, "PRIVACY_CONSENT", false, false, file);
+        var result = controller.upload(authentication, 10L, "PRIVACY_CONSENT", false, false, null, null, file);
 
         assertEquals(HttpStatus.CREATED, result.getStatusCode());
         assertEquals(55L, result.getBody().evidenceFileId());

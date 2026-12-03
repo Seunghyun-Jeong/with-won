@@ -68,11 +68,15 @@ public class CustomerEvidenceController {
             @RequestParam("documentType") String documentType,
             @RequestParam(name = "refundTarget", defaultValue = "false") boolean refundTarget,
             @RequestParam(name = "compensationTarget", defaultValue = "false") boolean compensationTarget,
+            @RequestParam(required = false) Long supplementRequestId,
+            @RequestParam(required = false) String purpose,
             @RequestPart("file") MultipartFile file) {
         AuthSessionService.SessionPrincipal principal =
                 (AuthSessionService.SessionPrincipal) authentication.getPrincipal();
-        var uploaded = uploadService.upload(principal.userId(), incidentId, documentType,
-                refundTarget, compensationTarget, file);
+        var uploaded = supplementRequestId == null && purpose == null
+                ? uploadService.upload(principal.userId(), incidentId, documentType, refundTarget, compensationTarget, file)
+                : uploadService.upload(principal.userId(), incidentId, documentType,
+                    refundTarget, compensationTarget, supplementRequestId, purpose, file);
         return ResponseEntity.status(201)
                 .body(EvidenceUploadResponse.from(uploaded.evidenceFile(), uploaded.evidenceVersion()));
     }

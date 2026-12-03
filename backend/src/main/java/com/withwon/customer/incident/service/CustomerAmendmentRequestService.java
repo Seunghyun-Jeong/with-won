@@ -53,23 +53,26 @@ public class CustomerAmendmentRequestService {
             throw new IllegalArgumentException("Idempotency-Key must not be blank.");
         }
         validate(request);
+        var incident = incidentRepository.findCustomerIncidentForUpdate(incidentId, customerId)
+                .orElseThrow(IncidentNotFoundException::new);
+        if (incident.isDraft()) throw new DraftUpdateNotAllowedException();
         String requestHash = hash(request);
         var existing = amendmentRequestRepository.findByRequestKey(idempotencyKey);
         if (existing.isPresent()) {
-            if (!requestHash.equals(existing.get().getRequestHash())) {
+            if (!incidentId.equals(existing.get().getIncident().getId())
+                    || !requestHash.equals(existing.get().getRequestHash())) {
                 throw new IllegalArgumentException("Idempotency-Key was already used for another request.");
             }
             return existing.get();
         }
 
-        var incident = incidentRepository.findByIdAndCustomer_Id(incidentId, customerId)
-                .orElseThrow(IncidentNotFoundException::new);
         if (!request.version().equals(incident.getVersion())) {
             throw new IncidentVersionConflictException();
         }
         List<Application> loadedApplications = applicationRepository.findAllByIdInAndIncident_Id(
                 request.applicationIds(), incidentId);
-        if (loadedApplications.size() != request.applicationIds().size()) {
+        if (loadedApplications.size() != request.applicationIds().size()
+                || loadedApplications.stream().anyMatch(application -> "DRAFT".equals(application.getStatus()))) {
             throw new IllegalArgumentException("applicationIds must belong to the incident.");
         }
         List<Application> applications = request.applicationIds().stream()
@@ -85,7 +88,7 @@ public class CustomerAmendmentRequestService {
         }
         try {
             var storedChanges = objectMapper.createObjectNode();
-            storedChanges.set("changes", request.changes());
+            storedChanges.set("changes", objectMapper.valueToTree(request.changes()));
             storedChanges.set("evidenceVersionIds", objectMapper.valueToTree(request.evidenceVersionIds()));
             return amendmentRequestRepository.save(new AmendmentRequest(
                     incident, applications, customerId, request.amendmentType(), "REQUESTED",
@@ -110,7 +113,7 @@ public class CustomerAmendmentRequestService {
                 || request.applicationIds().stream().anyMatch(id -> id == null || id <= 0)) {
             throw new IllegalArgumentException("applicationIds must contain positive IDs.");
         }
-        if (request.changes() == null || !request.changes().isObject()) {
+        if (request.changes() == null) {
             throw new IllegalArgumentException("changes must be a JSON object.");
         }
         if (request.evidenceVersionIds() == null) {

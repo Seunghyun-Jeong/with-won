@@ -1,6 +1,5 @@
 package com.withwon.customer.amendment.controller;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.withwon.auth.AuthSessionService;
 import com.withwon.customer.incident.controller.CustomerAmendmentRequest;
 import com.withwon.customer.incident.service.CustomerAmendmentRequestService;
@@ -11,6 +10,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.mock;
@@ -33,9 +33,9 @@ class CustomerAmendmentControllerTest {
     }
 
     @Test
-    void passesAuthenticatedCustomerAndIncidentToService() throws Exception {
+    void passesAuthenticatedCustomerAndIncidentToService() {
         CustomerAmendmentRequest request = new CustomerAmendmentRequest(
-                "CORRECT", List.of(1L), "reason", new ObjectMapper().readTree("{}"), List.of(), 1L);
+                "CORRECT", List.of(1L), "reason", Map.of(), List.of(), 1L);
         AmendmentRequest amendment = mock(AmendmentRequest.class);
         when(amendment.getStatus()).thenReturn("PENDING");
         when(amendment.getIncidentVersion()).thenReturn(1L);

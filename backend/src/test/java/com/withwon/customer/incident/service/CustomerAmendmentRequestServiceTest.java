@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Optional;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -44,7 +45,7 @@ class CustomerAmendmentRequestServiceTest {
     @Test
     void rejectsUnsupportedAmendmentType() throws Exception {
         CustomerAmendmentRequest request = new CustomerAmendmentRequest(
-                "UNKNOWN", List.of(1L), "reason", new ObjectMapper().readTree("{}"), List.of(), 1L);
+                "UNKNOWN", List.of(1L), "reason", Map.of(), List.of(), 1L);
 
         assertThrows(IllegalArgumentException.class,
                 () -> service.request(7L, 10L, request, "key-1"));
@@ -53,13 +54,13 @@ class CustomerAmendmentRequestServiceTest {
     @Test
     void acceptsMultipleApplicationIdsAndPersistsAllRelations() throws Exception {
         CustomerAmendmentRequest request = new CustomerAmendmentRequest(
-                "CORRECT", List.of(1L, 2L), "reason", new ObjectMapper().readTree("{}"), List.of(), 1L);
+                "CORRECT", List.of(1L, 2L), "reason", Map.of(), List.of(), 1L);
 
         Incident incident = mock(Incident.class);
         Application first = mock(Application.class);
         Application second = mock(Application.class);
         when(amendmentRequestRepository.findByRequestKey("key-multiple")).thenReturn(Optional.empty());
-        when(incidentRepository.findByIdAndCustomer_Id(10L, 7L)).thenReturn(Optional.of(incident));
+        when(incidentRepository.findCustomerIncidentForUpdate(10L, 7L)).thenReturn(Optional.of(incident));
         when(incident.getVersion()).thenReturn(1L);
         when(first.getId()).thenReturn(1L);
         when(second.getId()).thenReturn(2L);
@@ -78,10 +79,10 @@ class CustomerAmendmentRequestServiceTest {
     void rejectsStaleIncidentVersion() throws Exception {
         Incident incident = mock(Incident.class);
         when(amendmentRequestRepository.findByRequestKey("key-2")).thenReturn(Optional.empty());
-        when(incidentRepository.findByIdAndCustomer_Id(10L, 7L)).thenReturn(Optional.of(incident));
+        when(incidentRepository.findCustomerIncidentForUpdate(10L, 7L)).thenReturn(Optional.of(incident));
         when(incident.getVersion()).thenReturn(2L);
         CustomerAmendmentRequest request = new CustomerAmendmentRequest(
-                "CORRECT", List.of(1L), "reason", new ObjectMapper().readTree("{}"), List.of(), 1L);
+                "CORRECT", List.of(1L), "reason", Map.of(), List.of(), 1L);
 
         assertThrows(IncidentVersionConflictException.class,
                 () -> service.request(7L, 10L, request, "key-2"));
@@ -91,7 +92,7 @@ class CustomerAmendmentRequestServiceTest {
     void persistsRequestedCustomerOwnedAmendment() throws Exception {
         Incident incident = mock(Incident.class);
         when(amendmentRequestRepository.findByRequestKey("key-3")).thenReturn(Optional.empty());
-        when(incidentRepository.findByIdAndCustomer_Id(10L, 7L)).thenReturn(Optional.of(incident));
+        when(incidentRepository.findCustomerIncidentForUpdate(10L, 7L)).thenReturn(Optional.of(incident));
         when(incident.getVersion()).thenReturn(1L);
         Application application = mock(Application.class);
         when(application.getId()).thenReturn(1L);
@@ -100,7 +101,7 @@ class CustomerAmendmentRequestServiceTest {
         when(amendmentRequestRepository.save(any(AmendmentRequest.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
         CustomerAmendmentRequest request = new CustomerAmendmentRequest(
-                "ADD_TRANSACTION", List.of(1L), "new transfer", new ObjectMapper().readTree("{}"), List.of(), 1L);
+                "ADD_TRANSACTION", List.of(1L), "new transfer", Map.of(), List.of(), 1L);
 
         service.request(7L, 10L, request, "key-3");
 

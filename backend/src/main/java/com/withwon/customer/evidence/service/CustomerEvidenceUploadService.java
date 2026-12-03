@@ -2,6 +2,9 @@ package com.withwon.customer.evidence.service;
 
 import com.withwon.customer.incident.controller.DraftUpdateNotAllowedException;
 import com.withwon.customer.incident.controller.IncidentNotFoundException;
+import com.withwon.customer.application.config.CustomerConsentPolicy;
+import com.withwon.domain.application.ApplicationConsentRepository;
+import com.withwon.domain.supplement.SupplementRequestRepository;
 import com.withwon.domain.evidence.DocumentType;
 import com.withwon.domain.evidence.EvidenceFile;
 import com.withwon.domain.evidence.EvidenceFileRepository;
@@ -9,6 +12,7 @@ import com.withwon.domain.evidence.EvidenceVersion;
 import com.withwon.domain.evidence.EvidenceVersionRepository;
 import com.withwon.domain.incident.IncidentRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -58,27 +62,62 @@ public class CustomerEvidenceUploadService {
     private final EvidenceFileRepository evidenceFileRepository;
     private final EvidenceVersionRepository evidenceVersionRepository;
     private final EvidenceStorage evidenceStorage;
+    private final ApplicationConsentRepository consents;
+    private final SupplementRequestRepository supplementRequests;
+
     public CustomerEvidenceUploadService(IncidentRepository incidentRepository,
                                          EvidenceFileRepository evidenceFileRepository,
                                          EvidenceVersionRepository evidenceVersionRepository,
                                          EvidenceStorage evidenceStorage) {
+        this(incidentRepository, evidenceFileRepository, evidenceVersionRepository, evidenceStorage, null, null);
+    }
+
+    @Autowired
+    public CustomerEvidenceUploadService(IncidentRepository incidentRepository,
+                                         EvidenceFileRepository evidenceFileRepository,
+                                         EvidenceVersionRepository evidenceVersionRepository,
+                                         EvidenceStorage evidenceStorage,
+                                         ApplicationConsentRepository consents,
+                                         SupplementRequestRepository supplementRequests) {
         this.incidentRepository = incidentRepository;
         this.evidenceFileRepository = evidenceFileRepository;
         this.evidenceVersionRepository = evidenceVersionRepository;
         this.evidenceStorage = evidenceStorage;
+        this.consents = consents;
+        this.supplementRequests = supplementRequests;
     }
 
     @Transactional
     public UploadedEvidence upload(Long customerId, Long incidentId, String documentType,
                                    boolean refundTarget, boolean compensationTarget,
                                    MultipartFile file) {
+        return upload(customerId, incidentId, documentType, refundTarget, compensationTarget, null, null, file);
+    }
+
+    @Transactional
+    public UploadedEvidence upload(Long customerId, Long incidentId, String documentType,
+                                   boolean refundTarget, boolean compensationTarget,
+                                   Long supplementRequestId, String purpose, MultipartFile file) {
         var incident = incidentRepository.findByIdAndCustomer_Id(incidentId, customerId)
                 .orElseThrow(IncidentNotFoundException::new);
-        if (!incident.isDraft()) {
+        boolean amendment = "AMENDMENT".equals(purpose);
+        if (!incident.isDraft() && supplementRequestId == null && !amendment) {
             throw new DraftUpdateNotAllowedException();
         }
+        if (supplementRequestId != null) {
+            var request = supplementRequests.findByIdAndIncident_IdAndIncident_Customer_Id(
+                    supplementRequestId, incidentId, customerId)
+                    .filter(item -> "SENT".equals(item.getStatus()))
+                    .orElseThrow(DraftUpdateNotAllowedException::new);
+            refundTarget = request.isRefundTarget();
+            compensationTarget = request.isCompensationTarget();
+        }
         String normalizedDocumentType = documentType == null ? "" : documentType.trim().toUpperCase(Locale.ROOT);
+        boolean recordedConsents = consents != null
+                && consents.existsByIncident_IdAndConsentType(incidentId, CustomerConsentPolicy.PRIVACY)
+                && consents.existsByIncident_IdAndConsentType(incidentId, CustomerConsentPolicy.EXTERNAL_AI);
         if (!DocumentType.PRIVACY_CONSENT.name().equals(normalizedDocumentType)
+                && !recordedConsents
                 && !evidenceFileRepository.existsByIncident_IdAndDocumentType(incidentId, DocumentType.PRIVACY_CONSENT.name())) {
             throw new IllegalStateException("PRIVACY_CONSENT file must be uploaded first.");
         }
@@ -87,7 +126,7 @@ public class CustomerEvidenceUploadService {
         var stored = evidenceStorage.store(file);
         var evidenceFile = evidenceFileRepository.save(new EvidenceFile(
                 incident, normalizedDocumentType,
-                refundTarget, compensationTarget, "UPLOADED", "CUSTOMER"));
+                refundTarget, compensationTarget, amendment ? "AMENDMENT_PENDING" : "UPLOADED", "CUSTOMER"));
         var evidenceVersion = evidenceVersionRepository.save(new EvidenceVersion(
                 evidenceFile, 1, stored.storageKey(), file.getOriginalFilename(),
                 file.getContentType(), stored.sizeBytes(), stored.sha256(),
