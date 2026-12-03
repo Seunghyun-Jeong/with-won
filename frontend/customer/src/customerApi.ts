@@ -149,7 +149,6 @@ export function customerApi(accessToken: string, onExpired: () => void) {
     save: (id: number, data: DraftRequest) => write<ApiIncidentDraft>('PATCH', incident(id) + '/draft', data),
     addProcedure: (id: number, applicationType: ApplicationType, version: number) =>
       write<ApiIncidentDraft>('PATCH', incident(id) + '/draft', { applicationTypes: [applicationType], version }),
-    deleteDraft: (id: number) => write<void>('DELETE', incident(id)),
     consent: (id: number, forms: ConsentForm[]) => write<{ version: number }>('POST', incident(id) + '/consents', {
       consents: forms.map(({ consentType, consentVersion }) => ({ consentType, consentVersion, agreed: true })),
     }),

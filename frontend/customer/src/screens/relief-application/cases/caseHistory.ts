@@ -145,7 +145,7 @@ export const otherExamples = [
 ]
 
 export function getRecentCases(submissions: Submission[]): ReliefCase[] {
-  return recentSubmissions(submissions).map((item, index) => ({
+  return recentSubmissions(submissions).filter(({ submittedAt }) => Boolean(submittedAt)).map((item, index) => ({
     id: item.receiptNumber ?? `이전 신청 ${index + 1}`,
     submittedAt: item.submittedAt,
     submission: item,

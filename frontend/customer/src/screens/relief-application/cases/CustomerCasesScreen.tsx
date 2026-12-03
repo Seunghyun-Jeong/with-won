@@ -8,7 +8,7 @@ import { HistoryButton, HistoryFacts, HistoryLayout, HistoryLink, historyCard, h
 import { caseDate } from './caseHistory'
 
 const statuses: Record<string, string> = {
-  DRAFT: '임시 저장', RECEIVED: '접수 완료', SUBMITTED: '접수 완료', IN_REVIEW: '심사 중',
+  RECEIVED: '접수 완료', SUBMITTED: '접수 완료', IN_REVIEW: '심사 중',
   REVIEW: '심사 중', AWAITING_SUPPLEMENT: '보완 대기',
   SUPPLEMENT_REQUIRED: '보완 필요', SUPPLEMENT_PENDING: '보완 대기', FSS_SUBMITTED: '금융감독원 제출',
   REJECTED: '반려', WITHDRAWN: '철회', COMPLETED: '완료', CLOSED: '종료',
@@ -44,7 +44,6 @@ export default function CustomerCasesScreen({ api, initialIncident, onResume, bu
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [working, setWorking] = useState(false)
-  const [confirmDelete, setConfirmDelete] = useState(false)
   const [revision, setRevision] = useState(0)
 
   useEffect(() => {
@@ -52,11 +51,17 @@ export default function CustomerCasesScreen({ api, initialIncident, onResume, bu
     setError('')
     setDetail(undefined)
     if (selected === undefined) {
-      api.incidents(controller.signal).then(setIncidents).catch(handleError)
+      api.incidents(controller.signal).then((items) => {
+        if (!controller.signal.aborted) setIncidents(items.filter(({ incidentStatus }) => incidentStatus !== 'DRAFT'))
+      }).catch(handleError)
     } else {
       Promise.all([api.detail(selected, controller.signal), api.evidence(selected, controller.signal),
         api.results(selected, controller.signal)]).then(([data, files, results]) => {
         if (controller.signal.aborted) return
+        if (data.incidentStatus === 'DRAFT') {
+          setSelected(undefined)
+          return
+        }
         setDetail(data)
         setEvidences(files)
         setOutcomes(results)
@@ -75,7 +80,6 @@ export default function CustomerCasesScreen({ api, initialIncident, onResume, bu
     else if (version) setVersion(undefined)
     else if (selected !== undefined) {
       setSelected(undefined)
-      setConfirmDelete(false)
       setMessage('')
     } else back()
   }
@@ -99,32 +103,16 @@ export default function CustomerCasesScreen({ api, initialIncident, onResume, bu
     }
   }
 
-  async function deleteDraft() {
-    if (!detail || working) return
-    setWorking(true)
-    setError('')
-    try {
-      await api.deleteDraft(detail.incidentId)
-      setSelected(undefined)
-      setConfirmDelete(false)
-      setMessage('초안을 삭제했어요.')
-    } catch (error) {
-      setError(customerApiMessage(error))
-    } finally {
-      setWorking(false)
-    }
-  }
-
-  const saved = detail?.applications.some(({ status }) => status === 'DRAFT')
-  const submitted = detail?.incidentStatus !== 'DRAFT'
-  const offered = detail && submitted && detail.incidentStatus !== 'CLOSED'
-    ? applicationProcedures.filter((procedure) => !detail.applications.some(({ applicationType }) => procedureFor(applicationType) === procedure))
+  const submittedApplications = detail?.applications.filter(({ status }) => status !== 'DRAFT') ?? []
+  const submittedProcedures = submittedApplications.flatMap(({ applicationType }) => procedureFor(applicationType) ?? [])
+  const isOpen = detail && detail.incidentStatus !== 'CLOSED'
+  const offered = isOpen ? applicationProcedures.filter((procedure) => !submittedProcedures.includes(procedure))
     : []
   const shownForm = version && formInfo(version)
   return <HistoryLayout title="신청내역 조회" onBack={backToList}
     heading={action ? (action.type === 'supplement' ? '보완 자료 제출' : '접수 후 변경 요청')
       : version ? (version.versionType === 'CONFIRMED' ? '확정 신청서' : '제출 신청서')
-      : selected === undefined ? '내 신청과 임시 저장' : '신청 상세'}>
+      : selected === undefined ? '신청 내역' : '신청 상세'}>
     {error && <div role="alert" className="space-y-2 text-sm">
       <p>{error}</p>
       <button className={historySecondary} onClick={retry}>다시 조회</button>
@@ -154,19 +142,11 @@ export default function CustomerCasesScreen({ api, initialIncident, onResume, bu
           ['사건 상태', statusLabel(detail.incidentStatus)],
           ['접수일', caseDate(detail.submittedAt)],
           ['피해 거래', `${detail.incidentTransactions.length}건`],
-          ...detail.applications.map((item) => {
+          ...submittedApplications.map((item) => {
             const procedure = procedureFor(item.applicationType)
             return [procedure ? procedureNames[procedure] : '신청 절차', statusLabel(item.status)] as const
           }),
         ]} /></div>
-        {saved && <HistoryButton disabled={busy || working} onClick={() => void onResume(detail.incidentId)}>작성 이어가기</HistoryButton>}
-        {!submitted && (confirmDelete ? <div className={historyCard}>
-          <p className="mb-3 text-sm">이 임시 저장 신청서를 삭제할까요?</p>
-          <div className="grid grid-cols-2 gap-2">
-            <button className={historySecondary} disabled={working} onClick={() => setConfirmDelete(false)}>취소</button>
-            <button className={historySecondary} disabled={working} onClick={deleteDraft}>삭제</button>
-          </div>
-        </div> : <button className={historySecondary} onClick={() => setConfirmDelete(true)}>초안 삭제</button>)}
         {offered.map((procedure) => <HistoryButton key={procedure} disabled={busy}
           onClick={() => void onResume(detail.incidentId, procedure)}>{procedureNames[procedure]} 추가 신청</HistoryButton>)}
         {detail.supplementRequests.filter(({ status }) => status !== 'DRAFT').map((request) => (
@@ -202,7 +182,7 @@ export default function CustomerCasesScreen({ api, initialIncident, onResume, bu
             ...(result.message ? [['안내', result.message] as const] : []),
           ]} />
         </section>)}
-        {submitted && detail.incidentStatus !== 'CLOSED' && <button className={historySecondary}
+        {isOpen && <button className={historySecondary}
           onClick={() => setAction({ type: 'amendment' })}>접수 후 변경 요청</button>}
         {detail.amendmentRequests.map((request) => <div key={request.amendmentRequestId} className={historyCard}>
           <HistoryFacts rows={[
