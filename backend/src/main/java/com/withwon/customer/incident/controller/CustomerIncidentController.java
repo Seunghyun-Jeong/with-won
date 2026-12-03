@@ -218,8 +218,7 @@ public class CustomerIncidentController {
         AuthSessionService.SessionPrincipal principal =
                 (AuthSessionService.SessionPrincipal) authentication.getPrincipal();
         var updated = draftUpdateService.update(principal.userId(), incidentId, request);
-        return ResponseEntity.ok(UpdateIncidentDraftResponse.from(
-                updated.incident(), updated.applications(), updated.savedAt()));
+        return ResponseEntity.ok(UpdateIncidentDraftResponse.from(updated));
     }
 
     @org.springframework.web.bind.annotation.PostMapping(

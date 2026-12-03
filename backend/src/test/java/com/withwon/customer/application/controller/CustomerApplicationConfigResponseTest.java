@@ -1,6 +1,7 @@
 package com.withwon.customer.application.controller;
 
 import com.withwon.customer.application.config.CustomerApplicationProperties;
+import com.withwon.domain.application.ConsentType;
 import com.withwon.domain.checkitem.CheckItemConfigProjection;
 import org.junit.jupiter.api.Test;
 
@@ -30,5 +31,19 @@ class CustomerApplicationConfigResponseTest {
         assertEquals("v1", response.schemaVersion());
         assertEquals("CHECK-01", response.checkItems().get(0).itemCode());
         assertEquals(true, response.checkItems().get(0).required());
+    }
+
+    @Test
+    void 동의_문구와_버전은_ConsentType_값으로_낸다() {
+        CustomerApplicationProperties properties = new CustomerApplicationProperties();
+        properties.setSchemaVersion("v1");
+
+        var response = CustomerApplicationConfigResponse.from(properties, List.of());
+
+        assertEquals(1, response.consentForms().size());
+        var form = response.consentForms().get(0);
+        assertEquals("EXTERNAL_AI", form.consentType());
+        assertEquals(ConsentType.EXTERNAL_AI.getPolicyVersion(), form.consentVersion());
+        assertEquals(ConsentType.EXTERNAL_AI.getPolicyText(), form.content());
     }
 }

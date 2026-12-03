@@ -17,6 +17,7 @@ import java.time.LocalDateTime;
 @Table(name = "incident_transactions")
 public class IncidentTransaction {
 
+    public static final String STATUS_SELECTED = "SELECTED";
     public static final String STATUS_CONFIRMED = "CONFIRMED";
 
     @Id

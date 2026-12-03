@@ -30,7 +30,6 @@ import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import org.springframework.stereotype.Service;
 
 /**
@@ -40,8 +39,8 @@ import org.springframework.stereotype.Service;
  * 아직 없어(BE-1 쪽, 엔티티조차 없음) 전부 UNKNOWN으로 둔다. CompJudgeService는 이미 UNKNOWN을 "아직 모름 → NEEDS_CHECK"로
  * 다루게 설계돼 있어 거짓 판정을 내지 않는다 — bank_security_events가 생기면 이 둘만 실제 값으로 바꿔 넣으면 된다.
  *
- * <p>customerAnswers는 고객이 점검 항목별로 답하는 화면/스키마가 아직 없어서, 신청서 제출본(form_data)의 키 중
- * 점검 항목 코드와 같은 키만 뽑아 답으로 쓴다. 지금은 그런 키가 없을 사건이 대부분이라 보통 빈 맵이 된다.
+ * <p>customerAnswers는 신청서 맨 위 버전(form_data)의 compensationForm.answers(CUS-04, [{itemCode, answer}])에서 읽는다.
+ * 고객이 자율배상 신청서 답을 저장하지 않은 사건은 빈 맵이 된다.
  */
 @Service
 public class CompensationCheckItemService {
@@ -56,7 +55,6 @@ public class CompensationCheckItemService {
     private final CompJudgeService judge;
     private final ObjectMapper objectMapper;
 
-    private static final Set<String> CODES = CheckItems.ALL.stream().map(CheckItem::code).collect(java.util.stream.Collectors.toSet());
     private static final Map<String, CheckItem> BY_CODE = CheckItems.ALL.stream()
             .collect(java.util.stream.Collectors.toMap(CheckItem::code, item -> item));
 
@@ -128,12 +126,8 @@ public class CompensationCheckItemService {
             throw new IllegalStateException("Stored form_data is not valid JSON.", exception);
         }
         Map<String, String> answers = new LinkedHashMap<>();
-        if (root.isObject()) {
-            root.fields().forEachRemaining(entry -> {
-                if (CODES.contains(entry.getKey()) && entry.getValue().isTextual()) {
-                    answers.put(entry.getKey(), entry.getValue().asText());
-                }
-            });
+        for (JsonNode entry : root.path("compensationForm").path("answers")) {
+            answers.put(entry.get("itemCode").asText(), entry.get("answer").asText());
         }
         return answers;
     }

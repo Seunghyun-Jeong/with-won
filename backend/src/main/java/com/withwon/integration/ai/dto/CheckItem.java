@@ -26,6 +26,11 @@ public record CheckItem(String code, Kind kind, String name, Scope scope, JudgeB
         TX
     }
 
+    /** 신청서 문항에 고객이 하는 답(CUS-04 compensationForm.answers). 아직 모름은 UNKNOWN, 해당 없음은 NA */
+    public enum Answer {
+        YES, NO, UNKNOWN, NA
+    }
+
     public enum JudgeBy {
         /** 코드가 데이터 조건으로 해당과 비해당을 가름 */
         DATA,

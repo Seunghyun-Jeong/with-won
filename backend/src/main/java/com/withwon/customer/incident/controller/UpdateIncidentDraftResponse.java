@@ -1,8 +1,7 @@
 package com.withwon.customer.incident.controller;
 
+import com.withwon.customer.incident.service.CustomerIncidentDraftUpdateService.UpdatedDraft;
 import com.withwon.customer.intake.controller.CreatedApplicationResponse;
-import com.withwon.domain.application.Application;
-import com.withwon.domain.incident.Incident;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -16,15 +15,13 @@ public record UpdateIncidentDraftResponse(
         Long version
 ) {
 
-    public static UpdateIncidentDraftResponse from(Incident incident,
-                                                   List<Application> applications,
-                                                   LocalDateTime savedAt) {
+    public static UpdateIncidentDraftResponse from(UpdatedDraft updated) {
         return new UpdateIncidentDraftResponse(
-                incident.getId(),
-                applications.stream().map(CreatedApplicationResponse::from).toList(),
-                0,
-                0,
-                savedAt,
-                incident.getVersion());
+                updated.incident().getId(),
+                updated.applications().stream().map(CreatedApplicationResponse::from).toList(),
+                updated.selectedTransactionCount(),
+                updated.totalSelectedAmount(),
+                updated.savedAt(),
+                updated.incident().getVersion());
     }
 }
