@@ -56,7 +56,10 @@ class EmployeeIncidentServiceListTest {
                 mock(SupplementRequestRepository.class), mock(AmendmentRequestRepository.class),
                 mock(ApplicationFormVersionRepository.class), mock(ApplicationReviewRepository.class),
                 mock(AiAnalysisVersionRepository.class), mock(RefundResultRecordRepository.class),
-                mock(AuditLogRepository.class), transactions, analysis);
+                mock(AuditLogRepository.class), transactions, analysis,
+                mock(com.withwon.domain.supplement.SupplementResponseRepository.class),
+                mock(com.withwon.domain.evidence.EvidenceVersionRepository.class),
+                new com.fasterxml.jackson.databind.ObjectMapper());
         when(employees.findById(9L)).thenReturn(java.util.Optional.of(mock(Employee.class)));
     }
 

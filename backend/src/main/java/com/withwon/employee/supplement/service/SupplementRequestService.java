@@ -91,7 +91,7 @@ public class SupplementRequestService {
         String requiredItems = writeJson(request.requestedItems() == null ? List.of() : request.requestedItems());
 
         SupplementRequest supplementRequest = supplementRequestRepository.save(new SupplementRequest(
-                incident, refundTarget, compensationTarget, request.message(), requiredItems,
+                incident, employeeId, refundTarget, compensationTarget, request.message(), requiredItems,
                 STATUS_SENT, dueAt, LocalDateTime.now(), idempotencyKey, requestHash));
 
         applications.forEach(Application::markAwaitingSupplement);

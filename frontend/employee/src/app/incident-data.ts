@@ -107,6 +107,11 @@ const applicationStatusLabels: Record<string, string> = {
 // 백엔드 결정·확정 API는 신청 상태를 검사하지 않아 자율배상 화면들이 이 목록으로 막는다.
 export const compensationClosedStatuses = ["COMPLETED", "REJECTED", "WITHDRAWN"];
 
+// 백엔드 결정 API는 신청 상태를 검사하지 않아 환급 화면들이 이 목록으로 막는다.
+// 금감원 제출 뒤 단계는 결정이 이미 끝났고 계좌별 환급 결과를 등록하는 단계다.
+export const refundAfterSubmissionStatuses = ["FSS_SUBMITTED", "OBJECTION_PERIOD", "CLAIM_EXTINGUISHED", "REFUND_NOTIFIED", "REFUNDED"];
+export const refundClosedStatuses = ["REJECTED", "WITHDRAWN"];
+
 export function applicationStatusLabel(status: string | undefined) {
   return status && (applicationStatusLabels[status] ?? status);
 }

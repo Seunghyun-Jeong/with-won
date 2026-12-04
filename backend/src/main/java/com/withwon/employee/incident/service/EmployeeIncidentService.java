@@ -1,5 +1,7 @@
 package com.withwon.employee.incident.service;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.withwon.domain.ai.AiAnalysisVersionRepository;
 import com.withwon.domain.ai.AnalysisStatus;
 import com.withwon.domain.application.Application;
@@ -14,7 +16,12 @@ import com.withwon.domain.incident.Incident;
 import com.withwon.domain.incident.IncidentRepository;
 import com.withwon.domain.refund.RefundResultRecordRepository;
 import com.withwon.domain.review.ApplicationReviewRepository;
+import com.withwon.domain.evidence.EvidenceVersion;
+import com.withwon.domain.evidence.EvidenceVersionRepository;
+import com.withwon.domain.supplement.SupplementRequest;
 import com.withwon.domain.supplement.SupplementRequestRepository;
+import com.withwon.domain.supplement.SupplementResponse;
+import com.withwon.domain.supplement.SupplementResponseRepository;
 import com.withwon.domain.transaction.IncidentDamageProjection;
 import com.withwon.domain.transaction.TransactionRepository;
 import com.withwon.integration.ai.service.AnalysisQueryService;
@@ -34,6 +41,8 @@ import com.withwon.employee.incident.dto.PermissionsResponse;
 import com.withwon.employee.incident.dto.RefundResultSummaryResponse;
 import com.withwon.employee.incident.dto.ReportDetailResponse;
 import com.withwon.employee.incident.dto.ReportSummaryResponse;
+import com.withwon.employee.incident.dto.SupplementCustomerReplyResponse;
+import com.withwon.employee.incident.dto.SupplementEvidenceFileResponse;
 import com.withwon.employee.incident.dto.SupplementRequestSummaryResponse;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -66,6 +75,9 @@ public class EmployeeIncidentService {
     private final AuditLogRepository auditLogRepository;
     private final TransactionRepository transactionRepository;
     private final AnalysisQueryService analysisQueryService;
+    private final SupplementResponseRepository supplementResponseRepository;
+    private final EvidenceVersionRepository evidenceVersionRepository;
+    private final ObjectMapper objectMapper;
 
     public EmployeeIncidentService(EmployeeRepository employeeRepository,
                                    IncidentRepository incidentRepository,
@@ -78,7 +90,10 @@ public class EmployeeIncidentService {
                                    RefundResultRecordRepository refundResultRecordRepository,
                                    AuditLogRepository auditLogRepository,
                                    TransactionRepository transactionRepository,
-                                   AnalysisQueryService analysisQueryService) {
+                                   AnalysisQueryService analysisQueryService,
+                                   SupplementResponseRepository supplementResponseRepository,
+                                   EvidenceVersionRepository evidenceVersionRepository,
+                                   ObjectMapper objectMapper) {
         this.employeeRepository = employeeRepository;
         this.incidentRepository = incidentRepository;
         this.applicationRepository = applicationRepository;
@@ -91,6 +106,9 @@ public class EmployeeIncidentService {
         this.auditLogRepository = auditLogRepository;
         this.transactionRepository = transactionRepository;
         this.analysisQueryService = analysisQueryService;
+        this.supplementResponseRepository = supplementResponseRepository;
+        this.evidenceVersionRepository = evidenceVersionRepository;
+        this.objectMapper = objectMapper;
     }
 
     public EmployeeIncidentListResponse search(
@@ -174,8 +192,7 @@ public class EmployeeIncidentService {
                 transactionRepository.findConfirmed(incidentId));
 
         List<SupplementRequestSummaryResponse> supplementRequests = includes.contains("SUPPLEMENTS")
-                ? supplementRequestRepository.findAllByIncident_IdOrderByCreatedAtDesc(incidentId).stream()
-                        .map(SupplementRequestSummaryResponse::from).toList()
+                ? toSupplementSummaries(supplementRequestRepository.findAllByIncident_IdOrderByCreatedAtDesc(incidentId))
                 : List.of();
         List<AmendmentRequestSummaryResponse> amendmentRequests = includes.contains("AMENDMENTS")
                 ? amendmentRequestRepository.findAllByIncident_IdOrderByCreatedAtDesc(incidentId).stream()
@@ -215,6 +232,66 @@ public class EmployeeIncidentService {
                 summary, customerProfile, applications, deadline, damageSummary, PermissionsResponse.assigned(),
                 applicationFormVersions, supplementRequests, amendmentRequests,
                 notes, reports, reportDetail, analysisSummary, refund, incident.getVersion());
+    }
+
+    // 답변과 증빙 버전은 각각 한 번에 읽어 요청 수만큼 쿼리가 늘지 않게 한다.
+    private List<SupplementRequestSummaryResponse> toSupplementSummaries(List<SupplementRequest> requests) {
+        if (requests.isEmpty()) {
+            return List.of();
+        }
+        List<SupplementResponse> responses = supplementResponseRepository
+                .findAllBySupplementRequest_IdInOrderBySubmittedAtAsc(requests.stream().map(SupplementRequest::getId).toList());
+        Map<Long, List<Long>> versionIdsByResponse = responses.stream().collect(Collectors.toMap(
+                SupplementResponse::getId, response -> parseIdList(response.getEvidenceVersionIds())));
+        List<Long> allVersionIds = versionIdsByResponse.values().stream().flatMap(List::stream).distinct().toList();
+        Map<Long, EvidenceVersion> versions = allVersionIds.isEmpty() ? Map.of()
+                : evidenceVersionRepository.findAllById(allVersionIds).stream()
+                        .collect(Collectors.toMap(EvidenceVersion::getId, version -> version));
+
+        Map<Long, List<SupplementCustomerReplyResponse>> repliesByRequest = responses.stream().collect(
+                Collectors.groupingBy(SupplementResponse::getSupplementRequestId,
+                        Collectors.mapping(response -> SupplementCustomerReplyResponse.from(response,
+                                versionIdsByResponse.get(response.getId()).stream()
+                                        .map(versionId -> SupplementEvidenceFileResponse.from(
+                                                requireVersion(versions, response.getId(), versionId))).toList()),
+                                Collectors.toList())));
+        return requests.stream()
+                .map(request -> SupplementRequestSummaryResponse.from(request,
+                        parseRequestedItems(request.getRequiredItems()),
+                        repliesByRequest.getOrDefault(request.getId(), List.of())))
+                .toList();
+    }
+
+    private EvidenceVersion requireVersion(Map<Long, EvidenceVersion> versions, Long responseId, Long versionId) {
+        EvidenceVersion version = versions.get(versionId);
+        if (version == null) {
+            throw new IllegalStateException(
+                    "보완 답변(" + responseId + ")이 가리키는 증빙 버전(" + versionId + ")이 없습니다.");
+        }
+        return version;
+    }
+
+    // required_items는 NULL을 허용하며 요청 자료 없음을 뜻한다.
+    private List<String> parseRequestedItems(String json) {
+        if (json == null) {
+            return List.of();
+        }
+        try {
+            return objectMapper.readValue(json, new TypeReference<List<String>>() { });
+        } catch (Exception exception) {
+            throw new IllegalStateException("보완 요청 자료(requiredItems)를 파싱할 수 없습니다.", exception);
+        }
+    }
+
+    private List<Long> parseIdList(String json) {
+        if (json == null) {
+            return List.of();
+        }
+        try {
+            return objectMapper.readValue(json, new TypeReference<List<Long>>() { });
+        } catch (Exception exception) {
+            throw new IllegalStateException("보완 답변 증빙 버전(evidenceVersionIds)을 파싱할 수 없습니다.", exception);
+        }
     }
 
     private Boolean toAssignedFlag(String assignmentStatus) {

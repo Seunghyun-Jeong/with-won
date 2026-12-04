@@ -3,6 +3,7 @@ package com.withwon.employee.incident.dto;
 import com.withwon.domain.supplement.SupplementRequest;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 public record SupplementRequestSummaryResponse(
         Long requestId,
@@ -10,12 +11,17 @@ public record SupplementRequestSummaryResponse(
         boolean refundTarget,
         boolean compensationTarget,
         LocalDateTime dueAt,
-        LocalDateTime sentAt
+        LocalDateTime sentAt,
+        String message,
+        List<String> requestedItems,
+        List<SupplementCustomerReplyResponse> responses
 ) {
 
-    public static SupplementRequestSummaryResponse from(SupplementRequest request) {
+    public static SupplementRequestSummaryResponse from(SupplementRequest request, List<String> requestedItems,
+                                                        List<SupplementCustomerReplyResponse> responses) {
         return new SupplementRequestSummaryResponse(
                 request.getId(), request.getStatus(), request.isRefundTarget(),
-                request.isCompensationTarget(), request.getDueAt(), request.getSentAt());
+                request.isCompensationTarget(), request.getDueAt(), request.getSentAt(),
+                request.getMessage(), requestedItems, responses);
     }
 }

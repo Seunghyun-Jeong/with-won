@@ -7,7 +7,7 @@ import {
   conflictMessage, decideApplication, EmployeeApiError, errorState, getEmployeeIncident, getTransactionReviewData, saveRefundResults,
   type ConfirmedTransaction, type IncidentSummary, type RefundDecisionType, type TransactionReviewData,
 } from "../../employee-service";
-import { applicationStatusLabel } from "../../incident-data";
+import { applicationStatusLabel, refundAfterSubmissionStatuses, refundClosedStatuses } from "../../incident-data";
 import styles from "../../page.module.css";
 import { formatOccurredAt, formatWon } from "../damage-review-ui/damage-transactions";
 import { ActionLink, InfoCard, WorkspaceTitle } from "../workspace";
@@ -15,10 +15,6 @@ import work from "../workspace.module.css";
 import css from "./refund-confirm.module.css";
 
 const maxReasonLength = 500;
-// 백엔드 결정 API는 신청 상태를 검사하지 않아 화면이 막는다.
-// 금감원 제출 뒤 단계는 결정이 이미 끝났고 계좌별 환급 결과를 등록하는 단계다.
-const afterSubmissionStatuses = ["FSS_SUBMITTED", "OBJECTION_PERIOD", "CLAIM_EXTINGUISHED", "REFUND_NOTIFIED", "REFUNDED"];
-const closedStatuses = ["REJECTED", "WITHDRAWN"];
 const decisionLabels: Record<RefundDecisionType, string> = { SUBMIT_TO_FSS: "금감원 제출", REJECT: "환급 반려" };
 const defaultPublicReasons: Record<RefundDecisionType, string> = {
   SUBMIT_TO_FSS: "피해구제 신청을 검토해 금융감독원에 제출했습니다.",
@@ -104,8 +100,8 @@ export function RefundConfirm({ incidentId }: { incidentId: string }) {
 
   const { confirmedTransactions, confirmedDamageAmount } = review;
   const noConfirmed = confirmedTransactions.length === 0;
-  const afterSubmission = afterSubmissionStatuses.includes(application.status);
-  const closed = closedStatuses.includes(application.status);
+  const afterSubmission = refundAfterSubmissionStatuses.includes(application.status);
+  const closed = refundClosedStatuses.includes(application.status);
   const canDecide = !afterSubmission && !closed && application.status !== "DRAFT";
   const effectiveType = noConfirmed ? "REJECT" : decisionType;
   const publicReason = editedPublicReason ?? defaultPublicReasons[effectiveType];
