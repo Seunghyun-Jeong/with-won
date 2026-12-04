@@ -23,6 +23,7 @@ import com.withwon.employee.incident.dto.AmendmentRequestSummaryResponse;
 import com.withwon.employee.incident.dto.AnalysisSummaryResponse;
 import com.withwon.employee.incident.dto.ApplicationFormVersionSummaryResponse;
 import com.withwon.employee.incident.dto.ApplicationSummaryResponse;
+import com.withwon.employee.incident.dto.DamageSummaryResponse;
 import com.withwon.employee.incident.dto.EmployeeCustomerProfileResponse;
 import com.withwon.employee.incident.dto.EmployeeIncidentDetailResponse;
 import com.withwon.employee.incident.dto.EmployeeIncidentListItemResponse;
@@ -155,7 +156,7 @@ public class EmployeeIncidentService {
         IncidentSummaryResponse summary = IncidentSummaryResponse.from(incident);
         if (!assignedToMe) {
             return new EmployeeIncidentDetailResponse(
-                    summary, null, List.of(), null, PermissionsResponse.notAssigned(),
+                    summary, null, List.of(), null, null, PermissionsResponse.notAssigned(),
                     List.of(), List.of(), List.of(), List.of(), List.of(), null, null, List.of(),
                     incident.getVersion());
         }
@@ -167,6 +168,10 @@ public class EmployeeIncidentService {
                 .map(ApplicationSummaryResponse::from)
                 .toList();
         LocalDateTime deadline = supplementRequestRepository.findEarliestPendingDueAt(incidentId);
+
+        DamageSummaryResponse damageSummary = DamageSummaryResponse.from(
+                transactionRepository.findSelectedOutgoing(incidentId),
+                transactionRepository.findConfirmed(incidentId));
 
         List<SupplementRequestSummaryResponse> supplementRequests = includes.contains("SUPPLEMENTS")
                 ? supplementRequestRepository.findAllByIncident_IdOrderByCreatedAtDesc(incidentId).stream()
@@ -207,7 +212,7 @@ public class EmployeeIncidentService {
                 .toList();
 
         return new EmployeeIncidentDetailResponse(
-                summary, customerProfile, applications, deadline, PermissionsResponse.assigned(),
+                summary, customerProfile, applications, deadline, damageSummary, PermissionsResponse.assigned(),
                 applicationFormVersions, supplementRequests, amendmentRequests,
                 notes, reports, reportDetail, analysisSummary, refund, incident.getVersion());
     }

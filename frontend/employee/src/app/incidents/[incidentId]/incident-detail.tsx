@@ -9,6 +9,7 @@ import { damageReviewHref } from "../../damage-review-routes";
 import { Pill } from "../../incident-list";
 import { demoRowsForView, useDemoAssignedIds } from "../../demo-assignments";
 import { isDemo } from "../../employee-service";
+import { useEmployeeIncident } from "../incident-summary";
 import { prototype } from "../../figma-links";
 import styles from "../../page.module.css";
 import { refundReviewHref } from "../../refund-review-routes";
@@ -19,6 +20,7 @@ import { EvidenceList, NextCaseAction } from "../review-ui/incident-workbench";
 import work from "../workspace.module.css";
 import detail from "./page.module.css";
 import { LiveEvidence } from "./live-evidence";
+import { formatWon } from "../damage-review-ui/damage-transactions";
 import { ConfirmedDamageAmount } from "../damage-review-ui/confirmed-damage-amount";
 import { RefundStatus } from "../refund-review-ui/refund-status";
 import { completedCases } from "../case-review-ui/completed-cases-data";
@@ -51,9 +53,11 @@ export function IncidentDetail({ incidentId, reviewBackground = false, reportVer
   const row = isDemo ? (reviewBackground ? completedCases.find(({ id }) => id === incidentId) : undefined)
     ?? demoRowsForView("mine", assignedIds).find(({ id }) => id === incidentId) : undefined;
   const example = isDemo && incidentId === "125";
-  const number = isDemo ? row?.number ?? "—" : "—";
-  const received = isDemo ? row?.received.replaceAll("-", ".") ?? "—" : "—";
-  const total = isDemo ? row?.amount ?? "—" : "—";
+  const live = useEmployeeIncident(incidentId);
+  const damage = live?.damageSummary;
+  const number = isDemo ? row?.number ?? "—" : live?.incident.incidentNumber ?? "—";
+  const received = isDemo ? row?.received.replaceAll("-", ".") ?? "—" : live?.incident.submittedAt?.slice(0, 10).replaceAll("-", ".") ?? "—";
+  const total = isDemo ? row?.amount ?? "—" : damage ? formatWon(damage.claimedAmount) : "—";
 
   return (
     <main className={`${styles.main} ${detail.detail} ${reviewBackground ? detail.reviewBackground : ""}`}>
@@ -73,10 +77,12 @@ export function IncidentDetail({ incidentId, reviewBackground = false, reportVer
         </>}</div>
       </WorkspaceTitle>
       <section className={`${work.panel} ${detail.summary}`} aria-label="사건 정보">
-        <div><p>사건번호</p><strong>{number}</strong>{isDemo && row && <Pill value="내 담당 사건" />}</div>
+        <div><p>사건번호</p><strong>{number}</strong>{(isDemo ? row : live?.permissions.assignedToMe) && <Pill value="내 담당 사건" />}</div>
         <div><p>접수일</p><strong>{received}</strong></div>
-        <div><p>{reviewBackground ? "피해금액" : "신청 피해액"}</p><strong>{total}</strong>{example && !reviewBackground && <small>거래 3건</small>}</div>
-        {!reviewBackground && <div><p>확정 피해액</p>{example ? <ConfirmedDamageAmount incidentId={incidentId} /> : <strong>—</strong>}</div>}
+        <div><p>{reviewBackground ? "피해금액" : "신청 피해액"}</p><strong>{total}</strong>{!reviewBackground && (example ? <small>거래 3건</small> : damage && <small>거래 {damage.claimedCount}건</small>)}</div>
+        {!reviewBackground && <div><p>확정 피해액</p>{example ? <ConfirmedDamageAmount incidentId={incidentId} /> : <>
+          <strong>{damage ? formatWon(damage.confirmedAmount) : "—"}</strong>{damage && <small>확정 {damage.confirmedCount}건</small>}
+        </>}</div>}
         <div><p>확인 필요</p><strong>{example ? "2항목" : "—"}</strong></div>
       </section>
       <div className={detail.columns}>

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { caseReviewHref } from "../case-review-routes";
 import { demoIncidents } from "../incident-data";
 import { isDemo } from "../employee-service";
+import { useEmployeeIncident } from "./incident-summary";
 import { demoDetail } from "../figma-links";
 import styles from "../page.module.css";
 import { ActionLink, CaseBanner, InfoCard, TextLink, WorkspaceTitle } from "./workspace";
@@ -66,7 +67,8 @@ export function IncidentReport({ incidentId }: { incidentId: string }) {
   const editing: [string, string][] = draft || saved ? JSON.parse(draft || saved) : reportFields[stage];
   const href = `/incidents/${encodeURIComponent(incidentId)}`;
   const example = isDemo && incidentId === "125";
-  const number = isDemo ? demoIncidents.mine.find(({ id }) => id === incidentId)?.number ?? "—" : "—";
+  const live = useEmployeeIncident(incidentId);
+  const number = isDemo ? demoIncidents.mine.find(({ id }) => id === incidentId)?.number ?? "—" : live?.incident.incidentNumber ?? "—";
 
   function save() {
     saveReviewValue(incidentId, `incident-report.${stage}.saved`, JSON.stringify(editing));

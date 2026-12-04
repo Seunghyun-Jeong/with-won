@@ -19,6 +19,21 @@ export async function employeeRequest<T>(path: string, init: RequestInit = {}): 
   return response.json();
 }
 
+export type IncidentSummary = {
+  incident: { incidentId: number; incidentNumber: string; status: string; submittedAt: string | null };
+  permissions: { assignedToMe: boolean; canEdit: boolean; canApprove: boolean };
+  damageSummary?: { claimedAmount: number; claimedCount: number; confirmedAmount: number; confirmedCount: number } | null;
+};
+
+export function getEmployeeIncident(incidentId: string, signal: AbortSignal) {
+  return employeeRequest<IncidentSummary>(`employee/incidents/${encodeURIComponent(incidentId)}`, { signal });
+}
+
+export function errorState(error: unknown) {
+  const status = error instanceof EmployeeApiError ? error.status : 0;
+  return status === 401 ? "session" : status === 403 ? "access" : "error";
+}
+
 export async function listEmployeeIncidents(filters: URLSearchParams, signal: AbortSignal) {
   const query = new URLSearchParams(filters);
   query.set("size", "100");

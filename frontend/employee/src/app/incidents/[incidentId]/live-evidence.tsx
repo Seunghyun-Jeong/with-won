@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { EmployeeApiError, employeeRequest } from "../../employee-service";
+import { employeeRequest, errorState } from "../../employee-service";
 
 type EvidenceFile = { evidenceFileId: number; documentType: string | null };
 
@@ -16,9 +16,7 @@ export function LiveEvidence({ incidentId }: { incidentId: string }) {
     ).then(({ evidenceFiles }) => setFiles(evidenceFiles))
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
-        const status = error instanceof EmployeeApiError ? error.status : 0;
-        const state = status === 401 ? "session" : status === 403 ? "access" : "error";
-        router.replace(`/incidents/status?state=${state}`);
+        router.replace(`/incidents/status?state=${errorState(error)}`);
       });
     return () => controller.abort();
   }, [incidentId, router]);

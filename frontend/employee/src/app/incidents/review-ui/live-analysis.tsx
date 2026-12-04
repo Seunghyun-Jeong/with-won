@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { analysisHref, analysisScreens, type AnalysisScreen } from "../../analysis-routes";
-import { EmployeeApiError, employeeRequest } from "../../employee-service";
+import { employeeRequest, errorState } from "../../employee-service";
 import styles from "../../page.module.css";
 import { ActionLink, InfoCard, WorkspaceTitle } from "../workspace";
 import work from "../workspace.module.css";
@@ -37,8 +37,8 @@ export function LiveAnalysis({ incidentId, screen }: { incidentId: string; scree
     ]).then(([analysis, documents]) => setResult({ analysis, documents }))
       .catch((problem: unknown) => {
         if (controller.signal.aborted) return;
-        const code = problem instanceof EmployeeApiError ? problem.status : 0;
-        if (code === 401 || code === 403) router.replace(`/incidents/status?state=${code === 401 ? "session" : "access"}`);
+        const state = errorState(problem);
+        if (state !== "error") router.replace(`/incidents/status?state=${state}`);
         else setError("분석 정보를 불러오지 못했습니다.");
       });
     return () => controller.abort();
