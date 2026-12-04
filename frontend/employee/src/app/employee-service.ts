@@ -33,10 +33,16 @@ export type IncidentSummary = {
   // 등록된 계좌별 환급 결과. 담당 여부와 상관없이 항상 온다.
   refund?: RefundResult[];
   notes?: { noteId: number; employeeId: number; content: string; createdAt: string }[] | null;
+  // 신청서 제출본. 신청 id 오름차순, versionNo 내림차순으로 온다. formData는 JSON 문자열이다.
+  applicationFormVersions?: {
+    formVersionId: number; applicationId: number; versionNo: number; versionType: string; formData: string; schemaVersion: string;
+  }[] | null;
 };
 
-export function getEmployeeIncident(incidentId: string, signal: AbortSignal) {
-  return employeeRequest<IncidentSummary>(`employee/incidents/${encodeURIComponent(incidentId)}?include=NOTES`, { signal });
+export const conflictMessage = "다른 곳에서 사건이 바뀌었습니다. 다시 불러왔으니 확인 후 다시 저장해 주세요.";
+
+export function getEmployeeIncident(incidentId: string, signal: AbortSignal, include: "NOTES" | "APPLICATION_VERSIONS" = "NOTES") {
+  return employeeRequest<IncidentSummary>(`employee/incidents/${encodeURIComponent(incidentId)}?include=${include}`, { signal });
 }
 
 export type ConfirmedTransaction = {
@@ -206,6 +212,15 @@ export function saveCompensationReview(applicationId: number, body: Compensation
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
+}
+
+export function confirmApplicationForm(applicationId: number, body: { formVersionId: number; reason: string; version: number }) {
+  return employeeRequest<{ confirmedFormVersionId: number; formReviewStatus: string; version: number }>(
+    `employee/applications/${applicationId}/confirm`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
 }
 
 export type CompensationCalculation = {
