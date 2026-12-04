@@ -3,25 +3,19 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { analysisHref, analysisScreens, type AnalysisScreen } from "../../analysis-routes";
-import { employeeRequest, errorState } from "../../employee-service";
+import { employeeRequest, errorState, getIncidentAnalysis, type IncidentAnalysis } from "../../employee-service";
 import styles from "../../page.module.css";
 import { ActionLink, InfoCard, WorkspaceTitle } from "../workspace";
 import work from "../workspace.module.css";
+import { DiscrepancyList, SummarySentences, TimelineList } from "./analysis-findings";
 import css from "./review.module.css";
 
-type Job = { jobId: number; jobType: string; jobStatus: string; failureReason: string | null };
-type Analysis = {
-  jobs: Job[];
-  versions: { analysisVersionId: number; versionNo: number; jobType: string; createdAt: string }[];
-  events: { id: number; occurredAt: string | null; description: string; excluded: boolean }[];
-  discrepancies: { discrepancyId: string; aiValue: string; reviewStatus: string }[];
-};
 type ReviewData = { evidenceFiles: { evidenceFileId: number; documentType: string | null; evidenceVersionId: number }[] };
 const jobLabels: Record<string, string> = { QUEUED: "대기", RUNNING: "분석 중", DONE: "완료", FAILED: "실패" };
 
 export function LiveAnalysis({ incidentId, screen }: { incidentId: string; screen: AnalysisScreen }) {
   const router = useRouter();
-  const [result, setResult] = useState<{ analysis: Analysis; documents: ReviewData }>();
+  const [result, setResult] = useState<{ analysis: IncidentAnalysis; documents: ReviewData }>();
   const [revision, setRevision] = useState(0);
   const [retrying, setRetrying] = useState<number>();
   const [error, setError] = useState("");
@@ -32,7 +26,7 @@ export function LiveAnalysis({ incidentId, screen }: { incidentId: string; scree
     if (!supported) return;
     const controller = new AbortController();
     Promise.all([
-      employeeRequest<Analysis>(incident + "/analysis", { signal: controller.signal }),
+      getIncidentAnalysis(incidentId, controller.signal),
       employeeRequest<ReviewData>(incident + "/review-data", { signal: controller.signal }),
     ]).then(([analysis, documents]) => setResult({ analysis, documents }))
       .catch((problem: unknown) => {
@@ -42,7 +36,7 @@ export function LiveAnalysis({ incidentId, screen }: { incidentId: string; scree
         else setError("분석 정보를 불러오지 못했습니다.");
       });
     return () => controller.abort();
-  }, [incident, revision, router, supported]);
+  }, [incident, incidentId, revision, router, supported]);
 
   async function retry(jobId: number) {
     setRetrying(jobId);
@@ -78,12 +72,18 @@ export function LiveAnalysis({ incidentId, screen }: { incidentId: string; scree
         </section>
         <section className={work.panel}>
           <h2>{screen === "timeline" || screen === "reanalysis" ? "사건 타임라인" : "증빙 자료"}</h2>
-          {screen === "timeline" || screen === "reanalysis" ? result.analysis.events.filter((event) => !event.excluded).map((event) =>
-            <InfoCard key={event.id} label={event.description} description={event.occurredAt?.replace("T", " ") ?? "시각 불명"} />)
+          {screen === "timeline" || screen === "reanalysis" ? <TimelineList events={result.analysis.events} />
             : result.documents.evidenceFiles.map((file) => <InfoCard key={file.evidenceFileId} label={file.documentType ?? "미분류 증빙"}
               description={`증빙 버전 ${file.evidenceVersionId}`} />)}
         </section>
       </div>
+      {screen === "overview" && <>
+        <section className={work.panel}><h2>사건 요약</h2><SummarySentences summary={result.analysis.summary} /></section>
+        <div className={work.columns}>
+          <section className={work.panel}><h2>사건 타임라인</h2><TimelineList events={result.analysis.events} /></section>
+          <section className={work.panel}><h2>확인 필요 항목</h2><DiscrepancyList items={result.analysis.discrepancies} /></section>
+        </div>
+      </>}
       <div className={styles.actions}><ActionLink href={analysisHref(incidentId, "reanalysis")}>AI 재분석</ActionLink>
         <ActionLink href={analysisHref(incidentId, "history")}>AI 분석 변경 이력</ActionLink><ActionLink href={analysisHref(incidentId, "timeline")}>사건 타임라인</ActionLink></div>
     </> : supported ? !error && <p role="status">분석 정보를 불러오는 중입니다.</p> :

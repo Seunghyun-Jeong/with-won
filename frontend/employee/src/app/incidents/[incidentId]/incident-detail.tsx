@@ -1,20 +1,22 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import { analysisHref, type AnalysisScreen } from "../../analysis-routes";
 import { compensationApplicationHref } from "../../compensation-application-routes";
 import { caseReviewHref } from "../../case-review-routes";
 import { damageReviewHref } from "../../damage-review-routes";
 import { Pill } from "../../incident-list";
 import { demoRowsForView, useDemoAssignedIds } from "../../demo-assignments";
-import { isDemo } from "../../employee-service";
+import { errorState, getIncidentAnalysis, isDemo, type IncidentAnalysis } from "../../employee-service";
 import { useEmployeeIncident } from "../incident-summary";
 import { prototype } from "../../figma-links";
 import styles from "../../page.module.css";
 import { refundReviewHref } from "../../refund-review-routes";
 import { supplementHref } from "../../supplement-routes";
 import { ActionLink, MoreActions, TextLink, WorkspaceTitle } from "../workspace";
+import { SummarySentences, TimelineList } from "../review-ui/analysis-findings";
 import { CaseNotes } from "../review-ui/case-notes";
 import { EvidenceList, NextCaseAction } from "../review-ui/incident-workbench";
 import work from "../workspace.module.css";
@@ -41,6 +43,27 @@ const screens: Partial<Record<string, AnalysisScreen>> = {
   "287:8": "identity", "287:1515": "memo", "266:8": "pdf", "266:1010": "transfer",
   "266:1479": "chat", "266:483": "audio",
 };
+
+function LiveSummary({ incidentId, timelineHref }: { incidentId: string; timelineHref: string }) {
+  const router = useRouter();
+  const [analysis, setAnalysis] = useState<IncidentAnalysis>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    getIncidentAnalysis(incidentId, controller.signal).then(setAnalysis).catch((error: unknown) => {
+      if (controller.signal.aborted) return;
+      if (errorState(error) === "session") router.replace("/incidents/status?state=session");
+      else setFailed(true);
+    });
+    return () => controller.abort();
+  }, [incidentId, router]);
+  if (failed) return <p role="alert">AI 분석 결과를 불러오지 못했습니다.</p>;
+  if (!analysis) return <p role="status">AI 분석 결과를 불러오는 중입니다.</p>;
+  return <>
+    <SummarySentences summary={analysis.summary} />
+    <div className={detail.timelineList}><TimelineList events={analysis.events} /><TextLink href={timelineHref}>타임라인 편집</TextLink></div>
+  </>;
+}
 
 export function IncidentDetail({ incidentId, reviewBackground = false, reportVersions }: {
   incidentId: string; reviewBackground?: boolean; reportVersions?: ReactNode;
@@ -99,7 +122,8 @@ export function IncidentDetail({ incidentId, reviewBackground = false, reportVer
                 </ul>
                 <TextLink href={href("560:944")}>타임라인 편집</TextLink>
               </div>
-            </> : <><p>등록된 사건 요약이 없습니다.</p><p>표시할 타임라인이 없습니다.</p></>}
+            </> : isDemo ? <><p>등록된 사건 요약이 없습니다.</p><p>표시할 타임라인이 없습니다.</p></>
+              : <LiveSummary incidentId={incidentId} timelineHref={href("560:944")} />}
           </section>
           <section className={`${work.panel} ${detail.evidence}`} id="evidence">
             <header>

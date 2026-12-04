@@ -1252,3 +1252,25 @@
 }
 .evidenceQueue button.evidenceItem[aria-pressed="true"] { background: #e8f2fc; }
 .evidenceQueue button.evidenceItem small { display: block; color: var(--muted); }
+.findings {
+  display: grid;
+  gap: 8px;
+  font-size: 13px;
+}
+.timeline {
+  display: grid;
+  gap: 14px;
+  list-style: none;
+  padding: 0;
+  font-size: 13px;
+}
+.timeline li {
+  display: flex;
+  gap: 12px;
+}
+.timeline time {
+  color: var(--blue);
+  font-weight: 700;
+  flex: none;
+  width: 120px;
+}
