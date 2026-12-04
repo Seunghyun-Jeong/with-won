@@ -21,6 +21,7 @@ export async function employeeRequest<T>(path: string, init: RequestInit = {}): 
 
 export type IncidentSummary = {
   incident: { incidentId: number; incidentNumber: string; status: string; submittedAt: string | null };
+  version: number;
   permissions: { assignedToMe: boolean; canEdit: boolean; canApprove: boolean };
   damageSummary?: { claimedAmount: number; claimedCount: number; confirmedAmount: number; confirmedCount: number } | null;
   // 담당이 아닌 직원에게는 null로 온다.
@@ -30,6 +31,32 @@ export type IncidentSummary = {
 
 export function getEmployeeIncident(incidentId: string, signal: AbortSignal) {
   return employeeRequest<IncidentSummary>(`employee/incidents/${encodeURIComponent(incidentId)}?include=NOTES`, { signal });
+}
+
+export type ConfirmedTransaction = {
+  transactionId: number; amount: number; occurredAt: string; counterpartyBank: string | null; counterpartyAccount: string | null;
+};
+export type AvailableTransaction = ConfirmedTransaction & {
+  // 이 사건의 검토 상태. 사건에 올라온 적 없는 거래는 null이다.
+  reviewStatus: "PENDING" | "CONFIRMED" | "REJECTED" | null;
+  reservedByOtherIncident: boolean;
+};
+export type TransactionReviewData = {
+  availableTransactions: AvailableTransaction[]; confirmedTransactions: ConfirmedTransaction[]; confirmedDamageAmount: number;
+};
+
+export function getTransactionReviewData(incidentId: string, signal: AbortSignal) {
+  return employeeRequest<TransactionReviewData>(
+    `employee/incidents/${encodeURIComponent(incidentId)}/review-data?section=TRANSACTION`, { signal, cache: "no-store" });
+}
+
+export function confirmTransactions(incidentId: string, body: { transactionIds: number[]; reason: string; version: number }) {
+  return employeeRequest<{ confirmedTransactions: ConfirmedTransaction[]; confirmedDamageAmount: number; version: number }>(
+    `employee/incidents/${encodeURIComponent(incidentId)}/confirmed-transactions`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
 }
 
 export type Finding = { displayText: string; status: string; evidence: { quote: string; verified: boolean }[] };

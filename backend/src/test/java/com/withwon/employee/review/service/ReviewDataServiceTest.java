@@ -15,12 +15,18 @@ import com.withwon.domain.incident.EmployeeIncidentAccessService;
 import com.withwon.domain.incident.Incident;
 import com.withwon.domain.incident.IncidentNotAssignedException;
 import com.withwon.domain.review.ReviewRequestInvalidException;
+import com.withwon.domain.transaction.OutgoingTransactionProjection;
+import com.withwon.domain.transaction.TransactionRepository;
+import com.withwon.domain.transaction.TransactionReviewProjection;
+import com.withwon.domain.customer.Customer;
 import com.withwon.employee.review.controller.ReviewDataResponse;
 import com.withwon.integration.ai.dto.ClassifySuggestion;
 import com.withwon.integration.ai.dto.DocumentCheck;
 import com.withwon.integration.ai.service.AnalysisQueryService;
 import com.withwon.integration.ai.service.AnalysisQueryService.Classified;
 import com.withwon.integration.ai.service.AnalysisQueryService.DocChecked;
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -34,7 +40,8 @@ class ReviewDataServiceTest {
     private final EmployeeIncidentAccessService access = mock(EmployeeIncidentAccessService.class);
     private final AiEvidenceRepository evidences = mock(AiEvidenceRepository.class);
     private final AnalysisQueryService queries = mock(AnalysisQueryService.class);
-    private final ReviewDataService service = new ReviewDataService(access, evidences, queries);
+    private final TransactionRepository transactions = mock(TransactionRepository.class);
+    private final ReviewDataService service = new ReviewDataService(access, evidences, queries, transactions);
 
     private EvidenceVersion latestVersion(long fileId, long versionId, String documentType, String source) {
         EvidenceFile file = withId(new EvidenceFile(mock(Incident.class), documentType, true, true, "UPLOADED", source), fileId);
@@ -46,15 +53,15 @@ class ReviewDataServiceTest {
         when(access.getAssignedIncident(7L, INCIDENT)).thenThrow(new IncidentNotAssignedException());
 
         assertThatThrownBy(() -> service.get(7L, INCIDENT, "EVIDENCE")).isInstanceOf(IncidentNotAssignedException.class);
-        verifyNoInteractions(evidences, queries);
+        verifyNoInteractions(evidences, queries, transactions);
     }
 
     @Test
-    void TRANSACTION이나_모르는_section은_400이다() {
-        for (String section : List.of("TRANSACTION", "evidence", "")) {
+    void 모르는_section은_400이다() {
+        for (String section : List.of("evidence", "", "transaction")) {
             assertThatThrownBy(() -> service.get(7L, INCIDENT, section)).isInstanceOf(ReviewRequestInvalidException.class);
         }
-        verifyNoInteractions(evidences, queries);
+        verifyNoInteractions(evidences, queries, transactions);
     }
 
     @Test
@@ -157,5 +164,91 @@ class ReviewDataServiceTest {
 
         assertThat(service.get(7L, INCIDENT, "EVIDENCE").documentChecks())
                 .extracting(ReviewDataResponse.DocumentCheckItem::evidenceFileId).containsExactly(6L);
+    }
+
+    private static final long CUSTOMER = 3L;
+    private static final LocalDateTime AT = LocalDateTime.of(2026, 11, 20, 10, 30);
+
+    private void givenIncidentOfCustomer() {
+        Incident incident = mock(Incident.class);
+        Customer customer = mock(Customer.class);
+        when(customer.getId()).thenReturn(CUSTOMER);
+        when(incident.getCustomer()).thenReturn(customer);
+        when(access.getAssignedIncident(7L, INCIDENT)).thenReturn(incident);
+    }
+
+    private static TransactionReviewProjection candidate(long id, String amount, String reviewStatus, int reservedByOther) {
+        TransactionReviewProjection row = mock(TransactionReviewProjection.class);
+        when(row.getTransactionId()).thenReturn(id);
+        when(row.getAmount()).thenReturn(new BigDecimal(amount));
+        when(row.getOccurredAt()).thenReturn(AT);
+        when(row.getCounterpartyBank()).thenReturn("국민");
+        when(row.getCounterpartyAccount()).thenReturn("123-456-789");
+        when(row.getReviewStatus()).thenReturn(reviewStatus);
+        when(row.getReservedByOtherIncident()).thenReturn(reservedByOther);
+        return row;
+    }
+
+    private static OutgoingTransactionProjection confirmedRow(long id, String amount) {
+        OutgoingTransactionProjection row = mock(OutgoingTransactionProjection.class);
+        when(row.getTransactionId()).thenReturn(id);
+        when(row.getAmount()).thenReturn(new BigDecimal(amount));
+        when(row.getOccurredAt()).thenReturn(AT);
+        when(row.getCounterpartyBank()).thenReturn("국민");
+        when(row.getCounterpartyAccount()).thenReturn("123-456-789");
+        return row;
+    }
+
+    @Test
+    void 거래_구역은_사건_고객의_출금_거래와_확정_거래와_확정_금액을_주고_서류_구역은_비운다() {
+        givenIncidentOfCustomer();
+        List<TransactionReviewProjection> candidates = List.of(
+                candidate(1, "1000000.00", "PENDING", 0), candidate(2, "250000.00", "CONFIRMED", 0),
+                candidate(3, "30000.00", "REJECTED", 0), candidate(4, "50000.00", null, 1), candidate(5, "70000.00", null, 0));
+        List<OutgoingTransactionProjection> confirmed = List.of(confirmedRow(2, "250000.00"), confirmedRow(6, "1000.50"));
+        when(transactions.findReviewCandidates(CUSTOMER, INCIDENT)).thenReturn(candidates);
+        when(transactions.findConfirmed(INCIDENT)).thenReturn(confirmed);
+
+        ReviewDataResponse response = service.get(7L, INCIDENT, "TRANSACTION");
+
+        assertThat(response.availableTransactions()).extracting(ReviewDataResponse.AvailableTransaction::transactionId,
+                ReviewDataResponse.AvailableTransaction::reviewStatus, ReviewDataResponse.AvailableTransaction::reservedByOtherIncident)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(1L, "PENDING", false), org.assertj.core.groups.Tuple.tuple(2L, "CONFIRMED", false),
+                        org.assertj.core.groups.Tuple.tuple(3L, "REJECTED", false), org.assertj.core.groups.Tuple.tuple(4L, null, true),
+                        org.assertj.core.groups.Tuple.tuple(5L, null, false));
+        assertThat(response.availableTransactions().get(0)).isEqualTo(new ReviewDataResponse.AvailableTransaction(
+                1, new BigDecimal("1000000.00"), AT, "국민", "123-456-789", "PENDING", false));
+        assertThat(response.confirmedTransactions()).extracting(c -> c.transactionId()).containsExactly(2L, 6L);
+        assertThat(response.confirmedDamageAmount()).isEqualByComparingTo("251000.50");
+        assertThat(response.evidenceFiles()).isEmpty();
+        assertThat(response.classifications()).isEmpty();
+        assertThat(response.documentChecks()).isEmpty();
+        verifyNoInteractions(evidences, queries);
+    }
+
+    @Test
+    void 확정_거래가_없으면_확정_금액은_0이다() {
+        givenIncidentOfCustomer();
+        when(transactions.findReviewCandidates(CUSTOMER, INCIDENT)).thenReturn(List.of());
+        when(transactions.findConfirmed(INCIDENT)).thenReturn(List.of());
+
+        ReviewDataResponse response = service.get(7L, INCIDENT, "TRANSACTION");
+
+        assertThat(response.confirmedTransactions()).isEmpty();
+        assertThat(response.confirmedDamageAmount()).isEqualByComparingTo("0");
+    }
+
+    @Test
+    void 서류_구역은_거래_목록을_비우고_확정_금액은_null이다() {
+        when(evidences.findLatestVersions(INCIDENT)).thenReturn(List.of());
+        when(queries.classifications(INCIDENT)).thenReturn(Map.of());
+        when(queries.docChecks(INCIDENT)).thenReturn(Optional.empty());
+
+        ReviewDataResponse response = service.get(7L, INCIDENT, "EVIDENCE");
+
+        assertThat(response.availableTransactions()).isEmpty();
+        assertThat(response.confirmedTransactions()).isEmpty();
+        assertThat(response.confirmedDamageAmount()).isNull();
+        verifyNoInteractions(transactions);
     }
 }
