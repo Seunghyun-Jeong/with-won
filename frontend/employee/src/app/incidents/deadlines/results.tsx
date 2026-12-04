@@ -44,8 +44,8 @@ export function DeadlineResults() {
       </section>
       <section className={work.panel}>
         <h2>기한 기준</h2>
-        <InfoCard label="최초 제출" description="지급정지일 기준 3영업일" />
-        <InfoCard label="추가 제출" description="최초 기한 내 미제출 시 추가 14일" />
+        <InfoCard label="보완 기한" description="고객이 아직 답하지 않은 보완 요청 중 가장 이른 기한" />
+        <InfoCard label="기본 기한" description="보완 요청을 보낸 날부터 14일" />
         <InfoCard label="기한 초과" description="초과 상태를 표시하고 반려는 담당 직원이 결정합니다." />
       </section>
     </div>

@@ -82,6 +82,7 @@ public interface TransactionRepository extends JpaRepository<BankTransaction, Lo
     /**
      * 사건에 고른 출금 거래(incident_transactions)의 시각순 목록. 담당자가 거절한 거래(REJECTED)는 뺀다. 이 규칙이 "고른 거래"의 정의라
      * 보유 정보의 받은 계좌(CaseKnownReader)와 업로드 사전 점검이 같이 쓴다.
+     * 사건별 합계({@link #sumSelectedOutgoingByIncident})도 같은 정의라 한쪽을 고치면 다른 쪽도 고쳐야 한다.
      */
     @Query(value = """
             SELECT t.id AS transactionId,
@@ -97,6 +98,22 @@ public interface TransactionRepository extends JpaRepository<BankTransaction, Lo
             ORDER BY t.occurred_at, t.id
             """, nativeQuery = true)
     List<OutgoingTransactionProjection> findSelectedOutgoing(@Param("incidentId") Long incidentId);
+
+    /**
+     * 사건별 피해금액(고른 출금 거래 금액 합). 고른 거래의 정의(REJECTED 제외, 출금만)는 {@link #findSelectedOutgoing}과 같다.
+     * 한쪽을 고치면 다른 쪽도 고쳐야 한다. 고른 거래가 없는 사건은 행이 없다.
+     */
+    @Query(value = """
+            SELECT it.incident_id AS incidentId,
+                   SUM(t.amount) AS totalAmount
+            FROM incident_transactions it
+            JOIN transactions t ON t.id = it.transaction_id
+            WHERE it.incident_id IN (:incidentIds)
+              AND it.review_status <> 'REJECTED'
+              AND t.direction = 'OUT'
+            GROUP BY it.incident_id
+            """, nativeQuery = true)
+    List<IncidentDamageProjection> sumSelectedOutgoingByIncident(@Param("incidentIds") Collection<Long> incidentIds);
 
     // EMP-21: 확정하려는 거래가 그 사건 고객 소유의 출금 거래인지 검증하면서 금액도 같이 가져온다.
     @Query(value = """

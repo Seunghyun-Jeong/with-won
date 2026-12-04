@@ -1,8 +1,12 @@
 package com.withwon.employee.incident.dto;
 
+import com.withwon.domain.ai.AnalysisStatus;
+import com.withwon.domain.application.Application;
 import com.withwon.domain.incident.Incident;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 
 public record EmployeeIncidentListItemResponse(
         Long incidentId,
@@ -10,18 +14,33 @@ public record EmployeeIncidentListItemResponse(
         String status,
         LocalDateTime deadline,
         AssignmentResponse assignment,
-        String analysisStatus
+        AnalysisStatus analysisStatus,
+        LocalDateTime submittedAt,
+        BigDecimal damageAmount,
+        List<ApplicationStatus> applications
 ) {
 
-    // deadline은 Incident에 직접 없는 값이라(보완요청 기한 조회 필요) 호출 쪽에서 계산해 넘긴다.
-    // analysisStatus는 아직 AiJob 도메인이 없어 고정 null.
-    public static EmployeeIncidentListItemResponse from(Incident incident, LocalDateTime deadline) {
+    public record ApplicationStatus(String applicationType, String status) {
+
+        static ApplicationStatus from(Application application) {
+            return new ApplicationStatus(application.getApplicationType(), application.getStatus());
+        }
+    }
+
+    // deadline, analysisStatus, damageAmount, applications는 Incident에 직접 없는 값이라 호출 쪽이 사건 목록 단위로
+    // 한 번에 조회해 건별로 넘긴다(건마다 조회하면 N+1). damageAmount는 고른 거래가 없으면 null이다.
+    public static EmployeeIncidentListItemResponse from(Incident incident, LocalDateTime deadline,
+                                                        AnalysisStatus analysisStatus, BigDecimal damageAmount,
+                                                        List<Application> applications) {
         return new EmployeeIncidentListItemResponse(
                 incident.getId(),
                 incident.getIncidentNumber(),
                 incident.getStatus(),
                 deadline,
                 AssignmentResponse.from(incident),
-                null);
+                analysisStatus,
+                incident.getSubmittedAt(),
+                damageAmount,
+                applications.stream().map(ApplicationStatus::from).toList());
     }
 }

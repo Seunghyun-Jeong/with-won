@@ -22,6 +22,8 @@ public interface AiJobRepository extends JpaRepository<AiJob, Long> {
 
     List<AiJob> findAllByIncidentIdAndJobTypeIn(Long incidentId, Collection<JobType> jobTypes);
 
+    List<AiJob> findAllByIncidentIdInAndJobTypeIn(Collection<Long> incidentIds, Collection<JobType> jobTypes);
+
     List<AiJob> findAllByRequestKeyIn(Collection<String> requestKeys);
 
     boolean existsByIncidentIdAndJobTypeAndIdGreaterThan(Long incidentId, JobType jobType, Long id);

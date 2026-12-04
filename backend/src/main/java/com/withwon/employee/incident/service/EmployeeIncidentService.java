@@ -1,6 +1,8 @@
 package com.withwon.employee.incident.service;
 
 import com.withwon.domain.ai.AiAnalysisVersionRepository;
+import com.withwon.domain.ai.AnalysisStatus;
+import com.withwon.domain.application.Application;
 import com.withwon.domain.amendment.AmendmentRequestRepository;
 import com.withwon.domain.audit.AuditLog;
 import com.withwon.domain.audit.AuditLogRepository;
@@ -13,6 +15,9 @@ import com.withwon.domain.incident.IncidentRepository;
 import com.withwon.domain.refund.RefundResultRecordRepository;
 import com.withwon.domain.review.ApplicationReviewRepository;
 import com.withwon.domain.supplement.SupplementRequestRepository;
+import com.withwon.domain.transaction.IncidentDamageProjection;
+import com.withwon.domain.transaction.TransactionRepository;
+import com.withwon.integration.ai.service.AnalysisQueryService;
 import com.withwon.employee.incident.controller.IncidentNotFoundException;
 import com.withwon.employee.incident.dto.AmendmentRequestSummaryResponse;
 import com.withwon.employee.incident.dto.AnalysisSummaryResponse;
@@ -34,9 +39,12 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 @Transactional(readOnly = true)
@@ -55,6 +63,8 @@ public class EmployeeIncidentService {
     private final AiAnalysisVersionRepository aiAnalysisVersionRepository;
     private final RefundResultRecordRepository refundResultRecordRepository;
     private final AuditLogRepository auditLogRepository;
+    private final TransactionRepository transactionRepository;
+    private final AnalysisQueryService analysisQueryService;
 
     public EmployeeIncidentService(EmployeeRepository employeeRepository,
                                    IncidentRepository incidentRepository,
@@ -65,7 +75,9 @@ public class EmployeeIncidentService {
                                    ApplicationReviewRepository applicationReviewRepository,
                                    AiAnalysisVersionRepository aiAnalysisVersionRepository,
                                    RefundResultRecordRepository refundResultRecordRepository,
-                                   AuditLogRepository auditLogRepository) {
+                                   AuditLogRepository auditLogRepository,
+                                   TransactionRepository transactionRepository,
+                                   AnalysisQueryService analysisQueryService) {
         this.employeeRepository = employeeRepository;
         this.incidentRepository = incidentRepository;
         this.applicationRepository = applicationRepository;
@@ -76,6 +88,8 @@ public class EmployeeIncidentService {
         this.aiAnalysisVersionRepository = aiAnalysisVersionRepository;
         this.refundResultRecordRepository = refundResultRecordRepository;
         this.auditLogRepository = auditLogRepository;
+        this.transactionRepository = transactionRepository;
+        this.analysisQueryService = analysisQueryService;
     }
 
     public EmployeeIncidentListResponse search(
@@ -94,11 +108,27 @@ public class EmployeeIncidentService {
                 blankToNull(keyword), blankToNull(status), blankToNull(applicationType),
                 toAssignedFlag(assignmentStatus), startDate, endDate, pageable);
 
-        // deadline은 Incident에 없는 값이라 건별로 보완요청 기한을 조회해 채운다(현재는 N+1,
-        // 페이지 크기가 작아 당장은 괜찮지만 느려지면 배치 조회로 바꿀 것).
+        // deadline은 건별 조회라 N+1이다(페이지 크기가 작아 당장은 괜찮지만 느려지면 배치 조회로 바꿀 것).
+        // 나머지 열은 페이지의 사건 id로 한 번씩만 조회한다.
+        List<Long> incidentIds = page.getContent().stream().map(Incident::getId).toList();
+        Map<Long, BigDecimal> damageAmounts = Map.of();
+        Map<Long, List<Application>> applications = Map.of();
+        Map<Long, AnalysisStatus> analysisStatuses = Map.of();
+        if (!incidentIds.isEmpty()) {
+            damageAmounts = transactionRepository.sumSelectedOutgoingByIncident(incidentIds).stream()
+                    .collect(Collectors.toMap(IncidentDamageProjection::getIncidentId, IncidentDamageProjection::getTotalAmount));
+            applications = applicationRepository.findAllByIncident_IdInOrderByIdAsc(incidentIds).stream()
+                    .collect(Collectors.groupingBy(a -> a.getIncident().getId()));
+            analysisStatuses = analysisQueryService.analysisStatuses(incidentIds);
+        }
+        Map<Long, BigDecimal> damageAmountOf = damageAmounts;
+        Map<Long, List<Application>> applicationsOf = applications;
+        Map<Long, AnalysisStatus> analysisStatusOf = analysisStatuses;
         List<EmployeeIncidentListItemResponse> content = page.getContent().stream()
                 .map(incident -> EmployeeIncidentListItemResponse.from(
-                        incident, supplementRequestRepository.findEarliestPendingDueAt(incident.getId())))
+                        incident, supplementRequestRepository.findEarliestPendingDueAt(incident.getId()),
+                        analysisStatusOf.get(incident.getId()), damageAmountOf.get(incident.getId()),
+                        applicationsOf.getOrDefault(incident.getId(), List.of())))
                 .toList();
 
         LocalDateTime urgentThreshold = LocalDateTime.now().plusHours(URGENT_WINDOW_HOURS);

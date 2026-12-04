@@ -5,6 +5,7 @@ import com.withwon.domain.ai.AiAnalysisVersionRepository;
 import com.withwon.domain.ai.AiEvidenceRepository;
 import com.withwon.domain.ai.AiJob;
 import com.withwon.domain.ai.AiJobRepository;
+import com.withwon.domain.ai.AnalysisStatus;
 import com.withwon.domain.ai.AnalysisVersionNotFoundException;
 import com.withwon.domain.ai.JobStatus;
 import com.withwon.domain.ai.JobType;
@@ -19,6 +20,7 @@ import com.withwon.integration.ai.dto.IncidentAnalysis.Job;
 import com.withwon.integration.ai.dto.IncidentAnalysis.Version;
 import com.withwon.integration.ai.dto.SummaryCheck;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -193,6 +195,38 @@ public class AnalysisQueryService {
                 .forEach(row -> byVersion.put(AnalysisRows.evidenceVersionIds(row.getAnalysisData()).getFirst(),
                         new Classified(row, AnalysisRows.classification(row.getAnalysisData()))));
         return byVersion;
+    }
+
+    /** 사건 목록용 분석 상태. 작업이 하나도 없는 사건도 키를 가진다(PENDING). */
+    @Transactional(readOnly = true)
+    public Map<Long, AnalysisStatus> analysisStatuses(Collection<Long> incidentIds) {
+        Map<Long, List<AiJob>> byIncident = jobs.findAllByIncidentIdInAndJobTypeIn(incidentIds, JobType.ANALYSIS_TYPES)
+                .stream().collect(Collectors.groupingBy(AiJob::getIncidentId));
+        Map<Long, AnalysisStatus> result = new HashMap<>();
+        for (Long incidentId : incidentIds) {
+            result.put(incidentId, analysisStatus(byIncident.getOrDefault(incidentId, List.of())));
+        }
+        return result;
+    }
+
+    /**
+     * 한 사건의 분석 작업(네 종류 전부, 종류별 여러 개)에서 종류마다 최신 작업만 보고 상태를 정한다. DB 없이 도는 순수 함수다.
+     * 하나라도 FAILED면 FAILED, 아니면 하나라도 RUNNING이면 RUNNING, 네 종류가 모두 있고 모두 DONE이면 DONE, 나머지는 PENDING이다.
+     * 제출한 사건은 서류를 다 읽은 뒤 분석 작업이 생기므로 작업이 없는 사건도 대기로 본다.
+     */
+    static AnalysisStatus analysisStatus(List<AiJob> incidentJobs) {
+        Map<JobType, List<AiJob>> byType = incidentJobs.stream().collect(Collectors.groupingBy(AiJob::getJobType));
+        List<AiJob> latestJobs = JobType.ANALYSIS_TYPES.stream().map(type -> latest(byType.getOrDefault(type, List.of())))
+                .filter(java.util.Objects::nonNull).toList();
+        if (latestJobs.stream().anyMatch(j -> j.getStatus() == JobStatus.FAILED)) {
+            return AnalysisStatus.FAILED;
+        }
+        if (latestJobs.stream().anyMatch(j -> j.getStatus() == JobStatus.RUNNING)) {
+            return AnalysisStatus.RUNNING;
+        }
+        boolean allDone = latestJobs.size() == JobType.ANALYSIS_TYPES.size()
+                && latestJobs.stream().allMatch(j -> j.getStatus() == JobStatus.DONE);
+        return allDone ? AnalysisStatus.DONE : AnalysisStatus.PENDING;
     }
 
     /** 서류 점검 결과 행, 그 안의 서류별 점검, 그 결과가 사건의 가장 최근 서류 점검 작업(상태 무관)의 것인지 */

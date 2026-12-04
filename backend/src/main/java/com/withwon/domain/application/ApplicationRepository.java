@@ -2,12 +2,15 @@ package com.withwon.domain.application;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
 public interface ApplicationRepository extends JpaRepository<Application, Long> {
 
     List<Application> findAllByIncident_IdOrderByIdAsc(Long incidentId);
+
+    List<Application> findAllByIncident_IdInOrderByIdAsc(Collection<Long> incidentIds);
 
     void deleteAllByIncident_Id(Long incidentId);
 
