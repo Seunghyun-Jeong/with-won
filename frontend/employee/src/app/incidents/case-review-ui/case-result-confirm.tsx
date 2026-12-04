@@ -12,6 +12,7 @@ import styles from "../../page.module.css";
 import { refundReviewHref } from "../../refund-review-routes";
 import { supplementHref } from "../../supplement-routes";
 import { Panel } from "../compensation-review-ui/review-layout";
+import { LiveNoteList } from "../review-ui/live-case-notes";
 import { dateTime, requestStatusLabels, targetLabel, typeLabels } from "../supplement-ui/supplement-confirm";
 import { ActionLink, InfoCard, MoreActions, TextLink, WorkspaceTitle } from "../workspace";
 import work from "../workspace.module.css";
@@ -161,13 +162,6 @@ function historyRecords(incidentId: string, { incident, applications, supplement
   return records.sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
 }
 
-function Notes({ notes }: { notes: NonNullable<IncidentSummary["notes"]> }) {
-  if (!notes.length) return <p>등록된 메모가 없습니다.</p>;
-  return <ul>{notes.map(({ noteId, content, createdAt }) => <li key={noteId}>
-    <time dateTime={createdAt}>{dateTime(createdAt)}</time> {content}
-  </li>)}</ul>;
-}
-
 export function CaseHistoryConfirm({ incidentId }: { incidentId: string }) {
   const { incident } = useCaseIncident(incidentId, historyInclude);
   const [filter, setFilter] = useState<HistoryFilter>("all");
@@ -193,7 +187,7 @@ export function CaseHistoryConfirm({ incidentId }: { incidentId: string }) {
           {historyFilters.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
         </select></label>
         <div className={css.recordList}>
-          {filter === "memo" ? <Notes notes={notes} /> : shown.length === 0 ? <p>기록이 없습니다.</p> : shown.map(({ key, at, label, status, note, href }) =>
+          {filter === "memo" ? <LiveNoteList notes={notes} /> : shown.length === 0 ? <p>기록이 없습니다.</p> : shown.map(({ key, at, label, status, note, href }) =>
             <details className={css.expandRecord} key={key}>
               <summary><strong>{label}</strong><span>{status}</span></summary>
               <p>{dateTime(at)}</p><p>{note}</p><TextLink href={href}>관련 화면 보기</TextLink>
@@ -202,7 +196,7 @@ export function CaseHistoryConfirm({ incidentId }: { incidentId: string }) {
       </section>
       {filter !== "memo" && <section className={work.panel}>
         <h2>담당자 메모</h2>
-        <Notes notes={notes} />
+        <LiveNoteList notes={notes} />
       </section>}
     </div>
   </main>;

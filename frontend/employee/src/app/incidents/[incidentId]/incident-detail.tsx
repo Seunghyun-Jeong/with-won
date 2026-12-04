@@ -11,7 +11,7 @@ import { damageReviewHref } from "../../damage-review-routes";
 import { applicationStatusLabel } from "../../incident-data";
 import { Pill } from "../../incident-list";
 import { demoRowsForView, useDemoAssignedIds } from "../../demo-assignments";
-import { countNeedsCheck, errorState, getIncidentAnalysis, isDemo, type IncidentAnalysis, type IncidentSummary } from "../../employee-service";
+import { countNeedsCheck, errorState, getIncidentAnalysis, isDemo, type IncidentAnalysis } from "../../employee-service";
 import { useEmployeeIncident } from "../incident-summary";
 import { prototype } from "../../figma-links";
 import styles from "../../page.module.css";
@@ -20,6 +20,7 @@ import { supplementHref } from "../../supplement-routes";
 import { ActionLink, MoreActions, TextLink, WorkspaceTitle } from "../workspace";
 import { SummarySentences, TimelineList } from "../review-ui/analysis-findings";
 import { CaseNotes } from "../review-ui/case-notes";
+import { LiveCaseNotes } from "../review-ui/live-case-notes";
 import { EvidenceList, NextCaseAction } from "../review-ui/incident-workbench";
 import work from "../workspace.module.css";
 import detail from "./page.module.css";
@@ -71,13 +72,6 @@ function LiveSummary({ analysis, failed, timelineHref }: { analysis?: IncidentAn
     <SummarySentences summary={analysis.summary} />
     <div className={detail.timelineList}><TimelineList events={analysis.events} /><TextLink href={timelineHref}>타임라인 편집</TextLink></div>
   </>;
-}
-
-function LiveNotes({ notes }: { notes: NonNullable<IncidentSummary["notes"]> }) {
-  if (!notes.length) return <p>등록된 메모가 없습니다.</p>;
-  return <ul>{notes.map(({ noteId, content, createdAt }) => <li key={noteId}>
-    <time dateTime={createdAt}>{createdAt.slice(0, 16).replace("T", " ").replaceAll("-", ".")}</time> {content}
-  </li>)}</ul>;
 }
 
 export function IncidentDetail({ incidentId, reviewBackground = false, reportVersions }: {
@@ -171,7 +165,7 @@ export function IncidentDetail({ incidentId, reviewBackground = false, reportVer
           <section className={`${work.panel} ${detail.records}`} id="case-records">
             <h2>담당자 메모와 기록</h2>
             {example ? <CaseNotes incidentId={incidentId} historyHref={caseReviewHref(incidentId, "history")} /> :
-              isDemo ? <TextLink href={href("287:1515")}>담당자 메모</TextLink> : <LiveNotes notes={live?.notes ?? []} />}
+              isDemo ? <TextLink href={href("287:1515")}>담당자 메모</TextLink> : <LiveCaseNotes incidentId={incidentId} notes={live?.notes ?? []} />}
           </section>
           <section className={work.panel}>
             <h2>절차별 진행</h2>

@@ -52,6 +52,8 @@ export type IncidentSummary = {
   reportDetail?: ReportDetail | null;
 };
 
+export type IncidentNote = NonNullable<IncidentSummary["notes"]>[number];
+
 export type DecisionSummary = {
   decisionId: number; applicationId: number; versionNo: number; decisionType: string;
   noticeText: string | null; reason: string; amount: number | null; decidedAt: string; previousDecisionId: number | null;
@@ -233,6 +235,15 @@ export function createSupplementRequest(incidentId: string, idempotencyKey: stri
       method: "POST",
       headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
       body: JSON.stringify(dueDate ? { ...rest, dueDate: `${dueDate}T23:59:59` } : rest),
+    });
+}
+
+export function createNote(incidentId: string, content: string) {
+  return employeeRequest<{ noteId: number; createdAt: string }>(
+    `employee/incidents/${encodeURIComponent(incidentId)}/notes`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content }),
     });
 }
 
