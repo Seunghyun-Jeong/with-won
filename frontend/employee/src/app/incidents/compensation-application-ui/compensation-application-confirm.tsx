@@ -30,7 +30,7 @@ type Change = { label: string; before: string; after: string };
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 
-// 고객 앱 형식(compensationForm)만 읽는다. 과거 사건 시드의 {answers{}, narrative, ...} 형식은 주인 없는 값이라 앱 형식으로 맞출 예정이다.
+// 고객 앱 형식(compensationForm)만 읽는다. 과거 사건 시드도 이 형식으로 넣는다.
 function parseForm(formData: string): Form | undefined {
   try {
     const form = (JSON.parse(formData) as { compensationForm?: Record<string, unknown> | null } | null)?.compensationForm;
