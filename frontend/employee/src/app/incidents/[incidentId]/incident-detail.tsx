@@ -7,9 +7,10 @@ import { analysisHref, type AnalysisScreen } from "../../analysis-routes";
 import { compensationApplicationHref } from "../../compensation-application-routes";
 import { caseReviewHref } from "../../case-review-routes";
 import { damageReviewHref } from "../../damage-review-routes";
+import { applicationStatusLabel } from "../../incident-data";
 import { Pill } from "../../incident-list";
 import { demoRowsForView, useDemoAssignedIds } from "../../demo-assignments";
-import { errorState, getIncidentAnalysis, isDemo, type IncidentAnalysis } from "../../employee-service";
+import { countNeedsCheck, errorState, getIncidentAnalysis, isDemo, type IncidentAnalysis, type IncidentSummary } from "../../employee-service";
 import { useEmployeeIncident } from "../incident-summary";
 import { prototype } from "../../figma-links";
 import styles from "../../page.module.css";
@@ -44,11 +45,13 @@ const screens: Partial<Record<string, AnalysisScreen>> = {
   "266:1479": "chat", "266:483": "audio",
 };
 
-function LiveSummary({ incidentId, timelineHref }: { incidentId: string; timelineHref: string }) {
+// 같은 화면의 요약과 "확인 필요" 칸이 /analysis를 한 번만 부르도록 위에서 한 번 불러 내려 준다.
+function useIncidentAnalysis(incidentId: string) {
   const router = useRouter();
   const [analysis, setAnalysis] = useState<IncidentAnalysis>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
+    if (isDemo) return;
     const controller = new AbortController();
     getIncidentAnalysis(incidentId, controller.signal).then(setAnalysis).catch((error: unknown) => {
       if (controller.signal.aborted) return;
@@ -57,12 +60,23 @@ function LiveSummary({ incidentId, timelineHref }: { incidentId: string; timelin
     });
     return () => controller.abort();
   }, [incidentId, router]);
+  return { analysis, failed };
+}
+
+function LiveSummary({ analysis, failed, timelineHref }: { analysis?: IncidentAnalysis; failed: boolean; timelineHref: string }) {
   if (failed) return <p role="alert">AI 분석 결과를 불러오지 못했습니다.</p>;
   if (!analysis) return <p role="status">AI 분석 결과를 불러오는 중입니다.</p>;
   return <>
     <SummarySentences summary={analysis.summary} />
     <div className={detail.timelineList}><TimelineList events={analysis.events} /><TextLink href={timelineHref}>타임라인 편집</TextLink></div>
   </>;
+}
+
+function LiveNotes({ notes }: { notes: NonNullable<IncidentSummary["notes"]> }) {
+  if (!notes.length) return <p>등록된 메모가 없습니다.</p>;
+  return <ul>{notes.map(({ noteId, content, createdAt }) => <li key={noteId}>
+    <time dateTime={createdAt}>{createdAt.slice(0, 16).replace("T", " ").replaceAll("-", ".")}</time> {content}
+  </li>)}</ul>;
 }
 
 export function IncidentDetail({ incidentId, reviewBackground = false, reportVersions }: {
@@ -77,6 +91,9 @@ export function IncidentDetail({ incidentId, reviewBackground = false, reportVer
     ?? demoRowsForView("mine", assignedIds).find(({ id }) => id === incidentId) : undefined;
   const example = isDemo && incidentId === "125";
   const live = useEmployeeIncident(incidentId);
+  const { analysis, failed } = useIncidentAnalysis(incidentId);
+  const applicationLabel = (type: "REFUND" | "COMPENSATION") =>
+    applicationStatusLabel(live?.applications?.find(({ applicationType }) => applicationType === type)?.status);
   const damage = live?.damageSummary;
   const number = isDemo ? row?.number ?? "—" : live?.incident.incidentNumber ?? "—";
   const received = isDemo ? row?.received.replaceAll("-", ".") ?? "—" : live?.incident.submittedAt?.slice(0, 10).replaceAll("-", ".") ?? "—";
@@ -106,7 +123,7 @@ export function IncidentDetail({ incidentId, reviewBackground = false, reportVer
         {!reviewBackground && <div><p>확정 피해액</p>{example ? <ConfirmedDamageAmount incidentId={incidentId} /> : <>
           <strong>{damage ? formatWon(damage.confirmedAmount) : "—"}</strong>{damage && <small>확정 {damage.confirmedCount}건</small>}
         </>}</div>}
-        <div><p>확인 필요</p><strong>{example ? "2항목" : "—"}</strong></div>
+        <div><p>확인 필요</p><strong>{example ? "2항목" : !isDemo && analysis ? `${countNeedsCheck(analysis)}항목` : "—"}</strong></div>
       </section>
       <div className={detail.columns}>
         <div className={detail.stack}>
@@ -123,7 +140,7 @@ export function IncidentDetail({ incidentId, reviewBackground = false, reportVer
                 <TextLink href={href("560:944")}>타임라인 편집</TextLink>
               </div>
             </> : isDemo ? <><p>등록된 사건 요약이 없습니다.</p><p>표시할 타임라인이 없습니다.</p></>
-              : <LiveSummary incidentId={incidentId} timelineHref={href("560:944")} />}
+              : <LiveSummary analysis={analysis} failed={failed} timelineHref={href("560:944")} />}
           </section>
           <section className={`${work.panel} ${detail.evidence}`} id="evidence">
             <header>
@@ -153,12 +170,12 @@ export function IncidentDetail({ incidentId, reviewBackground = false, reportVer
           <section className={`${work.panel} ${detail.records}`} id="case-records">
             <h2>담당자 메모와 기록</h2>
             {example ? <CaseNotes incidentId={incidentId} historyHref={caseReviewHref(incidentId, "history")} /> :
-              <TextLink href={href("287:1515")}>담당자 메모</TextLink>}
+              isDemo ? <TextLink href={href("287:1515")}>담당자 메모</TextLink> : <LiveNotes notes={live?.notes ?? []} />}
           </section>
           <section className={work.panel}>
             <h2>절차별 진행</h2>
-            <div className={detail.procedure}><TextLink href={refundReviewHref(incidentId)}>피해구제 심사</TextLink>{example ? <RefundStatus incidentId={incidentId} /> : <Pill value={row?.refund} />}</div>
-            <div className={detail.procedure}><TextLink href={compensationApplicationHref(incidentId)}>자율배상</TextLink><Pill value={row?.compensation} /></div>
+            <div className={detail.procedure}><TextLink href={refundReviewHref(incidentId)}>피해구제 심사</TextLink>{example ? <RefundStatus incidentId={incidentId} /> : <Pill value={isDemo ? row?.refund : applicationLabel("REFUND")} />}</div>
+            <div className={detail.procedure}><TextLink href={compensationApplicationHref(incidentId)}>자율배상</TextLink><Pill value={isDemo ? row?.compensation : applicationLabel("COMPENSATION")} /></div>
             <div className={detail.procedure}><TextLink href={damageReviewHref(incidentId)}>환급·자율배상 심사 종합</TextLink></div>
           </section>
           <section className={`${work.panel} ${detail.documents}`}>

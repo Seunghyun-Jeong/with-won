@@ -23,10 +23,13 @@ export type IncidentSummary = {
   incident: { incidentId: number; incidentNumber: string; status: string; submittedAt: string | null };
   permissions: { assignedToMe: boolean; canEdit: boolean; canApprove: boolean };
   damageSummary?: { claimedAmount: number; claimedCount: number; confirmedAmount: number; confirmedCount: number } | null;
+  // 담당이 아닌 직원에게는 null로 온다.
+  applications?: { applicationId: number; applicationType: "REFUND" | "COMPENSATION"; status: string }[] | null;
+  notes?: { noteId: number; employeeId: number; content: string; createdAt: string }[] | null;
 };
 
 export function getEmployeeIncident(incidentId: string, signal: AbortSignal) {
-  return employeeRequest<IncidentSummary>(`employee/incidents/${encodeURIComponent(incidentId)}`, { signal });
+  return employeeRequest<IncidentSummary>(`employee/incidents/${encodeURIComponent(incidentId)}?include=NOTES`, { signal });
 }
 
 export type Finding = { displayText: string; status: string; evidence: { quote: string; verified: boolean }[] };
@@ -43,6 +46,15 @@ export type IncidentAnalysis = {
 
 export function getIncidentAnalysis(incidentId: string, signal: AbortSignal) {
   return employeeRequest<IncidentAnalysis>(`employee/incidents/${encodeURIComponent(incidentId)}/analysis`, { signal });
+}
+
+// 사람이 다시 봐야 하는 항목 수. 상단 "확인 필요" 칸의 기준이 한 곳에 있도록 여기서만 센다.
+export function countNeedsCheck({ summary, events, discrepancies }: IncidentAnalysis) {
+  const unverified = ({ status }: Finding) => status !== "VERIFIED";
+  return (summary?.data.sentences.filter(unverified).length ?? 0)
+    + (summary?.data.checks.filter(unverified).length ?? 0)
+    + events.filter(({ excluded, evidenceData }) => !excluded && evidenceData && evidenceData.status !== "VERIFIED").length
+    + discrepancies.filter(({ reviewStatus }) => reviewStatus === "OPEN").length;
 }
 
 export function errorState(error: unknown) {
