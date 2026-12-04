@@ -9,12 +9,18 @@ export class EmployeeApiError extends Error {
   }
 }
 
-export async function employeeRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+// JSON 요청과 PDF 받기가 토큰, 헤더, 오류 처리를 같이 쓰도록 Response까지만 만든다.
+async function employeeFetch(path: string, init: RequestInit) {
   const token = sessionStorage.getItem(tokenKey);
   const headers = new Headers(init.headers);
   if (token) headers.set("Authorization", `Bearer ${token}`);
   const response = await fetch(`/api/v1/${path}`, { ...init, headers });
   if (!response.ok) throw new EmployeeApiError(response.status);
+  return response;
+}
+
+export async function employeeRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await employeeFetch(path, init);
   if (response.status === 204) return undefined as T;
   return response.json();
 }
@@ -24,7 +30,7 @@ export type RefundResult = {
 };
 
 export type IncidentSummary = {
-  incident: { incidentId: number; incidentNumber: string; status: string; submittedAt: string | null };
+  incident: { incidentId: number; incidentNumber: string; status: string; submittedAt: string | null; closedAt: string | null };
   version: number;
   permissions: { assignedToMe: boolean; canEdit: boolean; canApprove: boolean };
   damageSummary?: { claimedAmount: number; claimedCount: number; confirmedAmount: number; confirmedCount: number } | null;
@@ -39,7 +45,22 @@ export type IncidentSummary = {
   }[] | null;
   // 보완 요청 이력(include=SUPPLEMENTS). 최신순이고 답변은 제출 시각 오름차순이다.
   supplementRequests?: SupplementRequestSummary[] | null;
+  // 결정 이력(include=DECISIONS). 신청 id 오름차순, 같은 신청은 versionNo 내림차순이다. 담당이 아니면 빈 목록이다.
+  decisions?: DecisionSummary[];
+  // 보고서 버전 목록(include=REPORTS)과 reportId로 고른 버전 내용. 담당이 아니면 빈 목록과 null이다.
+  reports?: ReportSummary[];
+  reportDetail?: ReportDetail | null;
 };
+
+export type DecisionSummary = {
+  decisionId: number; applicationId: number; versionNo: number; decisionType: string;
+  noticeText: string | null; reason: string; amount: number | null; decidedAt: string; previousDecisionId: number | null;
+};
+
+export type ReportSummary = { reportId: number; versionNo: number; status: string; confirmedAt: string | null };
+export type ReportSection = { heading: string; content: string };
+// sections는 ReportSection[]을 담은 JSON 문자열이다.
+export type ReportDetail = ReportSummary & { sections: string };
 
 export type SupplementRequestSummary = {
   requestId: number; status: string; refundTarget: boolean; compensationTarget: boolean;
@@ -52,8 +73,31 @@ export type SupplementRequestSummary = {
 
 export const conflictMessage = "다른 곳에서 사건이 바뀌었습니다. 다시 불러왔으니 확인 후 다시 저장해 주세요.";
 
-export function getEmployeeIncident(incidentId: string, signal: AbortSignal, include: "NOTES" | "APPLICATION_VERSIONS" | "SUPPLEMENTS" = "NOTES") {
-  return employeeRequest<IncidentSummary>(`employee/incidents/${encodeURIComponent(incidentId)}?include=${include}`, { signal });
+export type IncidentInclude = "NOTES" | "APPLICATION_VERSIONS" | "SUPPLEMENTS" | "DECISIONS" | "REPORTS";
+
+export function getEmployeeIncident(incidentId: string, signal: AbortSignal, include: IncidentInclude[] = ["NOTES"], reportId?: number) {
+  const query = new URLSearchParams(include.map((value) => ["include", value]));
+  if (reportId !== undefined) query.set("reportId", String(reportId));
+  return employeeRequest<IncidentSummary>(`employee/incidents/${encodeURIComponent(incidentId)}?${query}`, { signal });
+}
+
+// 최신 보고서는 versionNo가 가장 큰 행이다. 수정 API가 최신 버전만 받아 주기 때문에 목록에서 이 기준으로 고른다.
+export function latestReport(reports: ReportSummary[]) {
+  return reports.reduce<ReportSummary | undefined>((latest, report) => !latest || report.versionNo > latest.versionNo ? report : latest, undefined);
+}
+
+export function updateReport(reportId: number, body: { sections: ReportSection[]; reason: string; version: number }) {
+  return employeeRequest<{ reportId: number; reportVersion: number; updatedAt: string; version: number }>(
+    `employee/reports/${reportId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+}
+
+export async function downloadReportPdf(reportId: number) {
+  const response = await employeeFetch(`employee/reports/${reportId}/pdf`, {});
+  return response.blob();
 }
 
 export type ConfirmedTransaction = {

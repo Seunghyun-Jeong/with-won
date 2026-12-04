@@ -12,14 +12,14 @@ import css from "../compensation-review-ui/compensation-confirm.module.css";
 import { ActionLink, InfoCard, WorkspaceTitle } from "../workspace";
 import work from "../workspace.module.css";
 
-const typeLabels = { REFUND: "환급", COMPENSATION: "자율배상" } as const;
-const requestStatusLabels: Record<string, string> = { SENT: "재제출 대기", RESPONDED: "답변 받음" };
+export const typeLabels = { REFUND: "환급", COMPENSATION: "자율배상" } as const;
+export const requestStatusLabels: Record<string, string> = { SENT: "재제출 대기", RESPONDED: "답변 받음" };
 const defaultDueNotice = "발송일로부터 14일(서버 기본값)";
 
 type Application = NonNullable<IncidentSummary["applications"]>[number];
 
-const dateTime = (value: string | null) => (value ? value.slice(0, 16).replace("T", " ") : "없음");
-const targetLabel = ({ refundTarget, compensationTarget }: SupplementRequestSummary) =>
+export const dateTime = (value: string | null) => (value ? value.slice(0, 16).replace("T", " ") : "없음");
+export const targetLabel = ({ refundTarget, compensationTarget }: SupplementRequestSummary) =>
   [refundTarget && "환급", compensationTarget && "자율배상"].filter(Boolean).join("·");
 
 // 백엔드는 신청 상태를 검사하지 않아 화면이 막는다. 보완 대기 중인 신청에는 추가 요청을 허용한다.
@@ -45,7 +45,7 @@ export function SupplementConfirm({ incidentId }: { incidentId: string }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    getEmployeeIncident(incidentId, controller.signal, "SUPPLEMENTS").then((loaded) => {
+    getEmployeeIncident(incidentId, controller.signal, ["SUPPLEMENTS"]).then((loaded) => {
       if (!loaded.applications) {
         router.replace(`/incidents/status?state=${errorState(new EmployeeApiError(403))}`);
         return;

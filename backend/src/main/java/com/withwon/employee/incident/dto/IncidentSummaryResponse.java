@@ -9,11 +9,13 @@ public record IncidentSummaryResponse(
         Long incidentId,
         String incidentNumber,
         String status,
-        LocalDateTime submittedAt
+        LocalDateTime submittedAt,
+        LocalDateTime closedAt
 ) {
 
     public static IncidentSummaryResponse from(Incident incident) {
         return new IncidentSummaryResponse(
-                incident.getId(), incident.getIncidentNumber(), incident.getStatus(), incident.getSubmittedAt());
+                incident.getId(), incident.getIncidentNumber(), incident.getStatus(), incident.getSubmittedAt(),
+                incident.getClosedAt());
     }
 }
