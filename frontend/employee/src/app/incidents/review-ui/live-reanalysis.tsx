@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { analysisHref } from "../../analysis-routes";
 import {
-  conflictMessage, createAiJob, EmployeeApiError, employeeRequest, errorState, getAiJob, getEmployeeIncident, getIncidentAnalysis,
-  reviewAiChange, type AiJobStatus, type IncidentAnalysis,
+  conflictMessage, createAiJob, EmployeeApiError, employeeRequest, errorState, getAiJob, getIncidentAnalysis,
+  saveReviewAction, type AiJobStatus, type IncidentAnalysis,
 } from "../../employee-service";
 import styles from "../../page.module.css";
 import form from "../compensation-review-ui/compensation-confirm.module.css";
@@ -13,7 +13,7 @@ import { dateTime } from "../supplement-ui/supplement-confirm";
 import { ActionLink, WorkspaceTitle } from "../workspace";
 import work from "../workspace.module.css";
 import { SummarySentences, TimelineList } from "./analysis-findings";
-import { jobLabels, useAnalysisData } from "./live-analysis";
+import { jobLabels, useAnalysisData, useIncidentVersion } from "./live-analysis";
 import css from "./review.module.css";
 
 const pollMs = 3000;
@@ -24,7 +24,7 @@ const isFinished = (status: string) => status === "DONE" || status === "FAILED";
 export function LiveReanalysis({ incidentId }: { incidentId: string }) {
   const router = useRouter();
   const { result, error: loadError, revision, reload } = useAnalysisData(incidentId, true);
-  const [incident, setIncident] = useState<{ version: number; canEdit: boolean }>();
+  const [incident, setIncident] = useIncidentVersion(incidentId, revision);
   const [jobType, setJobType] = useState<"TIMELINE" | "SUMMARY">("TIMELINE");
   const [scope, setScope] = useState<"CASE" | "EVIDENCE">("CASE");
   const [evidenceVersionIds, setEvidenceVersionIds] = useState<number[]>([]);
@@ -36,16 +36,6 @@ export function LiveReanalysis({ incidentId }: { incidentId: string }) {
   const [preview, setPreview] = useState<{ changeId: number; analysis: IncidentAnalysis }>();
   // 같은 요청을 다시 보낼 때(네트워크 오류) 같은 키를 쓰려고 남겨 둔다. 폼이 바뀌면 지운다.
   const idempotencyKey = useRef<string | undefined>(undefined);
-
-  // 사건 version은 EMP-03에서만 받는다. 분석 정보를 다시 읽을 때마다 같이 다시 읽는다.
-  useEffect(() => {
-    const controller = new AbortController();
-    getEmployeeIncident(incidentId, controller.signal, []).then(({ version, permissions }) =>
-      setIncident({ version, canEdit: permissions.canEdit })).catch((problem: unknown) => {
-      if (!controller.signal.aborted) router.replace(`/incidents/status?state=${errorState(problem)}`);
-    });
-    return () => controller.abort();
-  }, [incidentId, revision, router]);
 
   const jobs = result?.analysis.jobs ?? [];
   const candidate = created ?? jobs.find((job) => isActive(job.jobStatus) && (job.jobType === "TIMELINE" || job.jobType === "SUMMARY"))?.jobId;
@@ -151,7 +141,7 @@ export function LiveReanalysis({ incidentId }: { incidentId: string }) {
     setBusy(true);
     setMessage("");
     try {
-      const { version } = await reviewAiChange(incidentId, { action, changeId, version: incident.version });
+      const { version } = await saveReviewAction(incidentId, { reviewType: "AI_CHANGE", action, payload: { changeId }, version: incident.version });
       setIncident({ ...incident, version });
       setPreview(undefined);
       setMessage(action === "APPROVE" ? "변경안을 승인했습니다." : "변경안을 무시했습니다.");

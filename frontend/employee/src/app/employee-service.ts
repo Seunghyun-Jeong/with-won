@@ -137,7 +137,9 @@ export type IncidentAnalysis = {
     id: number; occurredAt: string | null; timePrecision: string | null; description: string;
     excluded: boolean; sourceType: string; evidenceData: { status: string } | null;
   }[];
-  discrepancies: { discrepancyId: string; aiValue: string; aiStatus: string; reviewStatus: string }[];
+  discrepancies: {
+    discrepancyId: string; aiValue: string; aiStatus: string; reviewStatus: string; confirmedValue: string | null; reason: string | null;
+  }[];
   // 승인 대기 중인 변경안. changeId가 곧 분석 버전 id라 versionId로 내용을 읽는다.
   changes: { changeId: number; jobType: string; jobId: number; beforeAnalysisVersionId: number | null; createdAt: string }[];
 };
@@ -168,14 +170,28 @@ export function getAiJob(jobId: number, signal: AbortSignal) {
   return employeeRequest<AiJobStatus>(`employee/jobs/${jobId}`, { signal, cache: "no-store" });
 }
 
-export function reviewAiChange(incidentId: string, { action, changeId, version }: {
-  action: "APPROVE" | "DISMISS"; changeId: number; version: number;
-}) {
+// 서류 종류 코드. 주인은 백엔드 domain.evidence.DocumentType이고 응답에 목록이 없어 사본을 둔다.
+export const documentTypes = [
+  "PRIVACY_CONSENT", "ID_CARD", "INCIDENT_CONFIRMATION", "TRANSFER_HISTORY", "RELIEF_APPLICATION", "PHOTO", "CALL_RECORDING", "TRANSCRIPT", "EVIDENCE",
+] as const;
+
+// 근거(evidence)는 보내지 않는다. 백엔드에서 선택 입력이고, 서류 줄 목록 API가 아직 없어 화면에서 고를 수 없다.
+export type TimelineEventInput = { occurredAt?: string; timePrecision: "MINUTE" | "DAY" | "UNKNOWN"; description: string };
+export type ReviewActionBody = { reason?: string; version: number } & (
+  | { reviewType: "AI_CHANGE"; action: "APPROVE" | "DISMISS"; payload: { changeId: number } }
+  | { reviewType: "TIMELINE"; action: "ADD"; payload: { event: TimelineEventInput } }
+  | { reviewType: "TIMELINE"; action: "UPDATE"; payload: { eventId: number; event: TimelineEventInput } }
+  | { reviewType: "TIMELINE"; action: "EXCLUDE"; payload: { eventId: number } }
+  | { reviewType: "CLASSIFICATION"; action: "UPDATE"; payload: { evidenceFileId: number; documentType: string } }
+  | { reviewType: "DISCREPANCY"; action: "RESOLVE"; payload: { discrepancyId: string; confirmedValue: string } }
+);
+
+export function saveReviewAction(incidentId: string, body: ReviewActionBody) {
   return employeeRequest<{ reviewType: string; targetId: string; reviewStatus: string; version: number }>(
     `employee/incidents/${encodeURIComponent(incidentId)}/review-actions`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ reviewType: "AI_CHANGE", action, payload: { changeId }, version }),
+      body: JSON.stringify(body),
     });
 }
 

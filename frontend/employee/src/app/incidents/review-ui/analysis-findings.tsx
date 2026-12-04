@@ -5,14 +5,14 @@ import css from "./review.module.css";
 
 type Events = IncidentAnalysis["events"];
 
-const reviewLabels: Record<string, string> = { OPEN: "확인 전", RESOLVED: "확인 완료" };
+export const reviewLabels: Record<string, string> = { OPEN: "확인 전", RESOLVED: "확인 완료" };
 
 // 근거가 확인된 항목은 대부분이라 표시하지 않고, 확인이 필요한 항목에만 표시를 붙인다.
-function NeedsCheck({ status }: { status?: string }) {
+export function NeedsCheck({ status }: { status?: string }) {
   return status && status !== "VERIFIED" ? <Pill value="근거 확인 필요" /> : null;
 }
 
-function formatTime({ occurredAt, timePrecision }: Events[number]) {
+export function formatTime({ occurredAt, timePrecision }: Events[number]) {
   if (!occurredAt || (timePrecision !== "MINUTE" && timePrecision !== "DAY")) return "시각 불명";
   const [date, time = ""] = occurredAt.split("T");
   const day = date.replaceAll("-", ".");
