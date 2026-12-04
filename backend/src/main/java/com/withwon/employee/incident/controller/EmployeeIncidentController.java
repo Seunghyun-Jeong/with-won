@@ -56,7 +56,7 @@ public class EmployeeIncidentController {
                 startDate, endDate, pageable));
     }
 
-    // include는 APPLICATION_VERSIONS/SUPPLEMENTS/AMENDMENTS/NOTES/REPORTS 전부 지원한다.
+    // include는 APPLICATION_VERSIONS/SUPPLEMENTS/AMENDMENTS/NOTES/REPORTS/DECISIONS 전부 지원한다.
     // compensation/review/documentChecklist는 응답에 없다 — 해당 요구사항(자율배상 계산,
     // 서류 점검 규칙 직원-24)이 구현되면 이 엔드포인트에도 필드를 추가해야 한다.
     @GetMapping("/{incidentId}")

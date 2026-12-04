@@ -10,6 +10,7 @@ import com.withwon.domain.audit.AuditLog;
 import com.withwon.domain.audit.AuditLogRepository;
 import com.withwon.domain.application.ApplicationFormVersionRepository;
 import com.withwon.domain.application.ApplicationRepository;
+import com.withwon.domain.decision.DecisionRepository;
 import com.withwon.domain.employee.Employee;
 import com.withwon.domain.employee.EmployeeRepository;
 import com.withwon.domain.incident.Incident;
@@ -31,6 +32,7 @@ import com.withwon.employee.incident.dto.AnalysisSummaryResponse;
 import com.withwon.employee.incident.dto.ApplicationFormVersionSummaryResponse;
 import com.withwon.employee.incident.dto.ApplicationSummaryResponse;
 import com.withwon.employee.incident.dto.DamageSummaryResponse;
+import com.withwon.employee.incident.dto.DecisionSummaryResponse;
 import com.withwon.employee.incident.dto.EmployeeCustomerProfileResponse;
 import com.withwon.employee.incident.dto.EmployeeIncidentDetailResponse;
 import com.withwon.employee.incident.dto.EmployeeIncidentListItemResponse;
@@ -77,6 +79,7 @@ public class EmployeeIncidentService {
     private final AnalysisQueryService analysisQueryService;
     private final SupplementResponseRepository supplementResponseRepository;
     private final EvidenceVersionRepository evidenceVersionRepository;
+    private final DecisionRepository decisionRepository;
     private final ObjectMapper objectMapper;
 
     public EmployeeIncidentService(EmployeeRepository employeeRepository,
@@ -93,6 +96,7 @@ public class EmployeeIncidentService {
                                    AnalysisQueryService analysisQueryService,
                                    SupplementResponseRepository supplementResponseRepository,
                                    EvidenceVersionRepository evidenceVersionRepository,
+                                   DecisionRepository decisionRepository,
                                    ObjectMapper objectMapper) {
         this.employeeRepository = employeeRepository;
         this.incidentRepository = incidentRepository;
@@ -108,6 +112,7 @@ public class EmployeeIncidentService {
         this.analysisQueryService = analysisQueryService;
         this.supplementResponseRepository = supplementResponseRepository;
         this.evidenceVersionRepository = evidenceVersionRepository;
+        this.decisionRepository = decisionRepository;
         this.objectMapper = objectMapper;
     }
 
@@ -176,7 +181,7 @@ public class EmployeeIncidentService {
             return new EmployeeIncidentDetailResponse(
                     summary, null, List.of(), null, null, PermissionsResponse.notAssigned(),
                     List.of(), List.of(), List.of(), List.of(), List.of(), null, null, List.of(),
-                    incident.getVersion());
+                    List.of(), incident.getVersion());
         }
 
         EmployeeCustomerProfileResponse customerProfile =
@@ -227,11 +232,15 @@ public class EmployeeIncidentService {
                 .findAllByIncident_IdOrderByVersionNoDesc(incidentId).stream()
                 .map(RefundResultSummaryResponse::from)
                 .toList();
+        List<DecisionSummaryResponse> decisionSummaries = includes.contains("DECISIONS")
+                ? decisionRepository.findAllByApplication_Incident_IdOrderByApplication_IdAscVersionNoDesc(incidentId)
+                        .stream().map(DecisionSummaryResponse::from).toList()
+                : List.of();
 
         return new EmployeeIncidentDetailResponse(
                 summary, customerProfile, applications, deadline, damageSummary, PermissionsResponse.assigned(),
                 applicationFormVersions, supplementRequests, amendmentRequests,
-                notes, reports, reportDetail, analysisSummary, refund, incident.getVersion());
+                notes, reports, reportDetail, analysisSummary, refund, decisionSummaries, incident.getVersion());
     }
 
     // 답변과 증빙 버전은 각각 한 번에 읽어 요청 수만큼 쿼리가 늘지 않게 한다.

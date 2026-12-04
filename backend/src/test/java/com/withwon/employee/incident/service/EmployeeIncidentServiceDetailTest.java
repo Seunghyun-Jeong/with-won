@@ -20,6 +20,9 @@ import com.withwon.domain.incident.Incident;
 import com.withwon.domain.incident.IncidentRepository;
 import com.withwon.domain.refund.RefundResultRecordRepository;
 import com.withwon.domain.review.ApplicationReviewRepository;
+import com.withwon.domain.application.Application;
+import com.withwon.domain.decision.Decision;
+import com.withwon.domain.decision.DecisionRepository;
 import com.withwon.domain.evidence.EvidenceFile;
 import com.withwon.domain.evidence.EvidenceVersion;
 import com.withwon.domain.evidence.EvidenceVersionRepository;
@@ -48,6 +51,7 @@ class EmployeeIncidentServiceDetailTest {
     private SupplementRequestRepository supplementRequests;
     private SupplementResponseRepository supplementResponses;
     private EvidenceVersionRepository evidenceVersions;
+    private DecisionRepository decisions;
     private Incident incident;
     private Employee assignee;
     private EmployeeIncidentService service;
@@ -59,13 +63,15 @@ class EmployeeIncidentServiceDetailTest {
         supplementRequests = mock(SupplementRequestRepository.class);
         supplementResponses = mock(SupplementResponseRepository.class);
         evidenceVersions = mock(EvidenceVersionRepository.class);
+        decisions = mock(DecisionRepository.class);
         service = new EmployeeIncidentService(mock(EmployeeRepository.class), incidents,
                 mock(ApplicationRepository.class), supplementRequests,
                 mock(AmendmentRequestRepository.class), mock(ApplicationFormVersionRepository.class),
                 mock(ApplicationReviewRepository.class), mock(AiAnalysisVersionRepository.class),
                 mock(RefundResultRecordRepository.class), mock(AuditLogRepository.class),
                 transactions, mock(AnalysisQueryService.class),
-                supplementResponses, evidenceVersions, new com.fasterxml.jackson.databind.ObjectMapper());
+                supplementResponses, evidenceVersions, decisions,
+                new com.fasterxml.jackson.databind.ObjectMapper());
         incident = mock(Incident.class);
         assignee = mock(Employee.class);
         when(incident.getAssignedEmployee()).thenReturn(assignee);
@@ -214,5 +220,72 @@ class EmployeeIncidentServiceDetailTest {
 
         assertThatThrownBy(this::supplementDetail).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("70").hasMessageContaining("300");
+    }
+
+    private Decision decision(long id, long applicationId, int versionNo, String amount, Long previousId) {
+        Application application = mock(Application.class);
+        when(application.getId()).thenReturn(applicationId);
+        Decision decision = mock(Decision.class);
+        when(decision.getId()).thenReturn(id);
+        when(decision.getApplication()).thenReturn(application);
+        when(decision.getVersionNo()).thenReturn(versionNo);
+        when(decision.getDecisionType()).thenReturn("APPROVE");
+        when(decision.getReason()).thenReturn("내부 사유");
+        when(decision.getNoticeText()).thenReturn("고객 안내 문구");
+        when(decision.getAmount()).thenReturn(amount == null ? null : new BigDecimal(amount));
+        when(decision.getDecidedAt()).thenReturn(LocalDateTime.of(2026, 12, 5, 9, 0));
+        when(decision.getPreviousDecisionId()).thenReturn(previousId);
+        return decision;
+    }
+
+    @Test
+    void DECISIONS는_신청별_결정을_금액과_안내문과_함께_준다() {
+        when(assignee.getId()).thenReturn(ME);
+        Decision corrected = decision(12L, 3L, 2, "500000", 11L);
+        Decision first = decision(11L, 3L, 1, null, null);
+        when(decisions.findAllByApplication_Incident_IdOrderByApplication_IdAscVersionNoDesc(INCIDENT_ID))
+                .thenReturn(List.of(corrected, first));
+
+        var result = service.getDetail(INCIDENT_ID, ME, Set.of("DECISIONS"), null, null, null).decisions();
+
+        assertThat(result).hasSize(2);
+        assertThat(result.get(0).decisionId()).isEqualTo(12L);
+        assertThat(result.get(0).applicationId()).isEqualTo(3L);
+        assertThat(result.get(0).versionNo()).isEqualTo(2);
+        assertThat(result.get(0).decisionType()).isEqualTo("APPROVE");
+        assertThat(result.get(0).noticeText()).isEqualTo("고객 안내 문구");
+        assertThat(result.get(0).reason()).isEqualTo("내부 사유");
+        assertThat(result.get(0).amount()).isEqualTo(500000L);
+        assertThat(result.get(0).previousDecisionId()).isEqualTo(11L);
+        assertThat(result.get(0).decidedAt()).isEqualTo(LocalDateTime.of(2026, 12, 5, 9, 0));
+        assertThat(result.get(1).amount()).isNull();
+        assertThat(result.get(1).previousDecisionId()).isNull();
+    }
+
+    @Test
+    void include에_DECISIONS가_없으면_결정을_조회하지_않는다() {
+        when(assignee.getId()).thenReturn(ME);
+
+        assertThat(detail().decisions()).isEmpty();
+
+        verify(decisions, never()).findAllByApplication_Incident_IdOrderByApplication_IdAscVersionNoDesc(any());
+    }
+
+    @Test
+    void 담당자가_아니면_DECISIONS를_요청해도_빈_목록이다() {
+        when(assignee.getId()).thenReturn(ME + 1);
+
+        var result = service.getDetail(INCIDENT_ID, ME, Set.of("DECISIONS"), null, null, null);
+
+        assertThat(result.decisions()).isEmpty();
+        verify(decisions, never()).findAllByApplication_Incident_IdOrderByApplication_IdAscVersionNoDesc(any());
+    }
+
+    @Test
+    void 사건_요약에_종결_시각을_담는다() {
+        when(assignee.getId()).thenReturn(ME);
+        when(incident.getClosedAt()).thenReturn(LocalDateTime.of(2026, 12, 5, 10, 0));
+
+        assertThat(detail().incident().closedAt()).isEqualTo(LocalDateTime.of(2026, 12, 5, 10, 0));
     }
 }

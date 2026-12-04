@@ -108,6 +108,18 @@ public class Decision {
         return application;
     }
 
+    public Long getPreviousDecisionId() {
+        return previousDecisionId;
+    }
+
+    public String getReason() {
+        return reason;
+    }
+
+    public LocalDateTime getDecidedAt() {
+        return decidedAt;
+    }
+
     public String getDecisionType() {
         return decisionType;
     }

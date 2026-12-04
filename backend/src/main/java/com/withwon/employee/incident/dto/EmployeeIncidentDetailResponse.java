@@ -18,6 +18,7 @@ public record EmployeeIncidentDetailResponse(
         ReportDetailResponse reportDetail,
         AnalysisSummaryResponse analysisSummary,
         List<RefundResultSummaryResponse> refund,
+        List<DecisionSummaryResponse> decisions,
         // compensation_calculations에 대응하는 도메인 엔티티가 아직 없어 compensation은 뺐다.
         // documentChecklist/review도 각각 서류 점검 규칙(직원-24), review 필드 명세가 없어서 뺐다 — 해당 요구사항이 구현되면 이 레코드에 필드를 추가해야 한다.
         Long version

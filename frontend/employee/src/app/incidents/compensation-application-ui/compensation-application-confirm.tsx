@@ -76,7 +76,7 @@ export function CompensationApplicationConfirm({ incidentId }: { incidentId: str
   useEffect(() => {
     const controller = new AbortController();
     (async () => {
-      const loaded = await getEmployeeIncident(incidentId, controller.signal, "APPLICATION_VERSIONS");
+      const loaded = await getEmployeeIncident(incidentId, controller.signal, ["APPLICATION_VERSIONS"]);
       if (!loaded.applications) {
         router.replace(`/incidents/status?state=${errorState(new EmployeeApiError(403))}`);
         return;

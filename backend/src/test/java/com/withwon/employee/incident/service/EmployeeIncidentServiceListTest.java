@@ -59,6 +59,7 @@ class EmployeeIncidentServiceListTest {
                 mock(AuditLogRepository.class), transactions, analysis,
                 mock(com.withwon.domain.supplement.SupplementResponseRepository.class),
                 mock(com.withwon.domain.evidence.EvidenceVersionRepository.class),
+                mock(com.withwon.domain.decision.DecisionRepository.class),
                 new com.fasterxml.jackson.databind.ObjectMapper());
         when(employees.findById(9L)).thenReturn(java.util.Optional.of(mock(Employee.class)));
     }
