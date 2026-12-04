@@ -1,5 +1,6 @@
 package com.withwon.customer.evidence.service;
 
+import com.withwon.customer.evidence.controller.AdditionalEvidenceNotAllowedException;
 import com.withwon.customer.incident.controller.DraftUpdateNotAllowedException;
 import com.withwon.customer.incident.controller.IncidentNotFoundException;
 import com.withwon.domain.evidence.EvidenceFile;
@@ -9,11 +10,14 @@ import com.withwon.domain.incident.Incident;
 import com.withwon.domain.incident.IncidentRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.util.Optional;
+import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -72,6 +76,51 @@ class CustomerEvidenceUploadServiceTest {
 
         assertThrows(DraftUpdateNotAllowedException.class,
                 () -> service.upload(7L, 11L, "ID_CARD", false, false, file));
+        verify(evidenceStorage, never()).store(any());
+    }
+
+    @Test
+    void storesAdditionalEvidenceOnAnOpenSubmittedIncident() {
+        var incident = new Incident(null, "WO-TEST", "DRAFT", null);
+        incident.submit(LocalDateTime.of(2026, 12, 1, 12, 0));
+        when(incidentRepository.findCustomerIncidentForUpdate(11L, 7L)).thenReturn(Optional.of(incident));
+        when(evidenceStorage.store(any())).thenReturn(new EvidenceStorage.StoredEvidence("evidence-key", "hash", 1L));
+        when(evidenceFileRepository.save(any(EvidenceFile.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(evidenceVersionRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        var file = new MockMultipartFile("file", "transfer.pdf", "application/pdf", new byte[]{1});
+
+        var uploaded = service.upload(7L, 11L, "TRANSFER_HISTORY", true, false, null, "ADDITIONAL_EVIDENCE", file);
+
+        assertEquals("TRANSFER_HISTORY", uploaded.evidenceFile().getDocumentType());
+        assertEquals("UPLOADED", uploaded.evidenceFile().getStatus());
+        assertEquals("transfer.pdf", uploaded.evidenceVersion().getOriginalName());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"DRAFT", "CLOSED"})
+    void rejectsAdditionalEvidenceOnDraftOrClosedIncidents(String status) {
+        var incident = new Incident(null, "WO-TEST", "DRAFT", null);
+        if ("CLOSED".equals(status)) {
+            incident.submit(LocalDateTime.of(2026, 12, 1, 12, 0));
+            incident.close(LocalDateTime.of(2026, 12, 2, 12, 0));
+        }
+        when(incidentRepository.findCustomerIncidentForUpdate(11L, 7L)).thenReturn(Optional.of(incident));
+        var file = new MockMultipartFile("file", "transfer.pdf", "application/pdf", new byte[]{1});
+
+        assertThrows(AdditionalEvidenceNotAllowedException.class,
+                () -> service.upload(7L, 11L, "TRANSFER_HISTORY", true, false, null, "ADDITIONAL_EVIDENCE", file));
+        verify(evidenceStorage, never()).store(any());
+    }
+
+    @Test
+    void rejectsAdditionalUploadForOfficialApplicationDocument() {
+        var incident = new Incident(null, "WO-TEST", "DRAFT", null);
+        incident.submit(LocalDateTime.of(2026, 12, 1, 12, 0));
+        when(incidentRepository.findCustomerIncidentForUpdate(11L, 7L)).thenReturn(Optional.of(incident));
+        var file = new MockMultipartFile("file", "application.pdf", "application/pdf", new byte[]{1});
+
+        assertThrows(IllegalArgumentException.class,
+                () -> service.upload(7L, 11L, "RELIEF_APPLICATION", true, false, null, "ADDITIONAL_EVIDENCE", file));
         verify(evidenceStorage, never()).store(any());
     }
 

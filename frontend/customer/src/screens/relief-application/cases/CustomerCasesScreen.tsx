@@ -4,11 +4,11 @@ import { customerApiMessage, type ApiEvidence, type ApiFormVersion, type ApiInci
   type ApiOutcome, type ApiSupplement, type ApplicationType, type CustomerApi, type ReliefForm } from '@/customerApi'
 import { applicationTypes, procedureFor } from '@/customerApplication'
 import { useNavigation } from '@/navigation'
-import { HistoryButton, HistoryFacts, HistoryLayout, HistoryLink, historyCard, historySecondary } from './HistoryLayout'
+import { HistoryButton, HistoryFacts, HistoryLayout, HistoryLink, historyCard, historyCopy, historySecondary } from './HistoryLayout'
 import { caseDate } from './caseHistory'
 
 const statuses: Record<string, string> = {
-  DRAFT: '임시 저장', RECEIVED: '접수 완료', SUBMITTED: '접수 완료', IN_REVIEW: '심사 중',
+  RECEIVED: '접수 완료', SUBMITTED: '접수 완료', IN_REVIEW: '심사 중',
   REVIEW: '심사 중', AWAITING_SUPPLEMENT: '보완 대기',
   SUPPLEMENT_REQUIRED: '보완 필요', SUPPLEMENT_PENDING: '보완 대기', FSS_SUBMITTED: '금융감독원 제출',
   REJECTED: '반려', WITHDRAWN: '철회', COMPLETED: '완료', CLOSED: '종료',
@@ -16,8 +16,10 @@ const statuses: Record<string, string> = {
 }
 const evidenceNames: Record<string, string> = {
   ID_CARD: '신분증 사본', INCIDENT_CONFIRMATION: '사건사고사실확인원', RELIEF_APPLICATION: '피해구제신청서',
-  PRIVACY_CONSENT: '개인정보 수집 동의서', TRANSFER_HISTORY: '이체 내역', EVIDENCE: '추가 증빙',
+  PRIVACY_CONSENT: '개인정보 수집 동의서', TRANSFER_HISTORY: '이체 내역', EVIDENCE: '기타 증빙',
+  PHOTO: '사진', CALL_RECORDING: '통화 녹음', TRANSCRIPT: '녹취록',
 }
+const additionalEvidenceTypes = ['EVIDENCE', 'TRANSFER_HISTORY', 'PHOTO', 'CALL_RECORDING', 'TRANSCRIPT']
 const amendmentNames = { CORRECT: '신청 내용 정정', ADD_TRANSACTION: '피해 거래 추가', REPLACE: '첨부 파일 교체', WITHDRAW: '절차 철회' }
 type CaseAction = { type: 'supplement'; request: ApiSupplement } | { type: 'amendment' }
 const field = 'min-h-11 w-full rounded-xl border border-[#cfdfed] bg-white px-3 py-2 text-base focus:outline-2 focus:outline-[#126ac0]'
@@ -44,7 +46,6 @@ export default function CustomerCasesScreen({ api, initialIncident, onResume, bu
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [working, setWorking] = useState(false)
-  const [confirmDelete, setConfirmDelete] = useState(false)
   const [revision, setRevision] = useState(0)
 
   useEffect(() => {
@@ -52,11 +53,17 @@ export default function CustomerCasesScreen({ api, initialIncident, onResume, bu
     setError('')
     setDetail(undefined)
     if (selected === undefined) {
-      api.incidents(controller.signal).then(setIncidents).catch(handleError)
+      api.incidents(controller.signal).then((items) => {
+        if (!controller.signal.aborted) setIncidents(items.filter(({ incidentStatus }) => incidentStatus !== 'DRAFT'))
+      }).catch(handleError)
     } else {
       Promise.all([api.detail(selected, controller.signal), api.evidence(selected, controller.signal),
         api.results(selected, controller.signal)]).then(([data, files, results]) => {
         if (controller.signal.aborted) return
+        if (data.incidentStatus === 'DRAFT') {
+          setSelected(undefined)
+          return
+        }
         setDetail(data)
         setEvidences(files)
         setOutcomes(results)
@@ -75,7 +82,6 @@ export default function CustomerCasesScreen({ api, initialIncident, onResume, bu
     else if (version) setVersion(undefined)
     else if (selected !== undefined) {
       setSelected(undefined)
-      setConfirmDelete(false)
       setMessage('')
     } else back()
   }
@@ -99,32 +105,31 @@ export default function CustomerCasesScreen({ api, initialIncident, onResume, bu
     }
   }
 
-  async function deleteDraft() {
-    if (!detail || working) return
+  async function uploadEvidence(file: File, documentType: string) {
+    if (!detail || working || busy) return
     setWorking(true)
-    setError('')
+    setMessage('')
     try {
-      await api.deleteDraft(detail.incidentId)
-      setSelected(undefined)
-      setConfirmDelete(false)
-      setMessage('초안을 삭제했어요.')
-    } catch (error) {
-      setError(customerApiMessage(error))
+      const uploaded = await api.upload(detail.incidentId, file, file.name, documentType, submittedTypes,
+        { purpose: 'ADDITIONAL_EVIDENCE' })
+      setEvidences((items) => [uploaded, ...items])
+      setMessage('추가 증빙 서류를 첨부했어요.')
     } finally {
       setWorking(false)
     }
   }
 
-  const saved = detail?.applications.some(({ status }) => status === 'DRAFT')
-  const submitted = detail?.incidentStatus !== 'DRAFT'
-  const offered = detail && submitted && detail.incidentStatus !== 'CLOSED'
-    ? applicationProcedures.filter((procedure) => !detail.applications.some(({ applicationType }) => procedureFor(applicationType) === procedure))
+  const submittedApplications = detail?.applications.filter(({ status }) => status !== 'DRAFT') ?? []
+  const submittedProcedures = submittedApplications.flatMap(({ applicationType }) => procedureFor(applicationType) ?? [])
+  const submittedTypes = [...new Set(submittedProcedures.map((procedure) => applicationTypes[procedure]))]
+  const isOpen = detail && detail.incidentStatus !== 'CLOSED'
+  const offered = isOpen ? applicationProcedures.filter((procedure) => !submittedProcedures.includes(procedure))
     : []
   const shownForm = version && formInfo(version)
   return <HistoryLayout title="신청내역 조회" onBack={backToList}
     heading={action ? (action.type === 'supplement' ? '보완 자료 제출' : '접수 후 변경 요청')
       : version ? (version.versionType === 'CONFIRMED' ? '확정 신청서' : '제출 신청서')
-      : selected === undefined ? '내 신청과 임시 저장' : '신청 상세'}>
+      : selected === undefined ? '신청 내역' : '신청 상세'}>
     {error && <div role="alert" className="space-y-2 text-sm">
       <p>{error}</p>
       <button className={historySecondary} onClick={retry}>다시 조회</button>
@@ -135,8 +140,10 @@ export default function CustomerCasesScreen({ api, initialIncident, onResume, bu
       : version ? (shownForm ? <div className={historyCard}>
         <HistoryFacts rows={[
           ['신청인', shownForm.applicant?.name || '미등록'],
+          ['생년월일', shownForm.applicant?.birthDate || '미등록'],
           ['주소', shownForm.applicant?.address || '미등록'],
           ['휴대폰번호', shownForm.applicant?.phone || '미등록'],
+          ['집전화번호', shownForm.applicant?.telephone || '미등록'],
           ['이메일', shownForm.applicant?.email || '미등록'],
           ['신청 사유', shownForm.applicationReason || '미등록'],
           ['문서 버전', version.versionNo],
@@ -154,20 +161,12 @@ export default function CustomerCasesScreen({ api, initialIncident, onResume, bu
           ['사건 상태', statusLabel(detail.incidentStatus)],
           ['접수일', caseDate(detail.submittedAt)],
           ['피해 거래', `${detail.incidentTransactions.length}건`],
-          ...detail.applications.map((item) => {
+          ...submittedApplications.map((item) => {
             const procedure = procedureFor(item.applicationType)
             return [procedure ? procedureNames[procedure] : '신청 절차', statusLabel(item.status)] as const
           }),
         ]} /></div>
-        {saved && <HistoryButton disabled={busy || working} onClick={() => void onResume(detail.incidentId)}>작성 이어가기</HistoryButton>}
-        {!submitted && (confirmDelete ? <div className={historyCard}>
-          <p className="mb-3 text-sm">이 임시 저장 신청서를 삭제할까요?</p>
-          <div className="grid grid-cols-2 gap-2">
-            <button className={historySecondary} disabled={working} onClick={() => setConfirmDelete(false)}>취소</button>
-            <button className={historySecondary} disabled={working} onClick={deleteDraft}>삭제</button>
-          </div>
-        </div> : <button className={historySecondary} onClick={() => setConfirmDelete(true)}>초안 삭제</button>)}
-        {offered.map((procedure) => <HistoryButton key={procedure} disabled={busy}
+        {offered.map((procedure) => <HistoryButton key={procedure} disabled={busy || working}
           onClick={() => void onResume(detail.incidentId, procedure)}>{procedureNames[procedure]} 추가 신청</HistoryButton>)}
         {detail.supplementRequests.filter(({ status }) => status !== 'DRAFT').map((request) => (
           <section key={request.supplementRequestId} className={`${historyCard} space-y-3`}>
@@ -178,12 +177,13 @@ export default function CustomerCasesScreen({ api, initialIncident, onResume, bu
               ['요청 내용', request.message],
               ['필요 자료', request.requiredItems],
             ]} />
-            {request.status === 'SENT' && <HistoryButton onClick={() => setAction({ type: 'supplement', request })}>보완하기</HistoryButton>}
+            {request.status === 'SENT' && <HistoryButton disabled={working} onClick={() => setAction({ type: 'supplement', request })}>보완하기</HistoryButton>}
           </section>
         ))}
         {detail.applicationFormVersions.filter((item) => ['CONFIRMED', 'SUBMITTED'].includes(item.versionType)).map((item) =>
           <HistoryLink key={item.formVersionId} title={item.versionType === 'CONFIRMED' ? '확정 신청서' : '제출 신청서'}
             detail={`버전 ${item.versionNo}`} onClick={() => setVersion(item)} />)}
+        {isOpen && detail.submittedAt && <CaseEvidenceUpload busy={Boolean(busy || working)} onUpload={uploadEvidence} />}
         {evidences.map((file) => <HistoryLink key={file.evidenceFileId}
           title={evidenceNames[file.documentType] ?? '제출 자료'} detail={file.originalName}
           action="다운로드" onClick={() => void download(file)} />)}
@@ -202,7 +202,7 @@ export default function CustomerCasesScreen({ api, initialIncident, onResume, bu
             ...(result.message ? [['안내', result.message] as const] : []),
           ]} />
         </section>)}
-        {submitted && detail.incidentStatus !== 'CLOSED' && <button className={historySecondary}
+        {isOpen && <button className={historySecondary} disabled={working}
           onClick={() => setAction({ type: 'amendment' })}>접수 후 변경 요청</button>}
         {detail.amendmentRequests.map((request) => <div key={request.amendmentRequestId} className={historyCard}>
           <HistoryFacts rows={[
@@ -213,6 +213,47 @@ export default function CustomerCasesScreen({ api, initialIncident, onResume, bu
         </div>)}
       </> : !error && <p role="status">신청 정보를 불러오고 있어요.</p>}
   </HistoryLayout>
+}
+
+function CaseEvidenceUpload({ busy, onUpload }: {
+  busy: boolean; onUpload: (file: File, documentType: string) => Promise<void>
+}) {
+  const [file, setFile] = useState<File>()
+  const [error, setError] = useState('')
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!file || busy) return
+    const form = event.currentTarget
+    const documentType = String(new FormData(form).get('documentType'))
+    setError('')
+    try {
+      await onUpload(file, documentType)
+      form.reset()
+      setFile(undefined)
+    } catch (error) {
+      setError(customerApiMessage(error))
+    }
+  }
+
+  return <form onSubmit={submit} aria-label="추가 증빙 서류 첨부" className={`${historyCard} space-y-3`}>
+    <h3 className="font-bold">추가 증빙 서류 첨부</h3>
+    <p className={historyCopy}>접수한 신청에 추가로 제출할 증빙 서류를 첨부해 주세요.</p>
+    <label className="block space-y-1 text-sm font-semibold">서류 종류
+      <select name="documentType" className={field} disabled={busy}>
+        {additionalEvidenceTypes.map((type) => <option key={type} value={type}>{evidenceNames[type]}</option>)}
+      </select>
+    </label>
+    <label className="block space-y-1 text-sm font-semibold">추가 증빙 파일
+      <input name="file" type="file" className={field} accept=".jpg,.jpeg,.png,.pdf,.mp3,.wav,.m4a,.txt,.doc,.docx,.hwp,.hwpx"
+        required disabled={busy} onChange={(event) => {
+          setError('')
+          setFile(event.target.files?.[0])
+        }} />
+    </label>
+    {error && <p role="alert" className="text-sm text-[#a23a19]">{error}</p>}
+    <button type="submit" className={historySecondary} disabled={!file || busy}>첨부하기</button>
+  </form>
 }
 
 function CaseRequestForm({ api, detail, evidence, action, onComplete }: {

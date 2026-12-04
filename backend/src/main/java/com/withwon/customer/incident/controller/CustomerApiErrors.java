@@ -1,5 +1,6 @@
 package com.withwon.customer.incident.controller;
 
+import com.withwon.customer.evidence.controller.AdditionalEvidenceNotAllowedException;
 import com.withwon.customer.evidence.controller.EvidenceDeletionNotAllowedException;
 import com.withwon.customer.evidence.controller.EvidenceNotFoundException;
 import com.withwon.domain.notification.NotificationNotFoundException;
@@ -26,6 +27,12 @@ public class CustomerApiErrors {
     @ResponseStatus(HttpStatus.CONFLICT)
     ErrorBody evidenceConflict() {
         return new ErrorBody("EVIDENCE_DELETION_NOT_ALLOWED");
+    }
+
+    @ExceptionHandler(AdditionalEvidenceNotAllowedException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    ErrorBody additionalEvidenceConflict() {
+        return new ErrorBody("ADDITIONAL_EVIDENCE_NOT_ALLOWED");
     }
 
     record ErrorBody(String code) {}

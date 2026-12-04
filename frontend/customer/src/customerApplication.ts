@@ -146,8 +146,6 @@ export async function restoreServerDraft(api: CustomerApi, incident: ApiIncident
       draft.story = form.applicationReason ?? ''
       draft.occurrenceDate = form.victimAccountTransfers?.[0]?.transferredAt?.slice(0, 10) ?? ''
       draft.documents.values = {
-        ...(form.applicant?.birthDate ? { birth: form.applicant.birthDate } : {}),
-        ...(form.applicant?.address ? { address: form.applicant.address } : {}),
         ...(form.refundAssetAccount?.accountInfo ? { refundAccount: form.refundAssetAccount.accountInfo } : {}),
       }
       draft.step = 6
