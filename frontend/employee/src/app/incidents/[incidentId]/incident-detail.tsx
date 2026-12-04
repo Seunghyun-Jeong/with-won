@@ -5,6 +5,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { analysisHref, type AnalysisScreen } from "../../analysis-routes";
 import { compensationApplicationHref } from "../../compensation-application-routes";
+import { compensationReviewHref } from "../../compensation-review-routes";
 import { caseReviewHref } from "../../case-review-routes";
 import { damageReviewHref } from "../../damage-review-routes";
 import { applicationStatusLabel } from "../../incident-data";
@@ -176,6 +177,7 @@ export function IncidentDetail({ incidentId, reviewBackground = false, reportVer
             <h2>절차별 진행</h2>
             <div className={detail.procedure}><TextLink href={refundReviewHref(incidentId)}>피해구제 심사</TextLink>{example ? <RefundStatus incidentId={incidentId} /> : <Pill value={isDemo ? row?.refund : applicationLabel("REFUND")} />}</div>
             <div className={detail.procedure}><TextLink href={compensationApplicationHref(incidentId)}>자율배상</TextLink><Pill value={isDemo ? row?.compensation : applicationLabel("COMPENSATION")} /></div>
+            {!isDemo && <div className={detail.procedure}><TextLink href={compensationReviewHref(incidentId)}>자율배상 심사</TextLink></div>}
             <div className={detail.procedure}><TextLink href={damageReviewHref(incidentId)}>환급·자율배상 심사 종합</TextLink></div>
           </section>
           <section className={`${work.panel} ${detail.documents}`}>

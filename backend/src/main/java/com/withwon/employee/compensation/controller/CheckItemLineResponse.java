@@ -4,8 +4,8 @@ import com.withwon.integration.ai.dto.CheckItem;
 import java.util.List;
 
 /**
- * 점검 항목 한 줄(사건 범위 항목은 transactionId=null, 거래 범위 항목은 거래마다 한 줄). employeeStatus는 담당자가 확정한 값인데
- * EMP-29(점검 결과 저장)가 아직 없어 지금은 항상 null이다 — EMP-29가 생기면 저장된 값을 채운다.
+ * 점검 항목 한 줄(사건 범위 항목은 transactionId, incidentTransactionId가 null, 거래 범위 항목은 거래마다 한 줄).
+ * incidentTransactionId는 EMP-29 저장 요청이 쓰는 값이다. employeeStatus는 EMP-29로 저장한 담당자 결과 중 가장 최근 값이고 저장한 적 없으면 null이다.
  */
 public record CheckItemLineResponse(
         String itemCode,
@@ -13,6 +13,7 @@ public record CheckItemLineResponse(
         String scope,
         String name,
         Long transactionId,
+        Long incidentTransactionId,
         String suggestedStatus,
         String employeeStatus,
         String answer,
@@ -20,10 +21,11 @@ public record CheckItemLineResponse(
         List<CheckItemReferenceResponse> references
 ) {
 
-    public static CheckItemLineResponse from(CheckItem item, com.withwon.employee.compensation.service.CompJudgeService.Line line) {
+    public static CheckItemLineResponse from(CheckItem item, com.withwon.employee.compensation.service.CompJudgeService.Line line,
+            Long incidentTransactionId, String employeeStatus) {
         return new CheckItemLineResponse(
                 item.code(), item.kind().name(), item.scope().name(), item.name(),
-                line.txId(), line.status().name(), null, line.answer(), line.answerMismatch(),
+                line.txId(), incidentTransactionId, line.status().name(), employeeStatus, line.answer(), line.answerMismatch(),
                 line.tags().stream().map(CheckItemReferenceResponse::from).toList());
     }
 }

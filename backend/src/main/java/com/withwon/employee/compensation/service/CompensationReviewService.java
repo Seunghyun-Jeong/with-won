@@ -39,7 +39,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class CompensationReviewService {
 
-    private static final String REVIEW_TYPE = "COMPENSATION_CHECK";
     private static final String APPLICATION_TYPE_COMPENSATION = "COMPENSATION";
 
     private static final Map<String, CheckItem> BY_CODE = CheckItems.ALL.stream()
@@ -83,7 +82,7 @@ public class CompensationReviewService {
                 .collect(Collectors.toSet());
 
         List<UpdatedCheckItemResponse> updated = new ArrayList<>();
-        Map<String, CompJudgeService.Status> latest = latestResults(incident.getId());
+        Map<String, CompJudgeService.Status> latest = CompensationCheckResults.latest(history, incident.getId());
         for (ItemInput itemInput : request.items()) {
             CheckItem item = BY_CODE.get(itemInput.itemCode());
             if (item == null) {
@@ -91,15 +90,15 @@ public class CompensationReviewService {
             }
             validateScope(item, itemInput.incidentTransactionId(), targetIds);
             CompJudgeService.Status result = parseStatus(itemInput.employeeResult());
-            String targetId = targetId(item.code(), itemInput.incidentTransactionId());
+            String targetId = CompensationCheckResults.targetId(item.code(), itemInput.incidentTransactionId());
 
-            var previous = history.latest(incident.getId(), REVIEW_TYPE, targetId);
+            var previous = history.latest(incident.getId(), CompensationCheckResults.REVIEW_TYPE, targetId);
             Map<String, Object> data = new LinkedHashMap<>();
             data.put("itemCode", item.code());
             data.put("incidentTransactionId", itemInput.incidentTransactionId());
             data.put("employeeResult", result.name());
             data.put("evidence", evidenceRefs.confirm(incident.getId(), itemInput.evidenceReferences()));
-            history.record(incident.getId(), employeeId, REVIEW_TYPE, result.name(), itemInput.reason(), targetId, data, previous);
+            history.record(incident.getId(), employeeId, CompensationCheckResults.REVIEW_TYPE, result.name(), itemInput.reason(), targetId, data, previous);
 
             latest.put(targetId, result);
             updated.add(new UpdatedCheckItemResponse(item.code(), itemInput.incidentTransactionId(), result.name()));
@@ -141,13 +140,13 @@ public class CompensationReviewService {
     private void validateComplete(Set<Long> targetIds, Map<String, CompJudgeService.Status> latest) {
         for (CheckItem item : CheckItems.ALL) {
             if (item.scope() == CheckItem.Scope.INCIDENT) {
-                if (!latest.containsKey(targetId(item.code(), null))) {
+                if (!latest.containsKey(CompensationCheckResults.targetId(item.code(), null))) {
                     throw new ReviewRequestInvalidException("예비심사 완료에는 모든 항목의 점검 결과가 필요합니다: " + item.code());
                 }
                 continue;
             }
             for (Long incidentTransactionId : targetIds) {
-                if (!latest.containsKey(targetId(item.code(), incidentTransactionId))) {
+                if (!latest.containsKey(CompensationCheckResults.targetId(item.code(), incidentTransactionId))) {
                     throw new ReviewRequestInvalidException(
                             "예비심사 완료에는 모든 대상 거래의 점검 결과가 필요합니다: " + item.code() + "-" + incidentTransactionId);
                 }
@@ -162,14 +161,14 @@ public class CompensationReviewService {
     private Amounts eligibleAndExcluded(List<CompensationTargetTransaction> targets, Map<String, CompJudgeService.Status> latest) {
         boolean incidentExcluded = CheckItems.ALL.stream()
                 .filter(item -> item.kind() == CheckItem.Kind.EXCLUSION && item.scope() == CheckItem.Scope.INCIDENT)
-                .anyMatch(item -> latest.get(targetId(item.code(), null)) == CompJudgeService.Status.APPLIES);
+                .anyMatch(item -> latest.get(CompensationCheckResults.targetId(item.code(), null)) == CompJudgeService.Status.APPLIES);
 
         BigDecimal eligible = BigDecimal.ZERO;
         BigDecimal excluded = BigDecimal.ZERO;
         for (CompensationTargetTransaction tx : targets) {
             boolean txExcluded = incidentExcluded || CheckItems.ALL.stream()
                     .filter(item -> item.kind() == CheckItem.Kind.EXCLUSION && item.scope() == CheckItem.Scope.TX)
-                    .anyMatch(item -> latest.get(targetId(item.code(), tx.getIncidentTransactionId())) == CompJudgeService.Status.APPLIES);
+                    .anyMatch(item -> latest.get(CompensationCheckResults.targetId(item.code(), tx.getIncidentTransactionId())) == CompJudgeService.Status.APPLIES);
             if (txExcluded) {
                 excluded = excluded.add(tx.getAmount());
             } else {
@@ -177,17 +176,5 @@ public class CompensationReviewService {
             }
         }
         return new Amounts(eligible.longValueExact(), excluded.longValueExact());
-    }
-
-    private Map<String, CompJudgeService.Status> latestResults(long incidentId) {
-        Map<String, CompJudgeService.Status> result = new LinkedHashMap<>();
-        history.latestByTarget(incidentId, REVIEW_TYPE)
-                .forEach((targetId, entry) -> result.put(targetId,
-                        CompJudgeService.Status.valueOf(entry.data().path("employeeResult").stringValue())));
-        return result;
-    }
-
-    private static String targetId(String itemCode, Long incidentTransactionId) {
-        return incidentTransactionId == null ? itemCode : itemCode + "-" + incidentTransactionId;
     }
 }

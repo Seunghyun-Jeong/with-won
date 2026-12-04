@@ -17,7 +17,7 @@ import java.util.List;
 import org.springframework.test.util.ReflectionTestUtils;
 
 /** 리뷰 서비스 단위 테스트가 같이 쓰는 행 만들기와 인메모리 리포지토리 */
-final class ReviewTestFixtures {
+public final class ReviewTestFixtures {
 
     private ReviewTestFixtures() {
     }
@@ -38,11 +38,11 @@ final class ReviewTestFixtures {
     }
 
     /** application_reviews를 인메모리로 쌓는 ReviewHistory. 저장하면 id를 1부터 매긴다. */
-    static final class InMemoryReviews {
-        final List<ApplicationReview> rows = new ArrayList<>();
-        final ReviewHistory history;
+    public static final class InMemoryReviews {
+        public final List<ApplicationReview> rows = new ArrayList<>();
+        public final ReviewHistory history;
 
-        InMemoryReviews() {
+        public InMemoryReviews() {
             ApplicationReviewRepository repository = mock(ApplicationReviewRepository.class);
             when(repository.save(any(ApplicationReview.class))).thenAnswer(call -> {
                 ApplicationReview row = call.getArgument(0);
