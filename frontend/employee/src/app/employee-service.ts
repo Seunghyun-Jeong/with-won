@@ -130,7 +130,7 @@ export function confirmTransactions(incidentId: string, body: { transactionIds: 
 
 export type Finding = { displayText: string; status: string; evidence: { quote: string; verified: boolean }[] };
 export type IncidentAnalysis = {
-  jobs: { jobId: number; jobType: string; jobStatus: string; failureReason: string | null }[];
+  jobs: { jobId: number; jobType: string; evidenceVersionId: number | null; jobStatus: string; failureReason: string | null }[];
   versions: { analysisVersionId: number; versionNo: number; jobType: string; createdAt: string }[];
   summary: { analysisVersionId: number; data: { sentences: Finding[]; checks: Finding[] } } | null;
   events: {
@@ -138,10 +138,45 @@ export type IncidentAnalysis = {
     excluded: boolean; sourceType: string; evidenceData: { status: string } | null;
   }[];
   discrepancies: { discrepancyId: string; aiValue: string; aiStatus: string; reviewStatus: string }[];
+  // 승인 대기 중인 변경안. changeId가 곧 분석 버전 id라 versionId로 내용을 읽는다.
+  changes: { changeId: number; jobType: string; jobId: number; beforeAnalysisVersionId: number | null; createdAt: string }[];
 };
 
-export function getIncidentAnalysis(incidentId: string, signal: AbortSignal) {
-  return employeeRequest<IncidentAnalysis>(`employee/incidents/${encodeURIComponent(incidentId)}/analysis`, { signal });
+export function getIncidentAnalysis(incidentId: string, signal: AbortSignal, versionId?: number) {
+  const query = versionId === undefined ? "" : `?versionId=${versionId}`;
+  return employeeRequest<IncidentAnalysis>(`employee/incidents/${encodeURIComponent(incidentId)}/analysis${query}`, { signal });
+}
+
+export type AiJobStatus = {
+  jobId: number; jobType: string; jobStatus: "QUEUED" | "RUNNING" | "DONE" | "FAILED";
+  result: { analysisVersionId: number } | null; failureReason: string | null;
+};
+
+// version은 사건 version이다. CASE 범위는 evidenceVersionIds를 보내지 않는다.
+export function createAiJob(incidentId: string, idempotencyKey: string, body: {
+  jobType: "TIMELINE" | "SUMMARY"; scope: "CASE" | "EVIDENCE"; evidenceVersionIds?: number[]; instruction?: string; version: number;
+}) {
+  return employeeRequest<{ jobId: number; jobType: string; jobStatus: string }>(
+    `employee/incidents/${encodeURIComponent(incidentId)}/jobs`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify(body),
+    });
+}
+
+export function getAiJob(jobId: number, signal: AbortSignal) {
+  return employeeRequest<AiJobStatus>(`employee/jobs/${jobId}`, { signal, cache: "no-store" });
+}
+
+export function reviewAiChange(incidentId: string, { action, changeId, version }: {
+  action: "APPROVE" | "DISMISS"; changeId: number; version: number;
+}) {
+  return employeeRequest<{ reviewType: string; targetId: string; reviewStatus: string; version: number }>(
+    `employee/incidents/${encodeURIComponent(incidentId)}/review-actions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reviewType: "AI_CHANGE", action, payload: { changeId }, version }),
+    });
 }
 
 // 사람이 다시 봐야 하는 항목 수. 상단 "확인 필요" 칸의 기준이 한 곳에 있도록 여기서만 센다.

@@ -10,46 +10,41 @@ import work from "../workspace.module.css";
 import { DiscrepancyList, SummarySentences, TimelineList } from "./analysis-findings";
 import css from "./review.module.css";
 
-type ReviewData = { evidenceFiles: { evidenceFileId: number; documentType: string | null; evidenceVersionId: number }[] };
-const jobLabels: Record<string, string> = { QUEUED: "대기", RUNNING: "분석 중", DONE: "완료", FAILED: "실패" };
+export type ReviewData = { evidenceFiles: { evidenceFileId: number; documentType: string | null; evidenceVersionId: number }[] };
+export const jobLabels: Record<string, string> = { QUEUED: "대기", RUNNING: "분석 중", DONE: "완료", FAILED: "실패" };
 
-export function LiveAnalysis({ incidentId, screen }: { incidentId: string; screen: AnalysisScreen }) {
+// 분석 화면들이 같이 쓰는 로딩. reload를 부르면 다시 읽고, revision은 호출한 쪽이 함께 다시 읽을 자료의 기준이다.
+export function useAnalysisData(incidentId: string, enabled: boolean) {
   const router = useRouter();
   const [result, setResult] = useState<{ analysis: IncidentAnalysis; documents: ReviewData }>();
   const [revision, setRevision] = useState(0);
-  const [retrying, setRetrying] = useState<number>();
   const [error, setError] = useState("");
-  const incident = `employee/incidents/${encodeURIComponent(incidentId)}`;
-  const supported = ["overview", "reanalysis", "history", "timeline"].includes(screen);
 
   useEffect(() => {
-    if (!supported) return;
+    if (!enabled) return;
     const controller = new AbortController();
+    const incident = `employee/incidents/${encodeURIComponent(incidentId)}`;
     Promise.all([
       getIncidentAnalysis(incidentId, controller.signal),
       employeeRequest<ReviewData>(incident + "/review-data", { signal: controller.signal }),
-    ]).then(([analysis, documents]) => setResult({ analysis, documents }))
-      .catch((problem: unknown) => {
-        if (controller.signal.aborted) return;
-        const state = errorState(problem);
-        if (state !== "error") router.replace(`/incidents/status?state=${state}`);
-        else setError("분석 정보를 불러오지 못했습니다.");
-      });
+    ]).then(([analysis, documents]) => {
+      setError("");
+      setResult({ analysis, documents });
+    }).catch((problem: unknown) => {
+      if (controller.signal.aborted) return;
+      const state = errorState(problem);
+      if (state !== "error") router.replace(`/incidents/status?state=${state}`);
+      else setError("분석 정보를 불러오지 못했습니다.");
+    });
     return () => controller.abort();
-  }, [incident, incidentId, revision, router, supported]);
+  }, [incidentId, revision, router, enabled]);
 
-  async function retry(jobId: number) {
-    setRetrying(jobId);
-    setError("");
-    try {
-      await employeeRequest(`employee/jobs/${jobId}/retry`, { method: "POST" });
-      setRevision((value) => value + 1);
-    } catch {
-      setError("재분석 요청을 처리하지 못했습니다.");
-    } finally {
-      setRetrying(undefined);
-    }
-  }
+  return { result, error, revision, reload: () => setRevision((value) => value + 1) };
+}
+
+export function LiveAnalysis({ incidentId, screen }: { incidentId: string; screen: AnalysisScreen }) {
+  const supported = ["overview", "history", "timeline"].includes(screen);
+  const { result, error } = useAnalysisData(incidentId, supported);
 
   return <main className={`${styles.main} ${work.compactPage}`}>
     <WorkspaceTitle trail="AI 검토" title={analysisScreens[screen].title}>
@@ -64,15 +59,13 @@ export function LiveAnalysis({ incidentId, screen }: { incidentId: string; scree
           {screen === "history" ? result.analysis.versions.map((version) => <InfoCard key={version.analysisVersionId}
             label={`R-${String(version.versionNo).padStart(3, "0")} · ${version.jobType}`} description={version.createdAt.replace("T", " ")} />)
             : result.analysis.jobs.map((job) => <div className={work.infoCard} key={job.jobId}>
-              <div className={css.rowBetween}><strong>{job.jobType} · {jobLabels[job.jobStatus] ?? job.jobStatus}</strong>
-                {screen === "reanalysis" && job.jobStatus === "FAILED" && <button className={styles.button} type="button" disabled={retrying !== undefined} onClick={() => void retry(job.jobId)}>다시 요청</button>}
-              </div>
+              <div className={css.rowBetween}><strong>{job.jobType} · {jobLabels[job.jobStatus] ?? job.jobStatus}</strong></div>
               {job.failureReason && <p>{job.failureReason}</p>}
             </div>)}
         </section>
         <section className={work.panel}>
-          <h2>{screen === "timeline" || screen === "reanalysis" ? "사건 타임라인" : "증빙 자료"}</h2>
-          {screen === "timeline" || screen === "reanalysis" ? <TimelineList events={result.analysis.events} />
+          <h2>{screen === "timeline" ? "사건 타임라인" : "증빙 자료"}</h2>
+          {screen === "timeline" ? <TimelineList events={result.analysis.events} />
             : result.documents.evidenceFiles.map((file) => <InfoCard key={file.evidenceFileId} label={file.documentType ?? "미분류 증빙"}
               description={`증빙 버전 ${file.evidenceVersionId}`} />)}
         </section>
