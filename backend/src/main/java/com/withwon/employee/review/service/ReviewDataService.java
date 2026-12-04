@@ -4,11 +4,16 @@ import com.withwon.domain.ai.AiEvidenceRepository;
 import com.withwon.domain.evidence.EvidenceFile;
 import com.withwon.domain.evidence.EvidenceVersion;
 import com.withwon.domain.incident.EmployeeIncidentAccessService;
+import com.withwon.domain.incident.Incident;
 import com.withwon.domain.review.ReviewRequestInvalidException;
+import com.withwon.domain.transaction.OutgoingTransactionProjection;
+import com.withwon.domain.transaction.TransactionRepository;
 import com.withwon.employee.review.controller.ReviewDataResponse;
+import com.withwon.employee.transaction.controller.ConfirmedTransactionResponse;
 import com.withwon.integration.ai.service.AnalysisQueryService;
 import com.withwon.integration.ai.service.AnalysisQueryService.Classified;
 import com.withwon.integration.ai.service.AnalysisQueryService.DocChecked;
+import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -17,28 +22,37 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 검수 화면 자료 조회(명세 EMP-11)의 서류 구역. 담당자 확인 뒤 사건의 서류 파일마다 최신 버전과, 그 버전의 가장 최근 AI 분류 제안(직원-5)과 AI 서류 점검 결과(직원-24)를 준다.
- * 거래 구역(TRANSACTION)은 아직 없어 400이다.
+ * 거래 구역(TRANSACTION)은 사건 고객의 출금 거래 후보와 확정된 거래를 준다.
+ * 직원-27 대조(matches)는 입력(ClaimedTransfer)이 없어, 기간 필터와 페이징은 모의 원장이라 고객당 거래가 몇 건뿐이어서 넣지 않았다.
  */
 @Service
 public class ReviewDataService {
 
     public static final String SECTION_EVIDENCE = "EVIDENCE";
+    public static final String SECTION_TRANSACTION = "TRANSACTION";
 
     private final EmployeeIncidentAccessService access;
     private final AiEvidenceRepository evidences;
     private final AnalysisQueryService queries;
+    private final TransactionRepository transactions;
 
-    public ReviewDataService(EmployeeIncidentAccessService access, AiEvidenceRepository evidences, AnalysisQueryService queries) {
+    public ReviewDataService(EmployeeIncidentAccessService access, AiEvidenceRepository evidences, AnalysisQueryService queries,
+                             TransactionRepository transactions) {
         this.access = access;
         this.evidences = evidences;
         this.queries = queries;
+        this.transactions = transactions;
     }
 
     @Transactional(readOnly = true)
     public ReviewDataResponse get(Long employeeId, Long incidentId, String section) {
-        access.getAssignedIncident(employeeId, incidentId);
+        Incident incident = access.getAssignedIncident(employeeId, incidentId);
+        if (SECTION_TRANSACTION.equals(section)) {
+            return transactionSection(incident, incidentId);
+        }
         if (!SECTION_EVIDENCE.equals(section)) {
-            throw new ReviewRequestInvalidException("지원하지 않는 section입니다: " + section + " (가능한 값: " + SECTION_EVIDENCE + ")");
+            throw new ReviewRequestInvalidException("지원하지 않는 section입니다: " + section
+                    + " (가능한 값: " + SECTION_EVIDENCE + ", " + SECTION_TRANSACTION + ")");
         }
         List<EvidenceVersion> latest = evidences.findLatestVersions(incidentId);
         Map<Long, Classified> classified = queries.classifications(incidentId);
@@ -52,7 +66,21 @@ public class ReviewDataService {
                             c.suggestion().evidence(), EvidenceFile.CLASSIFICATION_SOURCE_EMPLOYEE
                                     .equals(v.getEvidenceFile().getClassificationSource()));
                 }).toList(),
-                documentChecks(incidentId, latest));
+                documentChecks(incidentId, latest), List.of(), List.of(), null);
+    }
+
+    private ReviewDataResponse transactionSection(Incident incident, Long incidentId) {
+        List<ReviewDataResponse.AvailableTransaction> available = transactions
+                .findReviewCandidates(incident.getCustomer().getId(), incidentId).stream()
+                .map(r -> new ReviewDataResponse.AvailableTransaction(r.getTransactionId(), r.getAmount(), r.getOccurredAt(),
+                        r.getCounterpartyBank(), r.getCounterpartyAccount(), r.getReviewStatus(),
+                        r.getReservedByOtherIncident().intValue() == 1))
+                .toList();
+        List<OutgoingTransactionProjection> confirmed = transactions.findConfirmed(incidentId);
+        BigDecimal confirmedDamageAmount = confirmed.stream().map(OutgoingTransactionProjection::getAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        return new ReviewDataResponse(List.of(), List.of(), List.of(), available,
+                confirmed.stream().map(ConfirmedTransactionResponse::from).toList(), confirmedDamageAmount);
     }
 
     /**

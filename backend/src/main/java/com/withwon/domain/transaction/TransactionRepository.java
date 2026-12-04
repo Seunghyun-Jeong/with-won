@@ -15,6 +15,7 @@ public interface TransactionRepository extends JpaRepository<BankTransaction, Lo
     // EMP-36: 모의 입금이 이미 된 결정은 역분개 정책이 정해지기 전까지 정정을 막는다.
     boolean existsByDecisionId(Long decisionId);
 
+    // 다른 사건이 잡은 거래(selectable 조건)의 정의는 직원 확정 화면의 {@link #findReviewCandidates}와 같아 한쪽을 고치면 다른 쪽도 고쳐야 한다.
     @Query(value = """
             SELECT t.id AS transactionId,
                    t.account_id AS accountId,
@@ -78,6 +79,34 @@ public interface TransactionRepository extends JpaRepository<BankTransaction, Lo
             @Param("customerId") Long customerId,
             @Param("from") LocalDateTime from,
             @Param("to") LocalDateTime to);
+
+    /**
+     * EMP-11 거래 구역: 직원이 확정할 후보. 사건 고객의 모든 출금 거래를 시각순으로 주고, 이 사건의 검토 상태(행이 없으면 null)와
+     * 다른 사건이 잡았는지를 같이 준다. 해지한 계좌의 지난 거래도 피해 거래일 수 있어 {@link #findOutgoingByCustomer}처럼 active로 거르지 않는다.
+     * 다른 사건이 잡은 거래의 정의는 {@link #searchCustomerTransactions}의 selectable 조건과 같아 한쪽을 고치면 다른 쪽도 고쳐야 한다.
+     */
+    @Query(value = """
+            SELECT t.id AS transactionId,
+                   t.amount AS amount,
+                   t.occurred_at AS occurredAt,
+                   t.counterparty_bank AS counterpartyBank,
+                   t.counterparty_account AS counterpartyAccount,
+                   mine.review_status AS reviewStatus,
+                   CASE WHEN EXISTS (
+                            SELECT 1 FROM incident_transactions selected
+                            WHERE selected.incident_id <> :incidentId
+                              AND selected.reserved_transaction_id = t.id
+                        ) THEN 1 ELSE 0 END AS reservedByOtherIncident
+            FROM transactions t
+            JOIN accounts a ON a.id = t.account_id
+            LEFT JOIN incident_transactions mine
+                   ON mine.transaction_id = t.id AND mine.incident_id = :incidentId
+            WHERE a.customer_id = :customerId
+              AND t.direction = 'OUT'
+            ORDER BY t.occurred_at, t.id
+            """, nativeQuery = true)
+    List<TransactionReviewProjection> findReviewCandidates(
+            @Param("customerId") Long customerId, @Param("incidentId") Long incidentId);
 
     /**
      * 사건에 고른 출금 거래(incident_transactions)의 시각순 목록. 담당자가 거절한 거래(REJECTED)는 뺀다. 이 규칙이 "고른 거래"의 정의라

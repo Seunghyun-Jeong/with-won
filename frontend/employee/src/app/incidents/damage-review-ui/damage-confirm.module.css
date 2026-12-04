@@ -1,0 +1,7 @@
+.list { width: 100%; border-collapse: collapse; }
+.list th, .list td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; }
+.list td:nth-child(5) { text-align: right; }
+.reason { display: grid; gap: 7px; margin-top: 14px; font-weight: 700; }
+.reason textarea { width: 100%; resize: vertical; border: 1px solid var(--line); border-radius: 8px; padding: 10px; font-weight: 400; }
+.summary { display: flex; gap: 24px; flex-wrap: wrap; margin-top: 14px; }
+.note { margin-top: 10px; }

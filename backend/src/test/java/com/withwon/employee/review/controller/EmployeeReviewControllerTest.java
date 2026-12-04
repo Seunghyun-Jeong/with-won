@@ -186,7 +186,8 @@ class EmployeeReviewControllerTest {
                 List.of(new ReviewDataResponse.EvidenceFileItem(5, "EVIDENCE", "CUSTOMER", 11)),
                 List.of(new ReviewDataResponse.Classification(5, 11, 21, "INCIDENT_CONFIRMATION", "제목이 확인원이다", "VERIFIED", evidence, false)),
                 List.of(new ReviewDataResponse.DocumentCheckItem(5, 11, 40, true,
-                        List.of(new ReviewDataResponse.DocumentIssue("빈 칸이 있다", "VERIFIED", evidence)), true))));
+                        List.of(new ReviewDataResponse.DocumentIssue("빈 칸이 있다", "VERIFIED", evidence)), true)),
+                List.of(), List.of(), null));
 
         mvc.perform(get(DATA_URL).header("Authorization", EMPLOYEE))
                 .andExpect(status().isOk())
@@ -209,6 +210,23 @@ class EmployeeReviewControllerTest {
                 .andExpect(jsonPath("$.documentChecks[0].issues[0].status").value("VERIFIED"))
                 .andExpect(jsonPath("$.documentChecks[0].issues[0].evidence[0].seq").value(1));
         verify(data).get(7L, 1L, "EVIDENCE");
+    }
+
+    @Test
+    void 검수_자료_조회는_section이_TRANSACTION이면_거래_후보와_확정_금액을_준다() throws Exception {
+        when(data.get(7L, 1L, "TRANSACTION")).thenReturn(new ReviewDataResponse(List.of(), List.of(), List.of(),
+                List.of(new ReviewDataResponse.AvailableTransaction(1, new java.math.BigDecimal("1250000"),
+                        java.time.LocalDateTime.of(2026, 11, 20, 10, 30), "국민", "123-456", "PENDING", false)),
+                List.of(), new java.math.BigDecimal("0")));
+
+        mvc.perform(get(DATA_URL + "?section=TRANSACTION").header("Authorization", EMPLOYEE))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.availableTransactions[0].transactionId").value(1))
+                .andExpect(jsonPath("$.availableTransactions[0].amount").value(1250000))
+                .andExpect(jsonPath("$.availableTransactions[0].counterpartyAccount").value("123-456"))
+                .andExpect(jsonPath("$.availableTransactions[0].reviewStatus").value("PENDING"))
+                .andExpect(jsonPath("$.availableTransactions[0].reservedByOtherIncident").value(false))
+                .andExpect(jsonPath("$.confirmedDamageAmount").value(0));
     }
 
     @Test
