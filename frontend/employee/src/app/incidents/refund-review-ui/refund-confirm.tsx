@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { damageReviewHref } from "../../damage-review-routes";
 import {
-  decideApplication, EmployeeApiError, errorState, getEmployeeIncident, getTransactionReviewData, saveRefundResults,
+  conflictMessage, decideApplication, EmployeeApiError, errorState, getEmployeeIncident, getTransactionReviewData, saveRefundResults,
   type ConfirmedTransaction, type IncidentSummary, type RefundDecisionType, type TransactionReviewData,
 } from "../../employee-service";
 import { applicationStatusLabel } from "../../incident-data";
@@ -14,7 +14,6 @@ import { ActionLink, InfoCard, WorkspaceTitle } from "../workspace";
 import work from "../workspace.module.css";
 import css from "./refund-confirm.module.css";
 
-const conflictMessage = "다른 곳에서 사건이 바뀌었습니다. 다시 불러왔으니 확인 후 다시 저장해 주세요.";
 const maxReasonLength = 500;
 // 백엔드 결정 API는 신청 상태를 검사하지 않아 화면이 막는다.
 // 금감원 제출 뒤 단계는 결정이 이미 끝났고 계좌별 환급 결과를 등록하는 단계다.

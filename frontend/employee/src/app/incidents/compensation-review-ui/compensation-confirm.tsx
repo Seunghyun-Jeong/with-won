@@ -3,12 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  calculateCompensation, decideApplication, EmployeeApiError, errorState, getCompensationCheckItems, getEmployeeIncident,
+  calculateCompensation, conflictMessage, decideApplication, EmployeeApiError, errorState, getCompensationCheckItems, getEmployeeIncident,
   getTransactionReviewData, saveCompensationReview,
   type CheckItemLine, type CheckStatus, type CompensationCalculation, type ConfirmedTransaction, type DecisionResponse,
   type IncidentSummary, type TransactionReviewData,
 } from "../../employee-service";
-import { applicationStatusLabel } from "../../incident-data";
+import { applicationStatusLabel, compensationClosedStatuses } from "../../incident-data";
 import styles from "../../page.module.css";
 import { refundReviewHref } from "../../refund-review-routes";
 import { formatOccurredAt, formatWon } from "../damage-review-ui/damage-transactions";
@@ -16,10 +16,7 @@ import { ActionLink, InfoCard, WorkspaceTitle } from "../workspace";
 import work from "../workspace.module.css";
 import css from "./compensation-confirm.module.css";
 
-const conflictMessage = "다른 곳에서 사건이 바뀌었습니다. 다시 불러왔으니 확인 후 다시 저장해 주세요.";
 const maxReasonLength = 500;
-// 백엔드 결정 API는 신청 상태를 검사하지 않아 화면이 막는다.
-const closedStatuses = ["COMPLETED", "REJECTED", "WITHDRAWN"];
 const statusLabels: Record<CheckStatus, string> = { APPLIES: "해당", NOT_APPLIES: "비해당", NEEDS_CHECK: "확인 필요" };
 const referenceStatusLabels: Record<string, string> = { VERIFIED: "확인됨", NEEDS_CHECK: "확인 필요", NO_EVIDENCE: "근거 없음" };
 const kindLabels: Record<string, string> = { EXCLUSION: "제외 사유", FAULT: "과실" };
@@ -109,7 +106,7 @@ export function CompensationConfirm({ incidentId }: { incidentId: string }) {
   </main>;
 
   const { confirmedTransactions } = review;
-  const closed = closedStatuses.includes(application.status);
+  const closed = compensationClosedStatuses.includes(application.status);
   const locked = closed || application.status === "DRAFT";
   const baseOf = (line: CheckItemLine) => line.employeeStatus ?? line.suggestedStatus;
   const statusOf = (line: CheckItemLine) => edits[lineKey(line)] ?? baseOf(line);

@@ -104,6 +104,9 @@ const applicationStatusLabels: Record<string, string> = {
   REVIEW: "심사 중", AWAITING_SUPPLEMENT: "보완 대기", WITHDRAWN: "철회", COMPLETED: "완료",
 };
 
+// 백엔드 결정·확정 API는 신청 상태를 검사하지 않아 자율배상 화면들이 이 목록으로 막는다.
+export const compensationClosedStatuses = ["COMPLETED", "REJECTED", "WITHDRAWN"];
+
 export function applicationStatusLabel(status: string | undefined) {
   return status && (applicationStatusLabels[status] ?? status);
 }
