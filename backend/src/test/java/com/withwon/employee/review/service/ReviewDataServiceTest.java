@@ -79,9 +79,11 @@ class ReviewDataServiceTest {
         ReviewDataResponse response = service.get(7L, INCIDENT, "EVIDENCE");
 
         assertThat(response.evidenceFiles()).containsExactly(
-                new ReviewDataResponse.EvidenceFileItem(5, "EVIDENCE", "CUSTOMER", 11),
-                new ReviewDataResponse.EvidenceFileItem(6, "INCIDENT_CONFIRMATION", "EMPLOYEE", 12),
-                new ReviewDataResponse.EvidenceFileItem(7, "RELIEF_APPLICATION", "CUSTOMER", 13));
+                new ReviewDataResponse.EvidenceFileItem(5, "EVIDENCE", "CUSTOMER", 11, "n.pdf", "application/pdf"),
+                new ReviewDataResponse.EvidenceFileItem(6, "INCIDENT_CONFIRMATION", "EMPLOYEE", 12, "n.pdf", "application/pdf"),
+                new ReviewDataResponse.EvidenceFileItem(7, "RELIEF_APPLICATION", "CUSTOMER", 13, "n.pdf", "application/pdf"));
+        assertThat(response.evidenceFiles()).extracting(ReviewDataResponse.EvidenceFileItem::fileName,
+                ReviewDataResponse.EvidenceFileItem::mimeType).containsOnly(org.assertj.core.groups.Tuple.tuple("n.pdf", "application/pdf"));
         assertThat(response.classifications()).containsExactly(
                 new ReviewDataResponse.Classification(5, 11, 21, "INCIDENT_CONFIRMATION", "제목이 확인원이다", "VERIFIED", evidence, false),
                 new ReviewDataResponse.Classification(6, 12, 22, "INCIDENT_CONFIRMATION", "제목이 확인원이다", "VERIFIED", "[]", true));

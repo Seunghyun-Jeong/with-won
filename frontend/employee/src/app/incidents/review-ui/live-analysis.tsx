@@ -11,7 +11,7 @@ import { DiscrepancyList, SummarySentences, TimelineList } from "./analysis-find
 import css from "./review.module.css";
 
 export type ReviewData = {
-  evidenceFiles: { evidenceFileId: number; documentType: string | null; classificationSource: string | null; evidenceVersionId: number }[];
+  evidenceFiles: { evidenceFileId: number; documentType: string | null; classificationSource: string | null; evidenceVersionId: number; fileName: string; mimeType: string }[];
   classifications: { evidenceFileId: number; suggestedType: string; reason: string | null; decided: boolean }[];
 };
 export const jobLabels: Record<string, string> = { QUEUED: "대기", RUNNING: "분석 중", DONE: "완료", FAILED: "실패" };
