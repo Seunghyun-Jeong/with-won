@@ -40,7 +40,6 @@ import org.springframework.transaction.annotation.Transactional;
 public class CompensationCalculationService {
 
     private static final String APPLICATION_TYPE_COMPENSATION = "COMPENSATION";
-    private static final String REVIEW_TYPE = "COMPENSATION_CHECK";
     private static final String POLICY_VERSION = "1";
 
     private final ApplicationRepository applications;
@@ -88,7 +87,7 @@ public class CompensationCalculationService {
             throw new ReviewRequestInvalidException("환급 결과가 모두 등록되지 않아 배상액을 계산할 수 없습니다.");
         }
 
-        Map<String, CompJudgeService.Status> latest = latestResults(incident.getId());
+        Map<String, CompJudgeService.Status> latest = CompensationCheckResults.latest(history, incident.getId());
         boolean incidentExcluded = CheckItems.ALL.stream()
                 .filter(item -> item.kind() == CheckItem.Kind.EXCLUSION && item.scope() == CheckItem.Scope.INCIDENT)
                 .anyMatch(item -> latest.get(item.code()) == CompJudgeService.Status.APPLIES);
@@ -146,14 +145,6 @@ public class CompensationCalculationService {
                 .filter(item -> item.kind() == CheckItem.Kind.EXCLUSION && item.scope() == CheckItem.Scope.TX)
                 .noneMatch(item -> latest.get(item.code() + "-" + tx.getIncidentTransactionId()) == CompJudgeService.Status.APPLIES))
                 .toList();
-    }
-
-    private Map<String, CompJudgeService.Status> latestResults(long incidentId) {
-        Map<String, CompJudgeService.Status> result = new LinkedHashMap<>();
-        history.latestByTarget(incidentId, REVIEW_TYPE)
-                .forEach((targetId, entry) -> result.put(targetId,
-                        CompJudgeService.Status.valueOf(entry.data().path("employeeResult").stringValue())));
-        return result;
     }
 
     private String toJson(Object value) {

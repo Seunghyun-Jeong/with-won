@@ -144,11 +144,17 @@ export async function logout() {
 }
 
 export type RefundDecisionType = "SUBMIT_TO_FSS" | "REJECT";
+export type DecisionType = RefundDecisionType | "APPROVE";
+export type DecisionResponse = {
+  decisionId: number; applicationStatus: string; compensationAmount: number | null; depositTransactionId: number | null;
+  incidentStatus: string; version: number;
+};
 
+// 자율배상 승인(APPROVE)만 calculationId를 보낸다.
 export function decideApplication(applicationId: number, idempotencyKey: string, body: {
-  decisionType: RefundDecisionType; reason: string; publicReason: string; version: number;
+  decisionType: DecisionType; calculationId?: number; reason: string; publicReason: string; version: number;
 }) {
-  return employeeRequest<{ decisionId: number; applicationStatus: string; incidentStatus: string; version: number }>(
+  return employeeRequest<DecisionResponse>(
     `employee/applications/${applicationId}/decision`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
@@ -165,4 +171,57 @@ export function saveRefundResults(incidentId: string, body: {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
+}
+
+export type CheckStatus = "APPLIES" | "NOT_APPLIES" | "NEEDS_CHECK";
+export type CheckItemReference = {
+  text: string; displayText: string; status: string; evidence: { quote: string; verified: boolean }[];
+  unknownLabels: string[]; unverifiedAmounts: string[];
+};
+export type CheckItemLine = {
+  itemCode: string; kind: string; scope: "INCIDENT" | "TX"; name: string; transactionId: number | null;
+  incidentTransactionId: number | null; suggestedStatus: CheckStatus; employeeStatus: CheckStatus | null;
+  answer: string | null; answerMismatch: boolean; references: CheckItemReference[];
+};
+export type CompensationCheckItems = { schemaVersion: string; checkItems: CheckItemLine[]; customerAnswers: Record<string, string> };
+
+export function getCompensationCheckItems(applicationId: number, signal: AbortSignal) {
+  return employeeRequest<CompensationCheckItems>(`employee/applications/${applicationId}/compensation/check-items`, {
+    signal, cache: "no-store",
+  });
+}
+
+export type CompensationReviewBody = {
+  items: { itemCode: string; incidentTransactionId: number | null; employeeResult: CheckStatus; reason: string }[];
+  complete: boolean; reason: string; version: number;
+};
+export type CompensationReviewResult = {
+  updatedItems: { itemCode: string; incidentTransactionId: number | null; employeeResult: CheckStatus }[];
+  eligibleDamageAmount: number; excludedDamageAmount: number; refundResultsCompleted: boolean; status: string; version: number;
+};
+
+export function saveCompensationReview(applicationId: number, body: CompensationReviewBody) {
+  return employeeRequest<CompensationReviewResult>(`employee/applications/${applicationId}/compensation/review`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export type CompensationCalculation = {
+  calculationId: number; calculationVersion: number; policyVersion: string; eligibleAmount: number; allocatedRefund: number;
+  baseAmount: number; rate: number; compensationAmount: number;
+  accountCalculations: {
+    fraudBankCode: string; fraudAccountNumber: string; damageAmount: number; targetAmount: number; refundAmount: number;
+    allocatedRefund: number; baseAmount: number;
+  }[];
+  sourceIncidentVersion: number; version: number;
+};
+
+export function calculateCompensation(applicationId: number, body: { rate: number; version: number }) {
+  return employeeRequest<CompensationCalculation>(`employee/applications/${applicationId}/compensation/calculation`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
 }

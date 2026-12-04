@@ -9,6 +9,7 @@ import com.withwon.domain.application.ApplicationRepository;
 import com.withwon.domain.incident.EmployeeIncidentAccessService;
 import com.withwon.domain.incident.Incident;
 import com.withwon.domain.incident.IncidentRepository;
+import com.withwon.domain.review.ReviewHistory;
 import com.withwon.domain.review.ReviewTargetNotFoundException;
 import com.withwon.domain.transaction.CompensationTransactionProjection;
 import com.withwon.domain.transaction.CounterpartyType;
@@ -55,6 +56,7 @@ public class CompensationCheckItemService {
     private final MaskLabelStore maskLabels;
     private final CompJudgeService judge;
     private final ObjectMapper objectMapper;
+    private final ReviewHistory history;
 
     private static final Set<String> CODES = CheckItems.ALL.stream().map(CheckItem::code).collect(java.util.stream.Collectors.toSet());
     private static final Map<String, CheckItem> BY_CODE = CheckItems.ALL.stream()
@@ -62,7 +64,8 @@ public class CompensationCheckItemService {
 
     public CompensationCheckItemService(ApplicationRepository applications, ApplicationFormVersionRepository formVersions,
             EmployeeIncidentAccessService access, IncidentRepository incidents, TransactionRepository transactions,
-            AnalysisQueryService analysisQuery, MaskLabelStore maskLabels, CompJudgeService judge, ObjectMapper objectMapper) {
+            AnalysisQueryService analysisQuery, MaskLabelStore maskLabels, CompJudgeService judge, ObjectMapper objectMapper,
+            ReviewHistory history) {
         this.applications = applications;
         this.formVersions = formVersions;
         this.access = access;
@@ -72,6 +75,7 @@ public class CompensationCheckItemService {
         this.maskLabels = maskLabels;
         this.judge = judge;
         this.objectMapper = objectMapper;
+        this.history = history;
     }
 
     @Transactional
@@ -82,8 +86,11 @@ public class CompensationCheckItemService {
 
         List<TagItem> tags = analysisQuery.tags(incident.getId());
         List<MaskLabel> labels = maskLabels.labels(incident.getId());
-        List<CaseTx> txs = transactions.findConfirmedForCompensation(incident.getId()).stream()
-                .map(this::toCaseTx).toList();
+        List<CompensationTransactionProjection> confirmed = transactions.findConfirmedForCompensation(incident.getId());
+        List<CaseTx> txs = confirmed.stream().map(this::toCaseTx).toList();
+        Map<Long, Long> incidentTransactionIds = confirmed.stream().collect(java.util.stream.Collectors.toMap(
+                CompensationTransactionProjection::getTransactionId, CompensationTransactionProjection::getIncidentTransactionId));
+        Map<String, CompJudgeService.Status> saved = CompensationCheckResults.latest(history, incident.getId());
         Map<String, String> answers = readAnswers(applicationId);
         List<LocalDateTime> otherIncidentSubmittedAt = incidents.findAllByCustomer_IdOrderByCreatedAtDescIdDesc(
                         incident.getCustomer().getId()).stream()
@@ -93,10 +100,18 @@ public class CompensationCheckItemService {
 
         CompJudgeService.Result result = judge.judge(CheckItems.ALL, tags, answers, txs, labels, otherIncidentSubmittedAt);
         List<CheckItemLineResponse> checkItems = result.lines().stream()
-                .map(line -> CheckItemLineResponse.from(BY_CODE.get(line.itemCode()), line))
+                .map(line -> toResponse(line, incidentTransactionIds, saved))
                 .toList();
 
         return new CompensationCheckItemsResponse(CheckItems.SCHEMA_VERSION, checkItems, answers);
+    }
+
+    private CheckItemLineResponse toResponse(CompJudgeService.Line line, Map<Long, Long> incidentTransactionIds,
+            Map<String, CompJudgeService.Status> saved) {
+        Long incidentTransactionId = line.txId() == null ? null : incidentTransactionIds.get(line.txId());
+        CompJudgeService.Status employeeStatus = saved.get(CompensationCheckResults.targetId(line.itemCode(), incidentTransactionId));
+        return CheckItemLineResponse.from(BY_CODE.get(line.itemCode()), line, incidentTransactionId,
+                employeeStatus == null ? null : employeeStatus.name());
     }
 
     private CaseTx toCaseTx(CompensationTransactionProjection projection) {
