@@ -25,6 +25,9 @@ public class SupplementRequest {
     @JoinColumn(name = "incident_id", nullable = false)
     private Incident incident;
 
+    @Column(name = "employee_id", nullable = false)
+    private Long employeeId;
+
     @Column(name = "refund_target", nullable = false)
     private boolean refundTarget;
 
@@ -58,10 +61,11 @@ public class SupplementRequest {
     protected SupplementRequest() {
     }
 
-    public SupplementRequest(Incident incident, boolean refundTarget, boolean compensationTarget,
+    public SupplementRequest(Incident incident, Long employeeId, boolean refundTarget, boolean compensationTarget,
                              String message, String requiredItems, String status, LocalDateTime dueAt,
                              LocalDateTime sentAt, String requestKey, String requestHash) {
         this.incident = incident;
+        this.employeeId = employeeId;
         this.refundTarget = refundTarget;
         this.compensationTarget = compensationTarget;
         this.message = message;
@@ -83,6 +87,10 @@ public class SupplementRequest {
 
     public Long getId() {
         return id;
+    }
+
+    public Long getEmployeeId() {
+        return employeeId;
     }
 
     public Long getIncidentId() {

@@ -1,6 +1,7 @@
 package com.withwon.employee.incident.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -19,12 +20,19 @@ import com.withwon.domain.incident.Incident;
 import com.withwon.domain.incident.IncidentRepository;
 import com.withwon.domain.refund.RefundResultRecordRepository;
 import com.withwon.domain.review.ApplicationReviewRepository;
+import com.withwon.domain.evidence.EvidenceFile;
+import com.withwon.domain.evidence.EvidenceVersion;
+import com.withwon.domain.evidence.EvidenceVersionRepository;
+import com.withwon.domain.supplement.SupplementRequest;
 import com.withwon.domain.supplement.SupplementRequestRepository;
+import com.withwon.domain.supplement.SupplementResponse;
+import com.withwon.domain.supplement.SupplementResponseRepository;
 import com.withwon.domain.transaction.OutgoingTransactionProjection;
 import com.withwon.domain.transaction.TransactionRepository;
 import com.withwon.employee.incident.dto.EmployeeIncidentDetailResponse;
 import com.withwon.integration.ai.service.AnalysisQueryService;
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -37,6 +45,9 @@ class EmployeeIncidentServiceDetailTest {
     private static final long ME = 9L;
 
     private TransactionRepository transactions;
+    private SupplementRequestRepository supplementRequests;
+    private SupplementResponseRepository supplementResponses;
+    private EvidenceVersionRepository evidenceVersions;
     private Incident incident;
     private Employee assignee;
     private EmployeeIncidentService service;
@@ -45,12 +56,16 @@ class EmployeeIncidentServiceDetailTest {
     void setUp() {
         IncidentRepository incidents = mock(IncidentRepository.class);
         transactions = mock(TransactionRepository.class);
+        supplementRequests = mock(SupplementRequestRepository.class);
+        supplementResponses = mock(SupplementResponseRepository.class);
+        evidenceVersions = mock(EvidenceVersionRepository.class);
         service = new EmployeeIncidentService(mock(EmployeeRepository.class), incidents,
-                mock(ApplicationRepository.class), mock(SupplementRequestRepository.class),
+                mock(ApplicationRepository.class), supplementRequests,
                 mock(AmendmentRequestRepository.class), mock(ApplicationFormVersionRepository.class),
                 mock(ApplicationReviewRepository.class), mock(AiAnalysisVersionRepository.class),
                 mock(RefundResultRecordRepository.class), mock(AuditLogRepository.class),
-                transactions, mock(AnalysisQueryService.class));
+                transactions, mock(AnalysisQueryService.class),
+                supplementResponses, evidenceVersions, new com.fasterxml.jackson.databind.ObjectMapper());
         incident = mock(Incident.class);
         assignee = mock(Employee.class);
         when(incident.getAssignedEmployee()).thenReturn(assignee);
@@ -107,5 +122,97 @@ class EmployeeIncidentServiceDetailTest {
 
         verify(transactions, never()).findSelectedOutgoing(any());
         verify(transactions, never()).findConfirmed(any());
+    }
+
+    private SupplementRequest supplementRequest(long id, String requiredItems) {
+        SupplementRequest request = mock(SupplementRequest.class);
+        when(request.getId()).thenReturn(id);
+        when(request.getStatus()).thenReturn("RESPONDED");
+        when(request.getMessage()).thenReturn("통장 사본을 다시 올려 주세요.");
+        when(request.getRequiredItems()).thenReturn(requiredItems);
+        when(supplementRequests.findAllByIncident_IdOrderByCreatedAtDesc(INCIDENT_ID)).thenReturn(List.of(request));
+        return request;
+    }
+
+    private EmployeeIncidentDetailResponse supplementDetail() {
+        return service.getDetail(INCIDENT_ID, ME, Set.of("SUPPLEMENTS"), null, null, null);
+    }
+
+    @Test
+    void SUPPLEMENTS는_안내문과_요청_자료와_고객_답변_파일을_준다() {
+        when(assignee.getId()).thenReturn(ME);
+        supplementRequest(5L, "[\"통장 사본\",\"신분증\"]");
+        SupplementResponse reply = mock(SupplementResponse.class);
+        when(reply.getId()).thenReturn(70L);
+        when(reply.getSupplementRequestId()).thenReturn(5L);
+        when(reply.getMessage()).thenReturn("다시 올렸습니다.");
+        when(reply.getSubmittedAt()).thenReturn(LocalDateTime.of(2026, 12, 4, 10, 0));
+        when(reply.getEvidenceVersionIds()).thenReturn("[300]");
+        when(supplementResponses.findAllBySupplementRequest_IdInOrderBySubmittedAtAsc(List.of(5L)))
+                .thenReturn(List.of(reply));
+        EvidenceFile file = mock(EvidenceFile.class);
+        when(file.getId()).thenReturn(40L);
+        when(file.getDocumentType()).thenReturn("BANK_STATEMENT");
+        EvidenceVersion version = mock(EvidenceVersion.class);
+        when(version.getId()).thenReturn(300L);
+        when(version.getEvidenceFile()).thenReturn(file);
+        when(version.getOriginalName()).thenReturn("통장.pdf");
+        when(evidenceVersions.findAllById(List.of(300L))).thenReturn(List.of(version));
+
+        var request = supplementDetail().supplementRequests().get(0);
+
+        assertThat(request.message()).isEqualTo("통장 사본을 다시 올려 주세요.");
+        assertThat(request.requestedItems()).containsExactly("통장 사본", "신분증");
+        assertThat(request.responses()).hasSize(1);
+        var response = request.responses().get(0);
+        assertThat(response.message()).isEqualTo("다시 올렸습니다.");
+        assertThat(response.evidenceFiles()).hasSize(1);
+        assertThat(response.evidenceFiles().get(0).fileName()).isEqualTo("통장.pdf");
+        assertThat(response.evidenceFiles().get(0).documentType()).isEqualTo("BANK_STATEMENT");
+        assertThat(response.evidenceFiles().get(0).evidenceVersionId()).isEqualTo(300L);
+        assertThat(response.evidenceFiles().get(0).evidenceFileId()).isEqualTo(40L);
+    }
+
+    @Test
+    void 답변이_없으면_responses는_빈_목록이다() {
+        when(assignee.getId()).thenReturn(ME);
+        supplementRequest(5L, "[]");
+
+        var request = supplementDetail().supplementRequests().get(0);
+
+        assertThat(request.requestedItems()).isEmpty();
+        assertThat(request.responses()).isEmpty();
+    }
+
+    @Test
+    void 요청_자료_JSON을_파싱할_수_없으면_IllegalStateException이다() {
+        when(assignee.getId()).thenReturn(ME);
+        supplementRequest(5L, "not-json");
+
+        assertThatThrownBy(this::supplementDetail).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void 요청_자료가_null이면_빈_목록이다() {
+        when(assignee.getId()).thenReturn(ME);
+        supplementRequest(5L, null);
+
+        assertThat(supplementDetail().supplementRequests().get(0).requestedItems()).isEmpty();
+    }
+
+    @Test
+    void 답변의_증빙_버전이_없으면_IllegalStateException이다() {
+        when(assignee.getId()).thenReturn(ME);
+        supplementRequest(5L, "[]");
+        SupplementResponse reply = mock(SupplementResponse.class);
+        when(reply.getId()).thenReturn(70L);
+        when(reply.getSupplementRequestId()).thenReturn(5L);
+        when(reply.getEvidenceVersionIds()).thenReturn("[300]");
+        when(supplementResponses.findAllBySupplementRequest_IdInOrderBySubmittedAtAsc(List.of(5L)))
+                .thenReturn(List.of(reply));
+        when(evidenceVersions.findAllById(List.of(300L))).thenReturn(List.of());
+
+        assertThatThrownBy(this::supplementDetail).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("70").hasMessageContaining("300");
     }
 }

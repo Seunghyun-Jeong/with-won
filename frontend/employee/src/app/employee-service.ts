@@ -37,11 +37,22 @@ export type IncidentSummary = {
   applicationFormVersions?: {
     formVersionId: number; applicationId: number; versionNo: number; versionType: string; formData: string; schemaVersion: string;
   }[] | null;
+  // 보완 요청 이력(include=SUPPLEMENTS). 최신순이고 답변은 제출 시각 오름차순이다.
+  supplementRequests?: SupplementRequestSummary[] | null;
+};
+
+export type SupplementRequestSummary = {
+  requestId: number; status: string; refundTarget: boolean; compensationTarget: boolean;
+  dueAt: string | null; sentAt: string | null; message: string; requestedItems: string[];
+  responses: {
+    responseId: number; message: string | null; submittedAt: string;
+    evidenceFiles: { evidenceFileId: number; evidenceVersionId: number; fileName: string; documentType: string }[];
+  }[];
 };
 
 export const conflictMessage = "다른 곳에서 사건이 바뀌었습니다. 다시 불러왔으니 확인 후 다시 저장해 주세요.";
 
-export function getEmployeeIncident(incidentId: string, signal: AbortSignal, include: "NOTES" | "APPLICATION_VERSIONS" = "NOTES") {
+export function getEmployeeIncident(incidentId: string, signal: AbortSignal, include: "NOTES" | "APPLICATION_VERSIONS" | "SUPPLEMENTS" = "NOTES") {
   return employeeRequest<IncidentSummary>(`employee/incidents/${encodeURIComponent(incidentId)}?include=${include}`, { signal });
 }
 
@@ -165,6 +176,19 @@ export function decideApplication(applicationId: number, idempotencyKey: string,
       method: "POST",
       headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
       body: JSON.stringify(body),
+    });
+}
+
+// dueDate는 YYYY-MM-DD면 그날 끝까지를 기한으로 보낸다. 없으면 서버 기본값(14일)이다.
+export function createSupplementRequest(incidentId: string, idempotencyKey: string, body: {
+  applicationIds: number[]; title: string; message: string; requestedItems: string[]; dueDate?: string; version: number;
+}) {
+  const { dueDate, ...rest } = body;
+  return employeeRequest<unknown>(
+    `employee/incidents/${encodeURIComponent(incidentId)}/supplement-requests`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify(dueDate ? { ...rest, dueDate: `${dueDate}T23:59:59` } : rest),
     });
 }
 
