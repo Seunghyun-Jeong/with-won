@@ -3,14 +3,17 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { analysisHref, analysisScreens, type AnalysisScreen } from "../../analysis-routes";
-import { employeeRequest, errorState, getIncidentAnalysis, type IncidentAnalysis } from "../../employee-service";
+import { employeeRequest, errorState, getEmployeeIncident, getIncidentAnalysis, type IncidentAnalysis } from "../../employee-service";
 import styles from "../../page.module.css";
 import { ActionLink, InfoCard, WorkspaceTitle } from "../workspace";
 import work from "../workspace.module.css";
 import { DiscrepancyList, SummarySentences, TimelineList } from "./analysis-findings";
 import css from "./review.module.css";
 
-export type ReviewData = { evidenceFiles: { evidenceFileId: number; documentType: string | null; evidenceVersionId: number }[] };
+export type ReviewData = {
+  evidenceFiles: { evidenceFileId: number; documentType: string | null; classificationSource: string | null; evidenceVersionId: number }[];
+  classifications: { evidenceFileId: number; suggestedType: string; reason: string | null; decided: boolean }[];
+};
 export const jobLabels: Record<string, string> = { QUEUED: "대기", RUNNING: "분석 중", DONE: "완료", FAILED: "실패" };
 
 // 분석 화면들이 같이 쓰는 로딩. reload를 부르면 다시 읽고, revision은 호출한 쪽이 함께 다시 읽을 자료의 기준이다.
@@ -42,8 +45,23 @@ export function useAnalysisData(incidentId: string, enabled: boolean) {
   return { result, error, revision, reload: () => setRevision((value) => value + 1) };
 }
 
+// 사건 version과 편집 권한은 EMP-03에서만 받는다. revision이 바뀌면(분석 정보를 다시 읽을 때) 같이 다시 읽는다.
+export function useIncidentVersion(incidentId: string, revision: number) {
+  const router = useRouter();
+  const [incident, setIncident] = useState<{ version: number; canEdit: boolean }>();
+  useEffect(() => {
+    const controller = new AbortController();
+    getEmployeeIncident(incidentId, controller.signal, []).then(({ version, permissions }) =>
+      setIncident({ version, canEdit: permissions.canEdit })).catch((problem: unknown) => {
+      if (!controller.signal.aborted) router.replace(`/incidents/status?state=${errorState(problem)}`);
+    });
+    return () => controller.abort();
+  }, [incidentId, revision, router]);
+  return [incident, setIncident] as const;
+}
+
 export function LiveAnalysis({ incidentId, screen }: { incidentId: string; screen: AnalysisScreen }) {
-  const supported = ["overview", "history", "timeline"].includes(screen);
+  const supported = ["overview", "history"].includes(screen);
   const { result, error } = useAnalysisData(incidentId, supported);
 
   return <main className={`${styles.main} ${work.compactPage}`}>
@@ -64,10 +82,9 @@ export function LiveAnalysis({ incidentId, screen }: { incidentId: string; scree
             </div>)}
         </section>
         <section className={work.panel}>
-          <h2>{screen === "timeline" ? "사건 타임라인" : "증빙 자료"}</h2>
-          {screen === "timeline" ? <TimelineList events={result.analysis.events} />
-            : result.documents.evidenceFiles.map((file) => <InfoCard key={file.evidenceFileId} label={file.documentType ?? "미분류 증빙"}
-              description={`증빙 버전 ${file.evidenceVersionId}`} />)}
+          <h2>증빙 자료</h2>
+          {result.documents.evidenceFiles.map((file) => <InfoCard key={file.evidenceFileId} label={file.documentType ?? "미분류 증빙"}
+            description={`증빙 버전 ${file.evidenceVersionId}`} />)}
         </section>
       </div>
       {screen === "overview" && <>

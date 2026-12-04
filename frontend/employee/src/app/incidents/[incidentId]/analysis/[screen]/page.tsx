@@ -10,14 +10,22 @@ import { ApprovalReview, SimilarCases } from "../../../review-ui/approval";
 import { Reanalysis } from "../../../review-ui/reanalysis";
 import { LiveAnalysis } from "../../../review-ui/live-analysis";
 import { LiveReanalysis } from "../../../review-ui/live-reanalysis";
+import { LiveClassification, LiveDiscrepancy, LiveTimelineEdit } from "../../../review-ui/live-review-actions";
 import { ActionLink, WorkspaceTitle } from "../../../workspace";
 import work from "../../../workspace.module.css";
+
+const timelineScreens: AnalysisScreen[] = ["timeline", "timeline-confirm", "timeline-add", "timeline-added", "timeline-remove", "timeline-removed"];
+const classificationScreens: AnalysisScreen[] = ["classification", "classification-type", "classification-confirm"];
+const discrepancyScreens: AnalysisScreen[] = ["discrepancy", "discrepancy-plain"];
 
 export default async function EmployeeAnalysisPage({ params, searchParams }: PageProps<"/incidents/[incidentId]/analysis/[screen]">) {
   const { incidentId, screen: slug } = await params;
   if (!Object.hasOwn(analysisScreens, slug)) notFound();
   const screen = slug as AnalysisScreen;
   if (!isDemo && screen === "reanalysis") return <LiveReanalysis incidentId={incidentId} />;
+  if (!isDemo && timelineScreens.includes(screen)) return <LiveTimelineEdit incidentId={incidentId} />;
+  if (!isDemo && classificationScreens.includes(screen)) return <LiveClassification incidentId={incidentId} />;
+  if (!isDemo && discrepancyScreens.includes(screen)) return <LiveDiscrepancy incidentId={incidentId} />;
   if (!isDemo) return <LiveAnalysis incidentId={incidentId} screen={screen} />;
   if (incidentId !== "125") return <main className={`${styles.main} ${work.compactPage}`}>
     <WorkspaceTitle trail="AI 검토" title={analysisScreens[screen].title}>
