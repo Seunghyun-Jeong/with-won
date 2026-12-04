@@ -19,6 +19,37 @@ export async function employeeRequest<T>(path: string, init: RequestInit = {}): 
   return response.json();
 }
 
+export type IncidentSummary = {
+  incident: { incidentId: number; incidentNumber: string; status: string; submittedAt: string | null };
+  permissions: { assignedToMe: boolean; canEdit: boolean; canApprove: boolean };
+  damageSummary?: { claimedAmount: number; claimedCount: number; confirmedAmount: number; confirmedCount: number } | null;
+};
+
+export function getEmployeeIncident(incidentId: string, signal: AbortSignal) {
+  return employeeRequest<IncidentSummary>(`employee/incidents/${encodeURIComponent(incidentId)}`, { signal });
+}
+
+export type Finding = { displayText: string; status: string; evidence: { quote: string; verified: boolean }[] };
+export type IncidentAnalysis = {
+  jobs: { jobId: number; jobType: string; jobStatus: string; failureReason: string | null }[];
+  versions: { analysisVersionId: number; versionNo: number; jobType: string; createdAt: string }[];
+  summary: { analysisVersionId: number; data: { sentences: Finding[]; checks: Finding[] } } | null;
+  events: {
+    id: number; occurredAt: string | null; timePrecision: string | null; description: string;
+    excluded: boolean; sourceType: string; evidenceData: { status: string } | null;
+  }[];
+  discrepancies: { discrepancyId: string; aiValue: string; aiStatus: string; reviewStatus: string }[];
+};
+
+export function getIncidentAnalysis(incidentId: string, signal: AbortSignal) {
+  return employeeRequest<IncidentAnalysis>(`employee/incidents/${encodeURIComponent(incidentId)}/analysis`, { signal });
+}
+
+export function errorState(error: unknown) {
+  const status = error instanceof EmployeeApiError ? error.status : 0;
+  return status === 401 ? "session" : status === 403 ? "access" : "error";
+}
+
 export async function listEmployeeIncidents(filters: URLSearchParams, signal: AbortSignal) {
   const query = new URLSearchParams(filters);
   query.set("size", "100");

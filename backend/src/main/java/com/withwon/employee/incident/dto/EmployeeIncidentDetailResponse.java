@@ -8,6 +8,7 @@ public record EmployeeIncidentDetailResponse(
         EmployeeCustomerProfileResponse customerProfile,
         List<ApplicationSummaryResponse> applications,
         LocalDateTime deadline,
+        DamageSummaryResponse damageSummary,
         PermissionsResponse permissions,
         List<ApplicationFormVersionSummaryResponse> applicationFormVersions,
         List<SupplementRequestSummaryResponse> supplementRequests,
@@ -18,8 +19,7 @@ public record EmployeeIncidentDetailResponse(
         AnalysisSummaryResponse analysisSummary,
         List<RefundResultSummaryResponse> refund,
         // compensation_calculations에 대응하는 도메인 엔티티가 아직 없어 compensation은 뺐다.
-        // documentChecklist/damageSummary/review도 각각 서류 점검 규칙(직원-24), BankTransaction 금액 컬럼,
-        // review 필드 명세가 없어서 뺐다 — 해당 요구사항이 구현되면 이 레코드에 필드를 추가해야 한다.
+        // documentChecklist/review도 각각 서류 점검 규칙(직원-24), review 필드 명세가 없어서 뺐다 — 해당 요구사항이 구현되면 이 레코드에 필드를 추가해야 한다.
         Long version
 ) {
 }
