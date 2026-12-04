@@ -20,6 +20,11 @@ export function formatWon(amount: number) {
   return `${won.format(amount)}원`;
 }
 
+// 서버의 ISO 일시("2026-01-02T11:31:00")를 "2026.01.02 11:31"로 표시한다.
+export function formatOccurredAt(occurredAt: string) {
+  return occurredAt.slice(0, 16).replace("T", " ").replaceAll("-", ".");
+}
+
 export function damageTotal(transactions: readonly DamageTransaction[]) {
   return transactions.reduce((sum, transaction) => sum + transaction.amount, 0);
 }

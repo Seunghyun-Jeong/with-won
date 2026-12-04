@@ -26,6 +26,10 @@ public class RefundResultRecord {
     @JoinColumn(name = "incident_id", nullable = false)
     private Incident incident;
 
+    // 지금 값을 등록한 직원. 같은 계좌를 다시 등록하면 그 직원으로 바뀐다.
+    @Column(name = "employee_id", nullable = false)
+    private Long employeeId;
+
     @Column(name = "fraud_bank_code", nullable = false, length = 20)
     private String fraudBankCode;
 
@@ -44,9 +48,10 @@ public class RefundResultRecord {
     protected RefundResultRecord() {
     }
 
-    public RefundResultRecord(Incident incident, String fraudBankCode, String fraudAccountNumber,
+    public RefundResultRecord(Incident incident, Long employeeId, String fraudBankCode, String fraudAccountNumber,
             BigDecimal refundAmount, LocalDate noticeDate) {
         this.incident = incident;
+        this.employeeId = employeeId;
         this.fraudBankCode = fraudBankCode;
         this.fraudAccountNumber = fraudAccountNumber;
         this.refundAmount = refundAmount;
@@ -55,7 +60,8 @@ public class RefundResultRecord {
     }
 
     // EMP-27: 같은 계좌를 다시 등록하면 새 행을 만들지 않고 덮어써서 버전만 올린다(upsert).
-    public void update(BigDecimal refundAmount, LocalDate noticeDate) {
+    public void update(Long employeeId, BigDecimal refundAmount, LocalDate noticeDate) {
+        this.employeeId = employeeId;
         this.refundAmount = refundAmount;
         this.noticeDate = noticeDate;
         this.versionNo = this.versionNo + 1;
