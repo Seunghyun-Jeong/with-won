@@ -9,7 +9,7 @@ export class EmployeeApiError extends Error {
   }
 }
 
-// JSON 요청과 PDF 받기가 토큰, 헤더, 오류 처리를 같이 쓰도록 Response까지만 만든다.
+// JSON 요청, PDF 받기, 증빙 원본 받기가 토큰, 헤더, 오류 처리를 같이 쓰도록 Response까지만 만든다.
 async function employeeFetch(path: string, init: RequestInit) {
   const token = sessionStorage.getItem(tokenKey);
   const headers = new Headers(init.headers);
@@ -99,6 +99,13 @@ export function updateReport(reportId: number, body: { sections: ReportSection[]
 
 export async function downloadReportPdf(reportId: number) {
   const response = await employeeFetch(`employee/reports/${reportId}/pdf`, {});
+  return response.blob();
+}
+
+// EMP-12는 Authorization 헤더가 있어야 받으므로 주소를 img, iframe에 바로 넣지 않고 blob으로 받아 object URL로 보여 준다.
+export async function downloadEvidence(incidentId: string, evidenceFileId: number, evidenceVersionId: number, signal: AbortSignal) {
+  const response = await employeeFetch(
+    `employee/incidents/${encodeURIComponent(incidentId)}/evidences/${evidenceFileId}/content?evidenceVersionId=${evidenceVersionId}`, { signal });
   return response.blob();
 }
 

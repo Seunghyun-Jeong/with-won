@@ -26,7 +26,8 @@ public record ReviewDataResponse(List<EvidenceFileItem> evidenceFiles, List<Clas
     }
 
     /** evidenceVersionId는 그 서류 파일의 가장 최근 버전이다. */
-    public record EvidenceFileItem(long evidenceFileId, String documentType, String classificationSource, long evidenceVersionId) {
+    public record EvidenceFileItem(long evidenceFileId, String documentType, String classificationSource, long evidenceVersionId,
+            String fileName, String mimeType) {
     }
 
     public record Classification(long evidenceFileId, long evidenceVersionId, long analysisVersionId, String suggestedType,

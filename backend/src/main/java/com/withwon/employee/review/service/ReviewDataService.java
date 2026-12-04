@@ -58,7 +58,8 @@ public class ReviewDataService {
         Map<Long, Classified> classified = queries.classifications(incidentId);
         return new ReviewDataResponse(
                 latest.stream().map(v -> new ReviewDataResponse.EvidenceFileItem(v.getEvidenceFile().getId(),
-                        v.getEvidenceFile().getDocumentType(), v.getEvidenceFile().getClassificationSource(), v.getId())).toList(),
+                        v.getEvidenceFile().getDocumentType(), v.getEvidenceFile().getClassificationSource(), v.getId(),
+                        v.getOriginalName(), v.getMimeType())).toList(),
                 latest.stream().filter(v -> classified.containsKey(v.getId())).map(v -> {
                     Classified c = classified.get(v.getId());
                     return new ReviewDataResponse.Classification(v.getEvidenceFile().getId(), v.getId(), c.version().getId(),
