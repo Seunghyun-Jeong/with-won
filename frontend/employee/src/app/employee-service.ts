@@ -19,6 +19,10 @@ export async function employeeRequest<T>(path: string, init: RequestInit = {}): 
   return response.json();
 }
 
+export type RefundResult = {
+  fraudBankCode: string; fraudAccountNumber: string; refundAmount: number; noticeDate: string; versionNo: number;
+};
+
 export type IncidentSummary = {
   incident: { incidentId: number; incidentNumber: string; status: string; submittedAt: string | null };
   version: number;
@@ -26,6 +30,8 @@ export type IncidentSummary = {
   damageSummary?: { claimedAmount: number; claimedCount: number; confirmedAmount: number; confirmedCount: number } | null;
   // 담당이 아닌 직원에게는 null로 온다.
   applications?: { applicationId: number; applicationType: "REFUND" | "COMPENSATION"; status: string }[] | null;
+  // 등록된 계좌별 환급 결과. 담당 여부와 상관없이 항상 온다.
+  refund?: RefundResult[];
   notes?: { noteId: number; employeeId: number; content: string; createdAt: string }[] | null;
 };
 
@@ -135,4 +141,28 @@ export async function logout() {
   } finally {
     sessionStorage.removeItem(tokenKey);
   }
+}
+
+export type RefundDecisionType = "SUBMIT_TO_FSS" | "REJECT";
+
+export function decideApplication(applicationId: number, idempotencyKey: string, body: {
+  decisionType: RefundDecisionType; reason: string; publicReason: string; version: number;
+}) {
+  return employeeRequest<{ decisionId: number; applicationStatus: string; incidentStatus: string; version: number }>(
+    `employee/applications/${applicationId}/decision`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify(body),
+    });
+}
+
+export function saveRefundResults(incidentId: string, body: {
+  refundResults: Omit<RefundResult, "versionNo">[]; version: number;
+}) {
+  return employeeRequest<{ registeredCount: number; requiredCount: number; completed: boolean; compensationStatus: string; version: number }>(
+    `employee/incidents/${encodeURIComponent(incidentId)}/refund-results`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
 }

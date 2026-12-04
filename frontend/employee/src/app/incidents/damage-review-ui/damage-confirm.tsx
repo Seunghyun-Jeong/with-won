@@ -10,7 +10,7 @@ import styles from "../../page.module.css";
 import { ActionLink, InfoCard, WorkspaceTitle } from "../workspace";
 import work from "../workspace.module.css";
 import css from "./damage-confirm.module.css";
-import { formatWon } from "./damage-transactions";
+import { formatOccurredAt, formatWon } from "./damage-transactions";
 
 const statusLabels = { PENDING: "고객이 고른 거래", CONFIRMED: "확정됨", REJECTED: "제외됨" } as const;
 const conflictMessage = "다른 곳에서 사건이 바뀌었습니다. 다시 불러왔으니 확인 후 확정해 주세요.";
@@ -103,7 +103,7 @@ export function DamageConfirm({ incidentId }: { incidentId: string }) {
           return <tr key={transaction.transactionId}>
             <td><input type="checkbox" aria-label={`거래 ${transaction.transactionId}`} checked={checked.has(transaction.transactionId)}
               disabled={locked || submitting} onChange={(event) => toggle(transaction.transactionId, event.target.checked)} /></td>
-            <td><time dateTime={transaction.occurredAt}>{transaction.occurredAt.slice(0, 16).replace("T", " ").replaceAll("-", ".")}</time></td>
+            <td><time dateTime={transaction.occurredAt}>{formatOccurredAt(transaction.occurredAt)}</time></td>
             <td>{transaction.counterpartyBank}</td>
             <td>{transaction.counterpartyAccount}</td>
             <td>{formatWon(transaction.amount)}</td>

@@ -84,10 +84,10 @@ public class RefundResultService {
             var existing = refundResults.findByIncident_IdAndFraudBankCodeAndFraudAccountNumber(
                     incidentId, item.fraudBankCode(), item.fraudAccountNumber());
             if (existing.isPresent()) {
-                existing.get().update(refundAmount, item.noticeDate());
+                existing.get().update(employeeId, refundAmount, item.noticeDate());
             } else {
                 refundResults.save(new RefundResultRecord(
-                        incident, item.fraudBankCode(), item.fraudAccountNumber(), refundAmount, item.noticeDate()));
+                        incident, employeeId, item.fraudBankCode(), item.fraudAccountNumber(), refundAmount, item.noticeDate()));
             }
         }
 
