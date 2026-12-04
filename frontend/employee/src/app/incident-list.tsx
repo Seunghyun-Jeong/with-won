@@ -13,9 +13,8 @@ import styles from "./page.module.css";
 
 const titles = { all: "전체 사건 조회", mine: "내 담당 사건 조회", unassigned: "미배정 사건 조회·담당 배정", completed: "처리 완료 사건 조회" };
 const closedStatus = "CLOSED";
-const types = ["기관 사칭", "대출 빙자", "메신저 피싱"];
 const formatDate = (value: string) => value ? value.slice(5, 10).replace("-", ".") : "—";
-const initialFilters = { keyword: "", type: "", status: "", start: "", end: "" };
+const initialFilters = { keyword: "", status: "", start: "", end: "" };
 function readFilters(saved: string): typeof initialFilters {
   try { return saved ? { ...initialFilters, ...JSON.parse(saved) } : initialFilters; }
   catch { return initialFilters; }
@@ -29,7 +28,7 @@ export function Pill({ value }: { value?: string }) {
     : deadlineWarning || deadlineOverdue || /실패|초과/.test(value) ? "red"
       : /생성 중|보완 대기|D-\d/.test(value) ? "blue" : /요청|마감|필요|불일치/.test(value) ? "amber" : "gray";
   return <span className={styles.pill} data-tone={tone}>
-    {deadlineWarning && <><span role="img" aria-label="마감 임박">⚠︎</span>{" "}</>}
+    {deadlineWarning && <><span role="img" aria-label="보완 기한 임박">⚠︎</span>{" "}</>}
     {value}
   </span>;
 }
@@ -48,7 +47,7 @@ export default function IncidentList({ view }: { view: IncidentView | "completed
   const canCountMineFromList = (view === "all" || view === "mine") && !Object.values(filters).some(Boolean);
   const showAssignee = view === "all" || view === "completed";
   const statusColumns = view === "mine" ? ["환급", "자율배상"]
-    : showAssignee ? ["AI 분석 상태", "담당자"] : ["AI 분석 상태"];
+    : showAssignee ? ["환급", "자율배상", "AI 분석 상태", "담당자"] : ["환급", "자율배상", "AI 분석 상태"];
 
   useEffect(() => {
     if (isDemo) return;
@@ -90,7 +89,6 @@ export default function IncidentList({ view }: { view: IncidentView | "completed
   const rows = (isDemo && view !== "completed" ? demoRowsForView(view, demoAssignedIds) : remote?.rows ?? [])
     .filter((row) =>
       (isDemo || view !== "mine" || row.assigneeId === ownerId) &&
-      (!filters.type || row.type === filters.type || !isDemo && !row.type) &&
       (!filters.keyword || !isDemo || row.number.toLowerCase().includes(filters.keyword.toLowerCase())) &&
       (!filters.status || !isDemo || (row.status ?? (row.assignee ? "IN_REVIEW" : "RECEIVED")) === filters.status) &&
       (!filters.start || !isDemo || row.received >= filters.start) &&
@@ -118,7 +116,7 @@ export default function IncidentList({ view }: { view: IncidentView | "completed
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const next = {
-      keyword: String(data.get("keyword") ?? "").trim(), type: String(data.get("type") ?? ""),
+      keyword: String(data.get("keyword") ?? "").trim(),
       status: String(data.get("status") ?? ""), start: String(data.get("start")), end: String(data.get("end")),
     };
     setDateError(Boolean(next.start && next.end && next.start > next.end));
@@ -152,11 +150,11 @@ export default function IncidentList({ view }: { view: IncidentView | "completed
         <div>
           <h1>{titles[view]}</h1>
           <p>접수된 사건만 표시 · 미배정 사건은 선점 후 원본 열람 가능</p>
-          <p>환급 서류 · 지급정지일 기준 3영업일 → 미제출 시 추가 14일</p>
+          <p>보완 기한 · 고객이 아직 답하지 않은 보완 요청 중 가장 이른 기한</p>
         </div>
         {view === "all" && (
           <div className={styles.introActions}>
-            <Link className={styles.button} href="/incidents/deadlines">환급 제출 기한 임박순</Link>
+            <Link className={styles.button} href="/incidents/deadlines">보완 기한 임박순</Link>
           </div>
         )}
       </div>
@@ -165,10 +163,6 @@ export default function IncidentList({ view }: { view: IncidentView | "completed
         saveReviewValue("incident-list", view, ""); setDateError(false);
       }}>
         <input aria-label="사건번호 / 신청자(마스킹) 검색" name="keyword" type="search" defaultValue={filters.keyword} placeholder="사건번호 / 신청자(마스킹) 검색" />
-        <select aria-label="사건 유형" name="type" disabled={!isDemo} defaultValue={filters.type}>
-          <option value="">사건 유형 전체</option>
-          {types.map((type) => <option key={type}>{type}</option>)}
-        </select>
         <select aria-label="상태" name="status" disabled={view === "completed"} defaultValue={view === "completed" ? closedStatus : filters.status}>
           <option value="">상태 전체</option><option value="RECEIVED">접수</option><option value="IN_REVIEW">검토중</option><option value={closedStatus}>종결</option>
         </select>
@@ -198,10 +192,11 @@ export default function IncidentList({ view }: { view: IncidentView | "completed
           return (
             <tr key={row.id} data-review={view === "mine" && row.id === "114"}>
               <th scope="row">{canOpen ? <TextLink href={detail}>{row.number}</TextLink> : row.number}</th>
-              <td>{row.type || "—"}</td><td>{formatDate(row.received)}</td>
+              <td>{formatDate(row.received)}</td>
               <td className={styles.deadlineCell}>{formatDate(row.deadline)} {deadlineBadge && <Pill value={deadlineBadge} />}</td>
               <td>{row.amount}</td>
-              {view === "mine" ? <><td><Pill value={row.refund} /></td><td><Pill value={row.compensation} /></td></> : <td><Pill value={row.analysis} /></td>}
+              <td><Pill value={row.refund} /></td><td><Pill value={row.compensation} /></td>
+              {view !== "mine" && <td><Pill value={row.analysis} /></td>}
               {showAssignee && <td><strong>{row.assignee ?? "미배정"}</strong></td>}
               <td>{canOpen
                 ? isDemo && row.id === "114"

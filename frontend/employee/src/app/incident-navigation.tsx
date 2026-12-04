@@ -54,7 +54,7 @@ export function IncidentListPanel({ view, sort, onSortChange, statusColumns, emp
 }) {
   const titleId = useId();
   const title = incidentPages.find((page) => page.view === view)?.label;
-  const headings = ["사건번호", "사건 유형", "접수일", "마감일", "피해금액", ...statusColumns, "조치"];
+  const headings = ["사건번호", "접수일", "보완 기한", "피해금액", ...statusColumns, "조치"];
 
   return (
     <div>
@@ -68,7 +68,7 @@ export function IncidentListPanel({ view, sort, onSortChange, statusColumns, emp
           <label className={styles.sortControl}>
             <select aria-label="사건 정렬" value={sort} onChange={(event) => onSortChange(event.target.value)}>
               <option value="recent">최근 접수순</option>
-              <option value="deadline">마감일 순</option>
+              <option value="deadline">보완 기한 순</option>
             </select>
             <span aria-hidden="true">▾</span>
           </label>
