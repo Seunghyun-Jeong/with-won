@@ -104,9 +104,12 @@ const applicationStatusLabels: Record<string, string> = {
   REVIEW: "심사 중", AWAITING_SUPPLEMENT: "보완 대기", WITHDRAWN: "철회", COMPLETED: "완료",
 };
 
-function applicationStatus(item: EmployeeIncidentApiItem, applicationType: "REFUND" | "COMPENSATION") {
-  const status = item.applications.find((application) => application.applicationType === applicationType)?.status;
+export function applicationStatusLabel(status: string | undefined) {
   return status && (applicationStatusLabels[status] ?? status);
+}
+
+function applicationStatus(item: EmployeeIncidentApiItem, applicationType: "REFUND" | "COMPENSATION") {
+  return applicationStatusLabel(item.applications.find((application) => application.applicationType === applicationType)?.status);
 }
 
 export function fromEmployeeIncident(item: EmployeeIncidentApiItem): Incident {
