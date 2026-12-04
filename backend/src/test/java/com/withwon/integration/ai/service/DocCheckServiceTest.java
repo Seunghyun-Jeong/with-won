@@ -58,7 +58,7 @@ class DocCheckServiceTest {
                 tuple("피해구제신청서", true), tuple("사건사고사실확인원", true), tuple("문자캡처", false));
         FindingText name = result.documents().get(1).issues().getFirst();
         assertThat(name.status()).isEqualTo(EvidenceStatus.VERIFIED);
-        assertThat(name.displayText()).isEqualTo("확인원의 피해자 이름 김유리이 신청서의 김우리와 다르다");
+        assertThat(name.displayText()).isEqualTo("확인원의 피해자 이름 김유리가 신청서의 김우리와 다르다");
         assertThat(result.documents().getFirst().issues()).extracting(FindingText::text)
                 .containsExactly("신청서의 피해 발생일과 확인원의 피해일시 날짜가 다르다");
         assertThat(result.documents().getLast().issues()).isEmpty();
