@@ -9,6 +9,7 @@ import { AnalysisOverview } from "../../../review-ui/overview";
 import { ApprovalReview, SimilarCases } from "../../../review-ui/approval";
 import { Reanalysis } from "../../../review-ui/reanalysis";
 import { LiveAnalysis } from "../../../review-ui/live-analysis";
+import { LiveReanalysis } from "../../../review-ui/live-reanalysis";
 import { ActionLink, WorkspaceTitle } from "../../../workspace";
 import work from "../../../workspace.module.css";
 
@@ -16,6 +17,7 @@ export default async function EmployeeAnalysisPage({ params, searchParams }: Pag
   const { incidentId, screen: slug } = await params;
   if (!Object.hasOwn(analysisScreens, slug)) notFound();
   const screen = slug as AnalysisScreen;
+  if (!isDemo && screen === "reanalysis") return <LiveReanalysis incidentId={incidentId} />;
   if (!isDemo) return <LiveAnalysis incidentId={incidentId} screen={screen} />;
   if (incidentId !== "125") return <main className={`${styles.main} ${work.compactPage}`}>
     <WorkspaceTitle trail="AI 검토" title={analysisScreens[screen].title}>
