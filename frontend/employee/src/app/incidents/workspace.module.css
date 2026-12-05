@@ -208,6 +208,14 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+button.textLink {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: inherit;
+  text-align: start;
+  cursor: pointer;
+}
 .infoCard p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .moreActions {
   position: relative;

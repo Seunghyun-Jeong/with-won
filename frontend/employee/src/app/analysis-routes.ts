@@ -36,6 +36,9 @@ export type CompactScreen = typeof compactScreens[number];
 export const dialogScreens = ["memo", "pdf", "transfer", "chat", "audio", "identity", "application", "discrepancy", "discrepancy-plain"] as const;
 export type DialogScreen = typeof dialogScreens[number];
 
+// 실제 모드에서는 이 화면들이 데모 원본이라 보여 주지 않고 사건 상세의 증빙 원본으로 보낸다.
+export const demoOriginalScreens: readonly string[] = dialogScreens.filter((screen) => !["memo", "discrepancy", "discrepancy-plain"].includes(screen));
+
 export function analysisHref(incidentId: string, screen: AnalysisScreen = "overview") {
   return `/incidents/${encodeURIComponent(incidentId)}/analysis/${screen}`;
 }
