@@ -3,7 +3,7 @@
 #
 #   GitHub 이 원본, GitLab 은 배포용 사본이다.
 #   GitHub 에서 이 파일은 아무 동작도 하지 않는다 (GitLab 만 읽음).
-#   GitHub main 이 GitLab main 으로 동기화되면 아래가 자동 실행된다.
+#   GitHub dev 가 GitLab main 으로 동기화되면(scripts/sync-withwon.sh) 아래가 자동 실행된다.
 #
 #   test     backend(Gradle + 임시 MySQL), customer(pnpm build), employee(npm build)
 #   quality  SonarQube (경고만, 배포는 막지 않음)
@@ -188,6 +188,10 @@ sonarqube:
         aws s3 cp sbom-$COMPONENT.cdx.json "$DEST/latest.cdx.json" --region $AWS_REGION
         echo "SBOM → $DEST/{$IMAGE_TAG,latest}.cdx.json"
       fi
+  # ECR 에 올렸으니 Runner 서버(툴 EC2)에 남길 필요 없음 → 디스크 아끼기 (실패해도 잡은 성공)
+  after_script:
+    - docker rmi "$ECR_REGISTRY/$IMAGE_PREFIX-$COMPONENT:$IMAGE_TAG" >/dev/null 2>&1 || true
+    - docker builder prune -af --filter until=1h >/dev/null 2>&1 || true
   artifacts:
     name: sbom-$COMPONENT
     paths:
