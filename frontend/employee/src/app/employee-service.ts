@@ -135,14 +135,20 @@ export function confirmTransactions(incidentId: string, body: { transactionIds: 
     });
 }
 
-export type Finding = { displayText: string; status: string; evidence: { quote: string; verified: boolean }[] };
+// 백엔드 AnalysisRows가 finding과 타임라인 evidenceData에 공통으로 넣는 근거 검증 결과
+export type EvidenceCheck = {
+  status: string; evidence: { quote: string; verified: boolean }[]; unknownLabels: string[]; unverifiedAmounts: string[];
+};
+export type Finding = EvidenceCheck & { displayText: string };
 export type IncidentAnalysis = {
   jobs: { jobId: number; jobType: string; evidenceVersionId: number | null; jobStatus: string; failureReason: string | null }[];
   versions: { analysisVersionId: number; versionNo: number; jobType: string; createdAt: string }[];
   summary: { analysisVersionId: number; data: { sentences: Finding[]; checks: Finding[] } } | null;
   events: {
     id: number; occurredAt: string | null; timePrecision: string | null; description: string;
-    excluded: boolean; sourceType: string; evidenceData: { status: string } | null;
+    excluded: boolean; sourceType: string;
+    // 담당자가 고치거나 추가한 행(EMPLOYEE)은 evidence만 있어서 나머지 필드가 없을 수 있다.
+    evidenceData: Partial<EvidenceCheck> | null;
   }[];
   discrepancies: {
     discrepancyId: string; aiValue: string; aiStatus: string; reviewStatus: string; confirmedValue: string | null; reason: string | null;
@@ -317,10 +323,7 @@ export function saveRefundResults(incidentId: string, body: {
 }
 
 export type CheckStatus = "APPLIES" | "NOT_APPLIES" | "NEEDS_CHECK";
-export type CheckItemReference = {
-  text: string; displayText: string; status: string; evidence: { quote: string; verified: boolean }[];
-  unknownLabels: string[]; unverifiedAmounts: string[];
-};
+export type CheckItemReference = Finding & { text: string };
 export type CheckItemLine = {
   itemCode: string; kind: string; scope: "INCIDENT" | "TX"; name: string; transactionId: number | null;
   incidentTransactionId: number | null; suggestedStatus: CheckStatus; employeeStatus: CheckStatus | null;
