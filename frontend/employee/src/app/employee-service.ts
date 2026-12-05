@@ -247,10 +247,25 @@ export function requestSimilarExplanation(incidentId: string) {
   return employeeRequest<{ jobId: number }>(`employee/incidents/${encodeURIComponent(incidentId)}/similar-cases/explanations`, { method: "POST" });
 }
 
-// 서류 종류 코드. 주인은 백엔드 domain.evidence.DocumentType이고 응답에 목록이 없어 사본을 둔다.
-export const documentTypes = [
-  "PRIVACY_CONSENT", "ID_CARD", "INCIDENT_CONFIRMATION", "TRANSFER_HISTORY", "RELIEF_APPLICATION", "PHOTO", "CALL_RECORDING", "TRANSCRIPT", "EVIDENCE",
-] as const;
+// 서류 종류 이름표. 주인은 백엔드 domain.evidence.DocumentType(label())이고 응답에 이름이 없어 사본을 둔다. 바꾸면 같이 고친다.
+const documentTypeLabels = {
+  PRIVACY_CONSENT: "개인정보 수집 동의서", ID_CARD: "신분증", INCIDENT_CONFIRMATION: "사건사고사실확인원", TRANSFER_HISTORY: "이체 내역 캡처",
+  RELIEF_APPLICATION: "피해구제신청서", PHOTO: "사진", CALL_RECORDING: "통화 녹음", TRANSCRIPT: "녹취록", EVIDENCE: "기타 증빙",
+} as const;
+export const documentTypes = Object.keys(documentTypeLabels) as (keyof typeof documentTypeLabels)[];
+// 표에 없는 코드는 빠진 것이 화면에서 드러나도록 코드 그대로 보인다.
+export function documentTypeLabel(code: string): string {
+  return (documentTypeLabels as Record<string, string>)[code] ?? code;
+}
+
+// 작업 종류 이름표. 주인은 백엔드 domain.ai.JobType이고 응답에 이름이 없어 사본을 둔다. 바꾸면 같이 고친다.
+const jobTypeLabels: Record<string, string> = {
+  READ: "서류 읽기", TIMELINE: "타임라인", SUMMARY: "사건 요약", DOC_CHECK: "서류 점검", TAGGING: "자율배상 점검 태깅",
+  CLASSIFY: "서류 분류", PRECHECK: "업로드 사전 점검", SIMILAR: "유사 사례 비교",
+};
+export function jobTypeLabel(code: string): string {
+  return jobTypeLabels[code] ?? code;
+}
 
 // 근거(evidence)는 보내지 않는다. 백엔드에서 선택 입력이고, 서류 줄 목록 API가 아직 없어 화면에서 고를 수 없다.
 export type TimelineEventInput = { occurredAt?: string; timePrecision: "MINUTE" | "DAY" | "UNKNOWN"; description: string };

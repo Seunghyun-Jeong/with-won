@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { analysisHref, analysisScreens, type AnalysisScreen } from "../../analysis-routes";
-import { employeeRequest, errorState, getEmployeeIncident, getIncidentAnalysis, type IncidentAnalysis } from "../../employee-service";
+import { documentTypeLabel, employeeRequest, errorState, getEmployeeIncident, getIncidentAnalysis, jobTypeLabel, type IncidentAnalysis } from "../../employee-service";
 import styles from "../../page.module.css";
 import { ActionLink, InfoCard, WorkspaceTitle } from "../workspace";
 import work from "../workspace.module.css";
@@ -16,7 +16,6 @@ export type ReviewData = {
   classifications: { evidenceFileId: number; suggestedType: string; reason: string | null; decided: boolean }[];
 };
 export const jobLabels: Record<string, string> = { QUEUED: "대기", RUNNING: "분석 중", DONE: "완료", FAILED: "실패" };
-export const jobTypeLabels: Record<string, string> = { TIMELINE: "타임라인", SUMMARY: "사건 요약", READ: "서류 읽기", DOC_CHECK: "서류 점검", TAGGING: "자율배상 점검 태깅" };
 
 // 분석 화면들이 같이 쓰는 로딩. reload를 부르면 다시 읽고, revision은 호출한 쪽이 함께 다시 읽을 자료의 기준이다.
 export function useAnalysisData(incidentId: string, enabled: boolean) {
@@ -77,15 +76,15 @@ export function LiveAnalysis({ incidentId, screen }: { incidentId: string; scree
         <section className={work.panel}>
           <h2>{screen === "history" ? "분석 버전" : "분석 상태"}</h2>
           {screen === "history" ? result.analysis.versions.map((version) => <InfoCard key={version.analysisVersionId}
-            label={`R-${String(version.versionNo).padStart(3, "0")} · ${version.jobType}`} description={version.createdAt.replace("T", " ")} />)
+            label={`R-${String(version.versionNo).padStart(3, "0")} · ${jobTypeLabel(version.jobType)}`} description={version.createdAt.replace("T", " ")} />)
             : result.analysis.jobs.map((job) => <div className={work.infoCard} key={job.jobId}>
-              <div className={css.rowBetween}><strong>{job.jobType} · {jobLabels[job.jobStatus] ?? job.jobStatus}</strong></div>
+              <div className={css.rowBetween}><strong>{jobTypeLabel(job.jobType)} · {jobLabels[job.jobStatus] ?? job.jobStatus}</strong></div>
               {job.failureReason && <p>{job.failureReason}</p>}
             </div>)}
         </section>
         <section className={work.panel}>
           <h2>증빙 자료</h2>
-          {result.documents.evidenceFiles.map((file) => <InfoCard key={file.evidenceFileId} label={file.documentType ?? "미분류 증빙"}
+          {result.documents.evidenceFiles.map((file) => <InfoCard key={file.evidenceFileId} label={file.documentType ? documentTypeLabel(file.documentType) : "미분류 증빙"}
             description={`증빙 버전 ${file.evidenceVersionId}`} />)}
         </section>
       </div>

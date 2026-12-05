@@ -3,13 +3,12 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  conflictMessage, EmployeeApiError, errorState, getIncidentAnalysis, saveReviewAction, type IncidentAnalysis,
+  conflictMessage, EmployeeApiError, errorState, getIncidentAnalysis, jobTypeLabel, saveReviewAction, type IncidentAnalysis,
 } from "../../employee-service";
 import styles from "../../page.module.css";
 import { dateTime } from "../supplement-ui/supplement-confirm";
 import work from "../workspace.module.css";
 import { NeedsCheckFindings, SummarySentences, TimelineList } from "./analysis-findings";
-import { jobTypeLabels } from "./live-analysis";
 import css from "./review.module.css";
 
 type Incident = { version: number; canEdit: boolean };
@@ -88,7 +87,7 @@ export function PendingChanges({ incidentId, changes, canEdit, busy, onReview, a
       const content = opened[change.changeId];
       return <div className={work.infoCard} key={change.changeId}>
         <div className={css.rowBetween}>
-          <strong>{jobTypeLabels[change.jobType] ?? change.jobType} · {dateTime(change.createdAt)}</strong>
+          <strong>{jobTypeLabel(change.jobType)} · {dateTime(change.createdAt)}</strong>
           <div className={css.smallActions}>
             {!autoOpen && <button className={styles.button} type="button" disabled={busy}
               onClick={() => void load(change.changeId, new AbortController().signal)}>내용 보기</button>}

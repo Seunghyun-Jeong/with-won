@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { downloadEvidence, EmployeeApiError, employeeRequest, errorState } from "../../employee-service";
+import { documentTypeLabel, downloadEvidence, EmployeeApiError, employeeRequest, errorState } from "../../employee-service";
 import type { ReviewData } from "../review-ui/live-analysis";
 import css from "../review-ui/review.module.css";
 import styles from "../../page.module.css";
@@ -74,7 +74,7 @@ function EvidenceDialog({ title, subtitle, footer, onClose, children }: {
 }
 
 function EvidenceModal({ incidentId, file, onClose }: { incidentId: string; file: EvidenceFile; onClose: () => void }) {
-  return <EvidenceDialog title={file.fileName} subtitle={file.documentType ?? "—"} footer="증빙자료 원본 열람" onClose={onClose}>
+  return <EvidenceDialog title={file.fileName} subtitle={file.documentType ? documentTypeLabel(file.documentType) : "—"} footer="증빙자료 원본 열람" onClose={onClose}>
     <section className={css.dialogPanel}><OriginalPane incidentId={incidentId} file={file} /></section>
   </EvidenceDialog>;
 }
@@ -106,7 +106,7 @@ export function LiveIdentityCompare({ incidentId, onClose }: { incidentId: strin
       {compareTypes.map((documentType) => {
         const file = latestOfType(files, documentType);
         return <section key={documentType} className={css.dialogPanel}>
-          <h2>{documentType}</h2>
+          <h2>{documentTypeLabel(documentType)}</h2>
           {file ? <><p>{file.fileName}</p><OriginalPane incidentId={incidentId} file={file} /></> : <p>제출되지 않은 서류입니다.</p>}
         </section>;
       })}
@@ -132,7 +132,7 @@ export function LiveEvidence({ incidentId }: { incidentId: string }) {
   return <>
     {files?.length ? files.map((file) => (
       <tr key={file.evidenceFileId}>
-        <th>{file.documentType ?? "—"}</th><td>{file.fileName}</td>
+        <th>{file.documentType ? documentTypeLabel(file.documentType) : "—"}</th><td>{file.fileName}</td>
         <td><button type="button" className={styles.button} onClick={() => setOpened(file)}>원본 보기</button></td>
       </tr>
     )) : <tr><td colSpan={3}>{files ? "표시할 증빙 자료가 없습니다." : "처리 중"}</td></tr>}
