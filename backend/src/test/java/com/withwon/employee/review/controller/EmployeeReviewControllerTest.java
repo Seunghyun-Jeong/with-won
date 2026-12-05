@@ -27,7 +27,9 @@ import com.withwon.domain.review.ReviewStateConflictException;
 import com.withwon.domain.review.ReviewTargetNotFoundException;
 import com.withwon.domain.review.ReviewType;
 import com.withwon.domain.timeline.TimePrecision;
+import com.withwon.employee.review.service.ApplicationConfirmService;
 import com.withwon.employee.review.service.EmployeeReviewService;
+import com.withwon.employee.review.service.NoteService;
 import com.withwon.employee.review.service.ReviewDataService;
 import com.withwon.integration.ai.dto.EvidenceReference;
 import java.time.LocalDateTime;
@@ -73,6 +75,10 @@ class EmployeeReviewControllerTest {
     private EmployeeReviewService service;
     @MockitoBean
     private ReviewDataService data;
+    @MockitoBean
+    private NoteService noteService;
+    @MockitoBean
+    private ApplicationConfirmService confirmService;
 
     @BeforeEach
     void tokens() {
