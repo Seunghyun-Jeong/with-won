@@ -116,12 +116,12 @@ class SimilarCaseFinderTest {
     }
 
     @Test
-    void 결정_값은_백엔드_값과_시드_값을_같은_뜻으로_읽고_모르는_값은_뺀다() {
+    void 결정_값은_Decision_상수로_읽고_모르는_값은_뺀다() {
         pool(List.of(
                         decision(11, 2, "APPROVE", "30", "[]"),
-                        decision(12, 3, "APPROVED", "40", "{}"),
+                        decision(12, 3, "APPROVE", "40", "{}"),
                         decision(13, 4, "REJECT", "0", "[]"),
-                        decision(14, 5, "REJECTED", "0", "{\"rejectKind\":\"EXCLUDED\"}"),
+                        decision(14, 5, "REJECT", "0", "{\"rejectKind\":\"EXCLUDED\"}"),
                         decision(15, 6, "SUBMIT_TO_FSS", null, null)),
                 Map.of(2L, tagging(200, 2), 3L, tagging(300, 3), 4L, tagging(400, 4), 5L, tagging(500, 5), 6L, tagging(600, 6)),
                 List.of());
@@ -137,10 +137,10 @@ class SimilarCaseFinderTest {
     @Test
     void 반려의_rate_0은_비율로_읽지_않고_rejectKind를_읽는다() {
         pool(List.of(
-                        decision(11, 2, "REJECTED", "0", "{\"rejectKind\":\"EXCLUDED\"}"),
-                        decision(12, 3, "REJECTED", "0", "{\"rejectKind\":\"GROSS_NEGLIGENCE\"}"),
+                        decision(11, 2, "REJECT", "0", "{\"rejectKind\":\"EXCLUDED\"}"),
+                        decision(12, 3, "REJECT", "0", "{\"rejectKind\":\"GROSS_NEGLIGENCE\"}"),
                         decision(13, 4, "REJECT", null, null),
-                        decision(14, 5, "REJECTED", "0", "{\"rejectKind\":null}")),
+                        decision(14, 5, "REJECT", "0", "{\"rejectKind\":null}")),
                 Map.of(2L, tagging(200, 2), 3L, tagging(300, 3), 4L, tagging(400, 4), 5L, tagging(500, 5)), List.of());
 
         var byIncident = finder.rank(CURRENT).orElseThrow().candidates().stream()

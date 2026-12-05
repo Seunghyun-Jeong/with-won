@@ -30,7 +30,7 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * 진짜 서류의 OCR 줄에서 정답과 같은 값이 나오는지 잰다. 두 자료 모두 저장소에 없는 로컬 전용이라 없으면 건너뛴다.
  * 김우리는 clovaTest가 만든 build/ocr-kim-woori와 정답.json, 과거 사건 25건은 seed/past-cases(신청서 33파일, 확인원 27파일)다.
- * 과거 사건의 알려진 실패(KNOWN_FAILURES)는 확인원 OCR이 숫자나 글자를 잘못 읽은 세 건이다. 규칙을 고쳐 이 목록이 달라지면 기대값을 같이 고친다.
+ * 과거 사건의 알려진 실패(KNOWN_FAILURES)는 OCR이나 PDF 텍스트 추출이 글을 잘못 내놓은 세 건이다. 규칙을 고쳐 이 목록이 달라지면 기대값을 같이 고친다.
  */
 class FormFieldExtractorSamplesTest {
 
@@ -38,12 +38,12 @@ class FormFieldExtractorSamplesTest {
     private static final Path PAST = Path.of("src/main/resources/seed/past-cases");
     private static final JsonMapper JSON = JsonMapper.shared();
 
-    // 모두 OCR이 숫자나 글자를 잘못 읽은 것이라 코드로 막을 수 없다.
+    // 읽기 단계가 글을 잘못 내놓은 것이라 값 뽑기 코드로 막을 수 없다(12-05 견본 표시를 뺀 서류로 다시 읽은 결과).
     private static final List<String> KNOWN_FAILURES = List.of(
-            // "1002"를 "10002"로 읽음
-            "PC06/02_사건사고사실확인원.pdf 확인원.피해자계좌: got=10002595633987 want=1002595633987",
-            // 이체 계좌 숫자를 잘못 읽음("994")
-            "PC13/02_사건사고사실확인원.pdf 확인원.이체묶음.계좌: got=false want=true",
+            // PDF 텍스트 레이어에서 PDFBox가 "합계 54,000,000원"을 "합계 5"와 "4,000,000원" 두 줄로 나눔(2쪽만)
+            "PC14/01_피해구제신청서_전자.pdf#2 신청서.거래.금액: got=4000000 want=54000000",
+            // 이체 계좌 "1000-4568-2006"을 "1000-44568-2006"으로 읽음
+            "PC18/02_사건사고사실확인원.pdf 확인원.이체묶음.계좌: got=false want=true",
             // "계좌(" 를 "계("로 읽어 피해자 계좌 줄을 못 찾음
             "PC19/02_사건사고사실확인원_촬영본.jpg 확인원.피해자계좌: got=null want=1002480852249");
 
@@ -202,7 +202,7 @@ class FormFieldExtractorSamplesTest {
     }
 
     @Test
-    void 과거_사건_25건에서_알려진_오인식_세_건_말고_정답과_같은_값을_뽑는다() throws IOException {
+    void 과거_사건_25건에서_알려진_읽기_오류_세_건_말고_정답과_같은_값을_뽑는다() throws IOException {
         assumeTrue(Files.exists(PAST.resolve("cases.json")), "과거 사건 시드(로컬 전용)가 없어 건너뜀");
         Grade grade = new Grade();
         int forms = 0;
