@@ -1,5 +1,5 @@
-import { notFound } from "next/navigation";
-import { analysisScreens, compactScreens, dialogScreens, type AnalysisScreen, type CompactScreen, type DialogScreen } from "../../../../analysis-routes";
+import { notFound, redirect } from "next/navigation";
+import { analysisScreens, compactScreens, demoOriginalScreens, dialogScreens, type AnalysisScreen, type CompactScreen, type DialogScreen } from "../../../../analysis-routes";
 import { isDemo } from "../../../../employee-service";
 import styles from "../../../../page.module.css";
 import { IncidentDetail } from "../../incident-detail";
@@ -22,6 +22,7 @@ export default async function EmployeeAnalysisPage({ params, searchParams }: Pag
   const { incidentId, screen: slug } = await params;
   if (!Object.hasOwn(analysisScreens, slug)) notFound();
   const screen = slug as AnalysisScreen;
+  if (!isDemo && demoOriginalScreens.includes(screen)) redirect(`/incidents/${encodeURIComponent(incidentId)}#evidence`);
   if (!isDemo && screen === "reanalysis") return <LiveReanalysis incidentId={incidentId} />;
   if (!isDemo && timelineScreens.includes(screen)) return <LiveTimelineEdit incidentId={incidentId} />;
   if (!isDemo && classificationScreens.includes(screen)) return <LiveClassification incidentId={incidentId} />;

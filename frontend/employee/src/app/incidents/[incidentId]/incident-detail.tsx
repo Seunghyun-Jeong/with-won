@@ -24,7 +24,7 @@ import { LiveCaseNotes } from "../review-ui/live-case-notes";
 import { EvidenceList, NextCaseAction } from "../review-ui/incident-workbench";
 import work from "../workspace.module.css";
 import detail from "./page.module.css";
-import { LiveEvidence } from "./live-evidence";
+import { LiveEvidence, LiveIdentityCompare } from "./live-evidence";
 import { formatWon } from "../damage-review-ui/damage-transactions";
 import { ConfirmedDamageAmount } from "../damage-review-ui/confirmed-damage-amount";
 import { RefundStatus } from "../refund-review-ui/refund-status";
@@ -86,6 +86,7 @@ export function IncidentDetail({ incidentId, reviewBackground = false, reportVer
     ?? demoRowsForView("mine", assignedIds).find(({ id }) => id === incidentId) : undefined;
   const example = isDemo && incidentId === "125";
   const live = useEmployeeIncident(incidentId);
+  const [identityOpen, setIdentityOpen] = useState(false);
   const { analysis, failed } = useIncidentAnalysis(incidentId);
   const applicationLabel = (type: "REFUND" | "COMPENSATION") =>
     applicationStatusLabel(live?.applications?.find(({ applicationType }) => applicationType === type)?.status);
@@ -143,7 +144,8 @@ export function IncidentDetail({ incidentId, reviewBackground = false, reportVer
               <MoreActions label="증빙 작업">
                 <TextLink href={href("560:1087")}>은행 보안 기록</TextLink>
                 <TextLink href={href("560:1017")}>증빙 분류 수정</TextLink>
-                <TextLink href={href("287:8")}>신분증 대조</TextLink>
+                {isDemo ? <TextLink href={href("287:8")}>신분증 대조</TextLink>
+                  : <button type="button" className={work.textLink} onClick={() => setIdentityOpen(true)}>신분증 대조</button>}
               </MoreActions>
             </header>
             {example ? <EvidenceList incidentId={incidentId} /> : <table>
@@ -187,6 +189,7 @@ export function IncidentDetail({ incidentId, reviewBackground = false, reportVer
         </div>
       </div>
       {reportVersions}
+      {!isDemo && identityOpen && <LiveIdentityCompare incidentId={incidentId} onClose={() => setIdentityOpen(false)} />}
     </main>
   );
 }

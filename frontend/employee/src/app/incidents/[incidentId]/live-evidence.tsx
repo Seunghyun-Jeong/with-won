@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { downloadEvidence, EmployeeApiError, employeeRequest, errorState } from "../../employee-service";
 import type { ReviewData } from "../review-ui/live-analysis";
@@ -20,17 +20,11 @@ function OriginalView({ original, file }: { original: Original; file: EvidenceFi
   return <p>이 형식은 화면에서 볼 수 없습니다. <a href={original.url} download={file.fileName}>내려받기</a></p>;
 }
 
-function EvidenceModal({ incidentId, file, onClose }: { incidentId: string; file: EvidenceFile; onClose: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
+// 파일 하나의 원본을 받아 보여 준다. 증빙 표의 원본 보기와 신분증 대조가 같이 쓴다.
+function OriginalPane({ incidentId, file }: { incidentId: string; file: EvidenceFile }) {
   const router = useRouter();
   const [original, setOriginal] = useState<Original>();
   const [error, setError] = useState<string>();
-
-  useEffect(() => {
-    const dialog = ref.current;
-    dialog?.showModal();
-    return () => dialog?.close();
-  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -52,19 +46,72 @@ function EvidenceModal({ incidentId, file, onClose }: { incidentId: string; file
     };
   }, [incidentId, file, router]);
 
+  return error ? <p role="alert">{error}</p>
+    : original ? <OriginalView original={original} file={file} />
+      : <p role="status">원본을 불러오는 중입니다.</p>;
+}
+
+function EvidenceDialog({ title, subtitle, footer, onClose, children }: {
+  title: string; subtitle?: string; footer: string; onClose: () => void; children: ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = ref.current;
+    dialog?.showModal();
+    return () => dialog?.close();
+  }, []);
+
   return <dialog ref={ref} className={`${css.dialog} ${css.dialogWide}`} aria-labelledby="evidence-dialog-title"
     onCancel={(event) => { event.preventDefault(); onClose(); }}>
     <header className={css.dialogHeader}>
-      <div><div><h1 id="evidence-dialog-title">{file.fileName}</h1><p>{file.documentType ?? "—"}</p></div></div>
+      <div><div><h1 id="evidence-dialog-title">{title}</h1>{subtitle && <p>{subtitle}</p>}</div></div>
       <button type="button" className={styles.button} onClick={onClose}>닫기</button>
     </header>
-    <section className={css.dialogPanel}>
-      {error ? <p role="alert">{error}</p>
-        : original ? <OriginalView original={original} file={file} />
-          : <p role="status">원본을 불러오는 중입니다.</p>}
-    </section>
-    <footer className={css.dialogFooter}><p>증빙자료 원본 열람</p></footer>
+    {children}
+    <footer className={css.dialogFooter}><p>{footer}</p></footer>
   </dialog>;
+}
+
+function EvidenceModal({ incidentId, file, onClose }: { incidentId: string; file: EvidenceFile; onClose: () => void }) {
+  return <EvidenceDialog title={file.fileName} subtitle={file.documentType ?? "—"} footer="증빙자료 원본 열람" onClose={onClose}>
+    <section className={css.dialogPanel}><OriginalPane incidentId={incidentId} file={file} /></section>
+  </EvidenceDialog>;
+}
+
+const compareTypes = ["ID_CARD", "RELIEF_APPLICATION"];
+
+// 같은 종류가 여러 개면 evidenceFileId가 가장 큰(가장 최근) 파일을 쓴다.
+function latestOfType(files: EvidenceFile[], documentType: string) {
+  return files.filter((file) => file.documentType === documentType)
+    .reduce<EvidenceFile | undefined>((latest, file) => !latest || file.evidenceFileId > latest.evidenceFileId ? file : latest, undefined);
+}
+
+export function LiveIdentityCompare({ incidentId, onClose }: { incidentId: string; onClose: () => void }) {
+  const [files, setFiles] = useState<EvidenceFile[]>();
+  const router = useRouter();
+  useEffect(() => {
+    const controller = new AbortController();
+    employeeRequest<Pick<ReviewData, "evidenceFiles">>(
+      `employee/incidents/${encodeURIComponent(incidentId)}/review-data`, { signal: controller.signal },
+    ).then(({ evidenceFiles }) => setFiles(evidenceFiles))
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        router.replace(`/incidents/status?state=${errorState(error)}`);
+      });
+    return () => controller.abort();
+  }, [incidentId, router]);
+  return <EvidenceDialog title="신분증 대조" footer="증빙자료 원본 열람" onClose={onClose}>
+    {files ? <div className={css.compareGrid}>
+      {compareTypes.map((documentType) => {
+        const file = latestOfType(files, documentType);
+        return <section key={documentType} className={css.dialogPanel}>
+          <h2>{documentType}</h2>
+          {file ? <><p>{file.fileName}</p><OriginalPane incidentId={incidentId} file={file} /></> : <p>제출되지 않은 서류입니다.</p>}
+        </section>;
+      })}
+    </div> : <section className={css.dialogPanel}><p role="status">서류 목록을 불러오는 중입니다.</p></section>}
+  </EvidenceDialog>;
 }
 
 export function LiveEvidence({ incidentId }: { incidentId: string }) {
