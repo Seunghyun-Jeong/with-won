@@ -108,6 +108,10 @@ public class Decision {
         return application;
     }
 
+    public CompensationCalculation getCalculation() {
+        return calculation;
+    }
+
     public Long getPreviousDecisionId() {
         return previousDecisionId;
     }

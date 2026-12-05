@@ -2,6 +2,9 @@ package com.withwon.integration.ai.service;
 
 import com.withwon.domain.ai.JobType;
 import com.withwon.global.util.Hashes;
+import com.withwon.integration.ai.dto.SimilarInput;
+import com.withwon.integration.ai.dto.SimilarInputs;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -60,6 +63,21 @@ final class JobKeys {
             List<String> documentKeys) {
         return Hashes.sha256(type.name() + "\n" + inputVersion + "\n" + model + "\n" + orderVersion + "\n"
                 + String.join("\n", documentKeys));
+    }
+
+    /**
+     * 비교 설명 작업(SIMILAR)의 fingerprint. LLM에 가는 입력이 같으면 같도록, 프롬프트 버전, 모델, 현재 사건과 상위 사례의 (사건, 태깅 결과 버전, 요약 결과 버전, 결정)으로 만든다.
+     * 상위 사례의 순서도 사례 번호가 되므로 그대로 잇는다. request_key는 analysisKey를 같이 쓴다(SIMILAR: 8자 + 사건 id + : + 해시 64자).
+     */
+    static String similarFingerprint(String promptVersion, String model, SimilarInputs inputs) {
+        StringBuilder sb = new StringBuilder("SIMILAR\n").append(promptVersion).append('\n').append(model);
+        List<SimilarInput> all = new ArrayList<>(List.of(inputs.current()));
+        all.addAll(inputs.cases());
+        for (SimilarInput input : all) {
+            sb.append('\n').append(input.incidentId()).append(':').append(input.taggingVersionId()).append(':')
+                    .append(input.summaryVersionId()).append(':').append(input.decisionId());
+        }
+        return Hashes.sha256(sb.toString());
     }
 
     /** request_key는 100자 안이어야 한다(종류 이름 + : + 사건 번호 + : + fingerprint 64자, 가장 긴 DOC_CHECK도 94자). */

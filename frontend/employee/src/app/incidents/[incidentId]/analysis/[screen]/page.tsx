@@ -11,6 +11,7 @@ import { Reanalysis } from "../../../review-ui/reanalysis";
 import { LiveAnalysis } from "../../../review-ui/live-analysis";
 import { LiveApproval } from "../../../review-ui/live-approval";
 import { LiveReanalysis } from "../../../review-ui/live-reanalysis";
+import { LiveSimilarCases } from "../../../review-ui/live-similar";
 import { LiveClassification, LiveDiscrepancy, LiveTimelineEdit } from "../../../review-ui/live-review-actions";
 import { ActionLink, WorkspaceTitle } from "../../../workspace";
 import work from "../../../workspace.module.css";
@@ -26,6 +27,7 @@ export default async function EmployeeAnalysisPage({ params, searchParams }: Pag
   if (!isDemo && demoOriginalScreens.includes(screen)) redirect(`/incidents/${encodeURIComponent(incidentId)}#evidence`);
   if (!isDemo && screen === "reanalysis") return <LiveReanalysis incidentId={incidentId} />;
   if (!isDemo && screen === "approval") return <LiveApproval incidentId={incidentId} />;
+  if (!isDemo && screen === "similar") return <LiveSimilarCases incidentId={incidentId} />;
   if (!isDemo && timelineScreens.includes(screen)) return <LiveTimelineEdit incidentId={incidentId} />;
   if (!isDemo && classificationScreens.includes(screen)) return <LiveClassification incidentId={incidentId} />;
   if (!isDemo && discrepancyScreens.includes(screen)) return <LiveDiscrepancy incidentId={incidentId} />;

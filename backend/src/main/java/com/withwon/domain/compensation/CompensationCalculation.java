@@ -119,6 +119,10 @@ public class CompensationCalculation {
         return compensationAmount;
     }
 
+    public String getCalculationData() {
+        return calculationData;
+    }
+
     public String getPolicyVersion() {
         return policyVersion;
     }

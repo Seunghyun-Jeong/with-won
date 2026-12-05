@@ -247,10 +247,42 @@ public class AnalysisQueryService {
      */
     @Transactional(readOnly = true)
     public List<com.withwon.integration.ai.dto.TagItem> tags(long incidentId) {
-        List<Long> doneIds = jobs.findAllByIncidentIdAndJobTypeAndStatusOrderByIdAsc(incidentId, JobType.TAGGING, JobStatus.DONE)
-                .stream().map(AiJob::getId).toList();
-        return analyses.findAllByAiJobIdIn(doneIds).stream().max(Comparator.comparing(AiAnalysisVersion::getAiJobId))
-                .map(row -> AnalysisRows.tags(row.getAnalysisData())).orElse(List.of());
+        AiAnalysisVersion row = taggingRows(List.of(incidentId)).get(incidentId);
+        return row == null ? List.of() : AnalysisRows.tags(row.getAnalysisData());
+    }
+
+    /**
+     * 사건마다 태깅 결과 행(성공한 가장 최근 작업의 것, {@link #tags}와 같은 규칙). 비슷한 사례 비교가 여러 사건을 한 번에 본다.
+     * 태깅 결과가 없는 사건은 키가 없다. 결과가 있는데 태그가 0개인 사건과 가르려고 tags와 따로 행을 준다.
+     */
+    @Transactional(readOnly = true)
+    public Map<Long, AiAnalysisVersion> taggingRows(Collection<Long> incidentIds) {
+        List<Long> doneIds = jobs.findAllByIncidentIdInAndJobTypeIn(incidentIds, List.of(JobType.TAGGING)).stream()
+                .filter(j -> j.getStatus() == JobStatus.DONE).map(AiJob::getId).toList();
+        return analyses.findAllByAiJobIdIn(doneIds).stream()
+                .collect(Collectors.toMap(AiAnalysisVersion::getIncidentId, Function.identity(),
+                        (a, b) -> a.getAiJobId() > b.getAiJobId() ? a : b));
+    }
+
+    /** 비교 설명(SIMILAR)의 가장 최근 작업과, 그 작업이 끝났으면 결과 행(DONE이 아니면 null) */
+    public record SimilarExplained(AiJob job, AiAnalysisVersion version) {
+    }
+
+    /**
+     * 사건의 가장 최근 비교 설명 작업. 반영된 버전 규칙도 승인도 없다(담당자가 요청한 참고 자료라 변경안(AI_CHANGE)이 아니다).
+     * 작업이 없으면 비어 있다. 작업이 실패해도 이전 성공 결과는 주지 않는다(입력이 다른 결과를 현재 것으로 보이지 않게).
+     */
+    @Transactional(readOnly = true)
+    public Optional<SimilarExplained> latestSimilar(long incidentId) {
+        AiJob job = latest(jobs.findAllByIncidentIdAndJobTypeIn(incidentId, List.of(JobType.SIMILAR)));
+        if (job == null) {
+            return Optional.empty();
+        }
+        AiAnalysisVersion row = job.getStatus() == JobStatus.DONE
+                ? analyses.findAllByAiJobIdIn(List.of(job.getId())).stream().findFirst()
+                        .orElseThrow(() -> new IllegalStateException("DONE인 비교 설명 작업 " + job.getId() + "의 결과 행이 없음"))
+                : null;
+        return Optional.of(new SimilarExplained(job, row));
     }
 
     /** jobs는 사건의 서류 점검 작업 전부, rows는 그중 DONE 작업의 결과 행이다. DB 없이 도는 순수 함수다. */
