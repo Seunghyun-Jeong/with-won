@@ -129,12 +129,13 @@ public interface TransactionRepository extends JpaRepository<BankTransaction, Lo
     List<OutgoingTransactionProjection> findSelectedOutgoing(@Param("incidentId") Long incidentId);
 
     /**
-     * 사건별 피해금액(고른 출금 거래 금액 합). 고른 거래의 정의(REJECTED 제외, 출금만)는 {@link #findSelectedOutgoing}과 같다.
+     * 사건별 피해금액(고른 출금 거래 금액 합)과 거래 수. 고른 거래의 정의(REJECTED 제외, 출금만)는 {@link #findSelectedOutgoing}과 같다.
      * 한쪽을 고치면 다른 쪽도 고쳐야 한다. 고른 거래가 없는 사건은 행이 없다.
      */
     @Query(value = """
             SELECT it.incident_id AS incidentId,
-                   SUM(t.amount) AS totalAmount
+                   SUM(t.amount) AS totalAmount,
+                   COUNT(*) AS transactionCount
             FROM incident_transactions it
             JOIN transactions t ON t.id = it.transaction_id
             WHERE it.incident_id IN (:incidentIds)

@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.withwon.domain.ai.JobType;
 import com.withwon.global.util.Hashes;
+import com.withwon.integration.ai.dto.SimilarInput;
+import com.withwon.integration.ai.dto.SimilarInputs;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -90,5 +92,38 @@ class JobKeysTest {
         String key = JobKeys.classifyKey(Long.MAX_VALUE, JobKeys.classifyFingerprint("v", "a".repeat(64)));
 
         assertThat(key).hasSizeLessThanOrEqualTo(100).doesNotStartWith(JobKeys.READ_KEY_PREFIX);
+    }
+
+    private static SimilarInputs similar(long currentTag, long topCase, long topDecision) {
+        return new SimilarInputs(new SimilarInput(1, currentTag, 11, null), List.of(
+                new SimilarInput(topCase, 21, 22, topDecision), new SimilarInput(3, 31, 32, 33L), new SimilarInput(4, 41, 42, 43L)));
+    }
+
+    @Test
+    void 비교_설명_request_key는_입력이_같으면_같고_상위_사례나_결과_버전이_바뀌면_달라진다() {
+        String base = JobKeys.similarFingerprint("similar-v1", "m1", similar(10, 2, 23));
+
+        assertThat(JobKeys.similarFingerprint("similar-v1", "m1", similar(10, 2, 23))).isEqualTo(base).hasSize(64);
+        assertThat(JobKeys.similarFingerprint("similar-v2", "m1", similar(10, 2, 23))).isNotEqualTo(base);
+        assertThat(JobKeys.similarFingerprint("similar-v1", "m2", similar(10, 2, 23))).isNotEqualTo(base);
+        assertThat(JobKeys.similarFingerprint("similar-v1", "m1", similar(11, 2, 23))).isNotEqualTo(base);
+        assertThat(JobKeys.similarFingerprint("similar-v1", "m1", similar(10, 5, 23))).isNotEqualTo(base);
+        assertThat(JobKeys.similarFingerprint("similar-v1", "m1", similar(10, 2, 24))).isNotEqualTo(base);
+    }
+
+    @Test
+    void 비교_설명_상위_사례의_순서가_바뀌면_사례_번호가_달라져_키도_달라진다() {
+        SimilarInputs a = similar(10, 2, 23);
+        SimilarInputs swapped = new SimilarInputs(a.current(), List.of(a.cases().get(1), a.cases().get(0), a.cases().get(2)));
+
+        assertThat(JobKeys.similarFingerprint("similar-v1", "m1", swapped))
+                .isNotEqualTo(JobKeys.similarFingerprint("similar-v1", "m1", a));
+    }
+
+    @Test
+    void 비교_설명_request_key는_100자_안이고_분석_작업_키와_겹치지_않는다() {
+        String key = JobKeys.analysisKey(JobType.SIMILAR, Long.MAX_VALUE, JobKeys.similarFingerprint("similar-v1", "m1", similar(10, 2, 23)));
+
+        assertThat(key).startsWith("SIMILAR:").hasSizeLessThanOrEqualTo(100);
     }
 }

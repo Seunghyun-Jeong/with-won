@@ -7,4 +7,6 @@ public interface IncidentDamageProjection {
     Long getIncidentId();
 
     BigDecimal getTotalAmount();
+
+    Long getTransactionCount();
 }

@@ -12,6 +12,9 @@ import com.withwon.integration.ai.dto.Evidence;
 import com.withwon.integration.ai.dto.EvidenceRef;
 import com.withwon.integration.ai.dto.EvidenceStatus;
 import com.withwon.integration.ai.dto.FindingText;
+import com.withwon.integration.ai.dto.SimilarInput;
+import com.withwon.integration.ai.dto.SimilarInputs;
+import com.withwon.integration.ai.dto.SimilarResult;
 import com.withwon.integration.ai.dto.SummaryCheck;
 import com.withwon.integration.ai.dto.SummaryResult;
 import com.withwon.integration.ai.dto.TagItem;
@@ -22,8 +25,10 @@ import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -201,6 +206,77 @@ final class AnalysisRows {
                                 t.path("unknownLabels").valueStream().map(JsonNode::stringValue).toList(),
                                 t.path("unverifiedAmounts").valueStream().map(JsonNode::stringValue).toList())))
                 .toList();
+    }
+
+    /** 태깅 결과(TAGGING analysis_data)의 서로 다른 항목 코드. 근거를 하나도 확인하지 못한(NO_EVIDENCE) 태그는 TaggingService가 못 찾은 것으로 치므로 뺀다. */
+    static Set<String> tagCodes(String analysisData) {
+        Set<String> codes = new LinkedHashSet<>();
+        for (JsonNode t : JSON.readTree(analysisData).path("tags")) {
+            if (!EvidenceStatus.NO_EVIDENCE.name().equals(t.path("status").stringValue())) {
+                codes.add(t.path("itemCode").stringValue());
+            }
+        }
+        return codes;
+    }
+
+    /** 요약 결과(SUMMARY analysis_data)의 문장 글. LLM이 쓴 그대로이고 가명 라벨이 들어 있다(실제 값으로 바꾼 displayText가 아니다). */
+    static List<String> summaryTexts(String analysisData) {
+        return JSON.readTree(analysisData).path("sentences").valueStream().map(s -> s.path("text").stringValue()).toList();
+    }
+
+    /** 비교 설명 작업(SIMILAR) request_data: {"current":{...},"cases":[{...},...]} */
+    static String similarRequestData(SimilarInputs inputs) {
+        return JSON.writeValueAsString(inputs);
+    }
+
+    static SimilarInputs similarInputs(String requestData) {
+        JsonNode root = JSON.readTree(requestData);
+        return new SimilarInputs(similarInput(root.path("current")), root.path("cases").valueStream().map(AnalysisRows::similarInput).toList());
+    }
+
+    private static SimilarInput similarInput(JsonNode n) {
+        return new SimilarInput(n.path("incidentId").longValue(), n.path("taggingVersionId").longValue(),
+                n.path("summaryVersionId").longValue(), n.path("decisionId").isNumber() ? n.path("decisionId").longValue() : null);
+    }
+
+    /**
+     * 비교 설명 결과. 사례마다 commonPoints, differences가 finding 필드 그대로이고, 근거는 서류 줄이 아니라 요약 문장을 가리키므로
+     * (서류 버전, seq) 대신 (사건 구분 caseNo, 그 사건 요약의 문장 번호 sentenceNo)로 저장한다. caseNo 0은 현재 사건이다.
+     * 입력(inputs)은 어느 사건과 어느 결과로 만든 설명인지 남긴다.
+     */
+    static String similarData(String promptVersion, String model, SimilarInputs inputs, SimilarResult result) {
+        Map<String, Object> data = head(JobType.SIMILAR, promptVersion, model, List.of());
+        data.put("inputs", inputs);
+        data.put("cases", result.cases().stream().map(c -> {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("caseNo", c.caseNo());
+            item.put("commonPoints", c.commonPoints().stream().map(f -> similarFinding(f, result.sentences())).toList());
+            item.put("differences", c.differences().stream().map(f -> similarFinding(f, result.sentences())).toList());
+            return item;
+        }).toList());
+        return JSON.writeValueAsString(data);
+    }
+
+    private static Map<String, Object> similarFinding(FindingText f, List<SimilarResult.SentenceRef> sentences) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("text", f.text());
+        data.put("displayText", f.displayText());
+        data.put("status", f.status().name());
+        data.put("evidence", f.evidence().stream().map(e -> {
+            SimilarResult.SentenceRef ref = e.fragmentId() == null || e.fragmentId() < 1 || e.fragmentId() > sentences.size()
+                    ? null : sentences.get(e.fragmentId().intValue() - 1);
+            Map<String, Object> ev = new LinkedHashMap<>();
+            ev.put("evidenceVersionId", null);
+            ev.put("seq", null);
+            ev.put("caseNo", ref == null ? null : ref.caseNo());
+            ev.put("sentenceNo", ref == null ? null : ref.sentenceNo());
+            ev.put("quote", e.quote());
+            ev.put("verified", e.verified());
+            return ev;
+        }).toList());
+        data.put("unknownLabels", f.unknownLabels());
+        data.put("unverifiedAmounts", f.unverifiedAmounts());
+        return data;
     }
 
     /** 서류 점검 결과(DOC_CHECK analysis_data)의 documents[]. 서류 점검 결과 JSON 모양은 {@link #docCheckData}가 쓴다. */

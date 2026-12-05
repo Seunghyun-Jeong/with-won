@@ -19,6 +19,7 @@ import com.withwon.domain.ai.JobError;
 import com.withwon.domain.ai.JobStatus;
 import com.withwon.domain.ai.JobType;
 import com.withwon.domain.ai.MaskingStatus;
+import com.withwon.domain.ai.SimilarCaseUnavailableException;
 import com.withwon.domain.application.ConsentType;
 import com.withwon.domain.evidence.DocumentType;
 import com.withwon.domain.evidence.EvidenceFile;
@@ -39,11 +40,15 @@ import com.withwon.integration.ai.client.TransientCallException;
 import com.withwon.integration.ai.dto.LlmCall;
 import com.withwon.integration.ai.dto.LlmFailure;
 import com.withwon.integration.ai.dto.MaskInput;
+import com.withwon.integration.ai.dto.MaskKnown;
 import com.withwon.integration.ai.dto.MaskLabel;
 import com.withwon.integration.ai.dto.MaskResult;
 import com.withwon.integration.ai.dto.PrecheckAppInput;
 import com.withwon.integration.ai.dto.ReadLine;
 import com.withwon.integration.ai.dto.ReadResult;
+import com.withwon.integration.ai.dto.SimilarInput;
+import com.withwon.integration.ai.dto.SimilarInputs;
+import com.withwon.integration.ai.dto.SimilarResult;
 import com.withwon.integration.ai.service.AnalysisRows.FragmentRef;
 import java.io.IOException;
 import java.time.Duration;
@@ -107,6 +112,9 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <p>LLM 입력은 masked_chunks만 읽어 만든다. 원문(extracted_chunks)이 LLM 쪽 코드로 갈 길이 구조적으로 없게 한 것이다.
  *
+ * <p>비슷한 사례 비교 설명(SIMILAR)은 담당자가 화면에서 요청할 때만 만들어(createSimilarJob) 분석 넷, 재분석과 따로 돈다. 입력은 요청 시점의 상위 3건이고
+ * request_data에 사건과 결과 버전, 결정 id만 두어 돌 때 저장된 결과를 다시 읽는다. 결과 조회(EMP-05)의 종류별 목록은 ANALYSIS_TYPES, RESULT_TYPES로 찾아 SIMILAR가 섞이지 않는다.
+ *
  * <p>일시적 실패(TransientCallException: CLOVA, LLM의 시간 초과, 호출 한도 초과, 서버 오류)는 RetryPolicy 횟수까지 다시 시도한다(직원-8).
  * 워커가 하나라 안에서 sleep하면 30초 동안 다른 사건을 못 돌므로, 작업을 QUEUED로 되돌리고 다른 작업을 먼저 처리한다. 다음 시도 시각은
  * 컬럼이 없어 finished_at(이 시도가 끝난 시각)부터 간격을 센다. 형식 오류, 거절, 지원하지 않는 파일, 글자 0개는 다시 하지 않는다.
@@ -146,6 +154,8 @@ public class AiJobService {
     private final SummaryService summary;
     private final DocCheckService docCheck;
     private final TaggingService tagging;
+    private final SimilarCaseService similar;
+    private final SimilarCaseFinder similarFinder;
     private final ClassifyService classifier;
     private final UploadPrecheckService prechecker;
     private final TransactionRepository transactions;
@@ -157,7 +167,7 @@ public class AiJobService {
             IncidentRepository incidents, AiAnalysisVersionRepository analyses, TimelineEventRepository timelineEvents,
             EvidenceStorage storage, ReadService reader, MaskService masker, CaseKnownReader knownReader,
             MaskLabelStore labelStore, TimelineService timeline, SummaryService summary, DocCheckService docCheck,
-            TaggingService tagging, ClassifyService classifier, UploadPrecheckService prechecker, TransactionRepository transactions,
+            TaggingService tagging, SimilarCaseService similar, SimilarCaseFinder similarFinder, ClassifyService classifier, UploadPrecheckService prechecker, TransactionRepository transactions,
             TransactionTemplate tx, LlmClient llm,
             @Value("${withwon.ai.job-queue.retry-delays}") List<Duration> retryDelays) {
         this.jobs = jobs;
@@ -175,6 +185,8 @@ public class AiJobService {
         this.summary = summary;
         this.docCheck = docCheck;
         this.tagging = tagging;
+        this.similar = similar;
+        this.similarFinder = similarFinder;
         this.classifier = classifier;
         this.prechecker = prechecker;
         this.transactions = transactions;
@@ -315,6 +327,37 @@ public class AiJobService {
         return selection;
     }
 
+    /**
+     * 담당자가 화면에서 요청한 비슷한 사례 AI 설명 작업(SIMILAR)을 만든다. 담당자 확인은 호출하는 쪽이 먼저 한다. 처리는 다음 runOnce가 한다.
+     * 입력은 요청한 시점의 상위 3건이고(SimilarCaseFinder), request_key는 그 입력으로 만든다(similarRequestKey). 같은 키의 작업이 있으면 새로 만들지 않고
+     * 그 작업을 돌려준다(성공이면 결과를 다시 쓰고, 실패면 기존 재시도 규칙 retryFailed로 담당자가 다시 돌린다). 입력이 같은 요청이 곧 같은 요청이라
+     * 재분석(EMP-06)과 달리 Idempotency-Key를 받지 않는다. 현재 사건의 태깅 결과가 없거나 비교할 사례가 없으면 SimilarCaseUnavailableException(409)이다.
+     */
+    public AiJob createSimilarJob(long employeeId, long incidentId) {
+        SimilarCaseFinder.Ranking ranking = similarFinder.rank(incidentId)
+                .orElseThrow(() -> new SimilarCaseUnavailableException("현재 사건의 태깅 결과가 아직 없어 AI 비교 설명을 만들 수 없습니다."));
+        SimilarInputs inputs = similarFinder.inputs(ranking);
+        String fingerprint = JobKeys.similarFingerprint(SimilarCaseService.PROMPT_VERSION, llm.model(), inputs);
+        String key = JobKeys.analysisKey(JobType.SIMILAR, incidentId, fingerprint);
+        AiJob existing = jobs.findByRequestKey(key).orElse(null);
+        if (existing != null) {
+            return existing;
+        }
+        String requestData = AnalysisRows.similarRequestData(inputs);
+        try {
+            return tx.execute(status -> jobs.save(new AiJob(incidentId, JobType.SIMILAR, fingerprint, key, requestData,
+                    Hashes.sha256(requestData), employeeId)));
+        } catch (DataIntegrityViolationException e) {
+            return jobs.findByRequestKey(key).orElseThrow(() -> e);
+        }
+    }
+
+    /** 지금 상위 3건으로 만들 비교 설명 작업의 request_key. 가장 최근 작업의 키와 다르면 그 결과는 지난 입력으로 만든 것이다(outdated). */
+    public String similarRequestKey(long incidentId, SimilarInputs inputs) {
+        return JobKeys.analysisKey(JobType.SIMILAR, incidentId,
+                JobKeys.similarFingerprint(SimilarCaseService.PROMPT_VERSION, llm.model(), inputs));
+    }
+
     // 직원-23이 "전" 버전으로 쓰므로 같은 사건의 같은 종류 결과여야 한다.
     private boolean isResultOfType(long analysisVersionId, long incidentId, JobType type) {
         return analyses.findById(analysisVersionId)
@@ -368,6 +411,7 @@ public class AiJobService {
                 case READ -> read(job);
                 case CLASSIFY -> classify(job);
                 case PRECHECK -> precheck(job);
+                case SIMILAR -> similar(job);
                 default -> runAnalysis(job);
             }
         } catch (RuntimeException e) {
@@ -736,7 +780,7 @@ public class AiJobService {
             case SUMMARY -> SummaryService.PROMPT_VERSION;
             case DOC_CHECK -> DocCheckService.PROMPT_VERSION;
             case TAGGING -> TaggingService.PROMPT_VERSION + "\n" + TaggingService.itemList(CheckItems.TAG_TARGETS);
-            case READ, CLASSIFY, PRECHECK -> throw new IllegalArgumentException("분석 작업이 아님: " + type);
+            case READ, CLASSIFY, PRECHECK, SIMILAR -> throw new IllegalArgumentException("분석 작업이 아님: " + type);
         };
     }
 
@@ -863,6 +907,52 @@ public class AiJobService {
 
         Outcome outcome = analyze(job.getJobType(), input, evidenceVersionIds, table, labels, maskedInstruction);
         finishLlm(job, outcome, table, input.maskingStatus());
+    }
+
+    // ---- 비슷한 사례 비교 설명: 요청한 시점의 상위 3건(request_data)을 저장된 결과로 다시 읽어 LLM에 글만 보낸다 ----
+
+    private record SimilarSubject(SimilarCaseService.Subject subject, int masked, int failed) {
+    }
+
+    private void similar(AiJob job) {
+        SimilarInputs inputs = AnalysisRows.similarInputs(job.getRequestData());
+        List<SimilarSubject> subjects = new ArrayList<>();
+        subjects.add(similarSubject(inputs.current()));
+        inputs.cases().forEach(c -> subjects.add(similarSubject(c)));
+        for (int i = 0; i < subjects.size(); i++) {
+            if (subjects.get(i).masked() == 0) {
+                // 보낼 문장이 하나도 없으면 비교할 수 없다. 같은 글은 다시 해도 같아서 다시 시도하지 않는다.
+                log.warn("SIMILAR 작업 {} {}번째 사건의 요약 문장 {}개 중 보낼 수 있는 것이 없어 AI에 보내지 않음", job.getId(), i,
+                        subjects.get(i).failed());
+                failJob(job, JobError.SIMILAR_MASK_FAILED, null, null);
+                return;
+            }
+            if (subjects.get(i).failed() > 0) {
+                log.warn("SIMILAR 작업 {} {}번째 사건의 요약 문장 {}개를 번호 마스킹하지 못해 보내지 않음", job.getId(), i, subjects.get(i).failed());
+            }
+        }
+        SimilarResult result = similar.compare(subjects.getFirst().subject(),
+                subjects.stream().skip(1).map(SimilarSubject::subject).toList());
+        Outcome outcome = result.failure() != null ? Outcome.failed(result.failure(), result.calls())
+                : Outcome.succeeded(result.calls(), AnalysisRows.similarData(SimilarCaseService.PROMPT_VERSION,
+                        model(result.calls()), inputs, result));
+        finishLlm(job, outcome, List.of(), MaskingStatus.DONE);
+    }
+
+    /**
+     * 사건 하나의 LLM 입력. 요약 문장은 이미 가명 라벨 단계를 거친 글이라 번호 마스킹(MaskService.mask)만 한 번 더 한다.
+     * 사건마다 새 보유 정보가 없어 주민번호와 계좌는 알려 주지 않는다(번호 모양 검사만 한다).
+     */
+    private SimilarSubject similarSubject(SimilarInput input) {
+        List<String> texts = tx.execute(status -> AnalysisRows.summaryTexts(
+                analyses.findById(input.summaryVersionId()).orElseThrow().getAnalysisData()));
+        List<String> tagNames = tx.execute(status -> AnalysisRows.tagCodes(
+                analyses.findById(input.taggingVersionId()).orElseThrow().getAnalysisData())).stream()
+                .sorted().map(CheckItems::nameOf).toList();
+        List<String> masked = masker.mask(texts.stream().map(t -> new MaskInput(null, t)).toList(), new MaskKnown(List.of(), List.of()));
+        int failed = (int) masked.stream().filter(Objects::isNull).count();
+        String decision = input.decisionId() == null ? null : SimilarCaseService.decisionText(similarFinder.decisionOf(input.decisionId()));
+        return new SimilarSubject(new SimilarCaseService.Subject(tagNames, decision, masked), masked.size() - failed, failed);
     }
 
     /**

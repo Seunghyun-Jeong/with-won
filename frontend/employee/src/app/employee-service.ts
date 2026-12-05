@@ -204,6 +204,38 @@ export function getAiJob(jobId: number, signal: AbortSignal) {
   return employeeRequest<AiJobStatus>(`employee/jobs/${jobId}`, { signal, cache: "no-store" });
 }
 
+// 비슷한 사례 조회와 AI 비교 설명 요청. 모양의 주인은 백엔드 SimilarCasesResponse이고 explanation.result.data는 저장된 SIMILAR 결과 JSON(AnalysisRows.similarData)이다.
+export type SimilarTag = { code: string; name: string };
+export type SimilarCase = {
+  incidentId: number; incidentNumber: string; score: number;
+  decision: { kind: "APPROVED" | "REJECTED"; rate: number | null; amount: number | null; rejectKind: "EXCLUDED" | "GROSS_NEGLIGENCE" | null };
+  tag: { score: number; common: SimilarTag[]; onlyCurrent: SimilarTag[]; onlyOther: SimilarTag[] };
+  damage: { score: number; current: number; other: number };
+  count: { score: number; current: number; other: number };
+};
+export type SimilarExplanationData = {
+  inputs: { cases: { incidentId: number }[] };
+  cases: { caseNo: number; commonPoints: Finding[]; differences: Finding[] }[];
+};
+export type SimilarCases = {
+  status: "READY" | "NO_TAGGING";
+  current: { incidentNumber: string; tags: SimilarTag[]; damageAmount: number; transactionCount: number } | null;
+  cases: SimilarCase[];
+  explanation: {
+    jobId: number; status: AiJobStatus["jobStatus"]; failureReason: string | null; outdated: boolean;
+    result: { analysisVersionId: number; data: SimilarExplanationData } | null;
+  } | null;
+  explainBlockedReason: string | null;
+};
+
+export function getSimilarCases(incidentId: string, signal: AbortSignal) {
+  return employeeRequest<SimilarCases>(`employee/incidents/${encodeURIComponent(incidentId)}/similar-cases`, { signal, cache: "no-store" });
+}
+
+export function requestSimilarExplanation(incidentId: string) {
+  return employeeRequest<{ jobId: number }>(`employee/incidents/${encodeURIComponent(incidentId)}/similar-cases/explanations`, { method: "POST" });
+}
+
 // 서류 종류 코드. 주인은 백엔드 domain.evidence.DocumentType이고 응답에 목록이 없어 사본을 둔다.
 export const documentTypes = [
   "PRIVACY_CONSENT", "ID_CARD", "INCIDENT_CONFIRMATION", "TRANSFER_HISTORY", "RELIEF_APPLICATION", "PHOTO", "CALL_RECORDING", "TRANSCRIPT", "EVIDENCE",

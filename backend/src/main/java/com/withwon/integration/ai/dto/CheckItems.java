@@ -58,6 +58,12 @@ public final class CheckItems {
     public static final List<CheckItem> TAG_TARGETS = ALL.stream()
             .filter(i -> i.judgeBy() == DOC || i.judgeBy() == DOC_RECORD).toList();
 
+    /** 점검 항목 코드의 한국어 이름. 목록에 없는 코드는 저장된 결과와 목록이 어긋난 것이라 숨기지 않고 예외를 던진다. */
+    public static String nameOf(String code) {
+        return ALL.stream().filter(i -> i.code().equals(code)).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("점검 항목 목록에 없는 코드: " + code)).name();
+    }
+
     private static CheckItem item(String code, CheckItem.Kind kind, CheckItem.Scope scope, CheckItem.JudgeBy judgeBy,
             String name, String... hitAnswers) {
         return new CheckItem(code, kind, name, scope, judgeBy, Set.of(hitAnswers));
