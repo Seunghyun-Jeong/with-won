@@ -2,9 +2,11 @@ package com.withwon.integration.ai.service;
 
 import com.withwon.domain.ai.MaskingStatus;
 import com.withwon.integration.ai.dto.Bbox;
+import com.withwon.integration.ai.dto.EvidenceLine;
 import com.withwon.integration.ai.dto.ReadLine;
 import com.withwon.integration.ai.dto.ReadResult;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -68,6 +70,25 @@ final class ChunkJson {
         for (JsonNode fragment : JSON.readTree(extractedChunks).path("fragments")) {
             lines.add(new ReadLine(fragment.path("page").intValue(), JSON.treeToValue(fragment.path("bbox"), Bbox.class),
                     fragment.path("text").stringValue()));
+        }
+        return lines;
+    }
+
+    /**
+     * seq에 해당하는 줄만 읽는다. fragment의 seq 필드로 찾고(배열 순서로 추측하지 않는다) 없는 seq는 뺀다.
+     * 아직 추출하지 않은 서류(null)는 줄이 없다.
+     */
+    static List<EvidenceLine> linesBySeq(String extractedChunks, Collection<Integer> seqs) {
+        if (extractedChunks == null) {
+            return List.of();
+        }
+        List<EvidenceLine> lines = new ArrayList<>();
+        for (JsonNode fragment : JSON.readTree(extractedChunks).path("fragments")) {
+            int seq = fragment.path("seq").intValue();
+            if (seqs.contains(seq)) {
+                lines.add(new EvidenceLine(seq, fragment.path("page").intValue(),
+                        JSON.treeToValue(fragment.path("bbox"), Bbox.class), fragment.path("text").stringValue()));
+            }
         }
         return lines;
     }

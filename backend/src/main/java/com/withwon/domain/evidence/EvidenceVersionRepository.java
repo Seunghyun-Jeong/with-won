@@ -18,4 +18,6 @@ public interface EvidenceVersionRepository extends JpaRepository<EvidenceVersion
     List<EvidenceVersion> findAllByEvidenceFile_IdOrderByVersionNoDesc(Long evidenceFileId);
 
     Optional<EvidenceVersion> findByIdAndEvidenceFile_Id(Long id, Long evidenceFileId);
+
+    Optional<EvidenceVersion> findByIdAndEvidenceFile_Incident_Id(Long id, Long incidentId);
 }

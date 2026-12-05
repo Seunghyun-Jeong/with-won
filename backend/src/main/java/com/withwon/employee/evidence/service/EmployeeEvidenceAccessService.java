@@ -50,14 +50,27 @@ public class EmployeeEvidenceAccessService {
                         .findFirst()
                         .orElseThrow(EvidenceNotFoundException::new);
 
-        Resource resource = evidenceStorage.load(version.getStorageKey());
-        if (!resource.exists() || !resource.isReadable()) {
-            throw new EvidenceNotFoundException();
-        }
+        Resource resource = open(version);
 
         auditLogRepository.save(AuditLog.of(incidentId, employeeId, "VIEW", "EVIDENCE_VERSION", version.getId()));
 
         return new DownloadedEvidence(evidenceFile, version, resource);
+    }
+
+    // 담당자만, 그 사건의 서류 버전만 돌려준다(다른 사건이거나 없으면 404).
+    @Transactional(readOnly = true)
+    public EvidenceVersion findVersion(Long employeeId, Long incidentId, Long evidenceVersionId) {
+        incidentAccess.getAssignedIncident(employeeId, incidentId);
+        return evidenceVersionRepository.findByIdAndEvidenceFile_Incident_Id(evidenceVersionId, incidentId)
+                .orElseThrow(EvidenceNotFoundException::new);
+    }
+
+    public Resource open(EvidenceVersion version) {
+        Resource resource = evidenceStorage.load(version.getStorageKey());
+        if (!resource.exists() || !resource.isReadable()) {
+            throw new EvidenceNotFoundException();
+        }
+        return resource;
     }
 
     public record DownloadedEvidence(EvidenceFile evidenceFile,

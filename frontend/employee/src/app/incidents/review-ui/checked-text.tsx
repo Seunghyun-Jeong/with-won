@@ -3,6 +3,7 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Pill } from "../../incident-list";
 import type { EvidenceCheck } from "../../employee-service";
+import { EvidencePreviews } from "./evidence-line-preview";
 import css from "./review.module.css";
 
 type Part = { text: string; underline: boolean };
@@ -33,7 +34,8 @@ function reasonsOf({ evidence = [], unknownLabels = [], unverifiedAmounts = [] }
 }
 
 // 근거가 확인된 항목은 대부분이라 표시하지 않고, 확인이 필요한 항목에만 배지를 붙인다.
-export function CheckedText({ text, check }: { text: string; check?: Partial<EvidenceCheck> | null }) {
+// incidentId는 실제 모드에서만 넘긴다. 없으면 인용문만 보이고 원본 미리보기는 그리지 않는다.
+export function CheckedText({ text, check, incidentId }: { text: string; check?: Partial<EvidenceCheck> | null; incidentId?: string }) {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const popupId = useId();
@@ -54,6 +56,9 @@ export function CheckedText({ text, check }: { text: string; check?: Partial<Evi
   }, [open]);
   if (!check?.status || check.status === "VERIFIED") return <>{text}</>;
   const evidence = check.evidence ?? [];
+  // 미리보기가 들어오며 팝업 폭이 바뀌면 위치 보정이 어긋나서, 미리보기를 그리는 팝업은 처음부터 최대 폭으로 둔다.
+  const withPreview = Boolean(incidentId) && evidence.length > 0;
+  const quoted = evidence.filter(({ quote }) => quote !== null);
   const closeOnEscape = (event: KeyboardEvent) => {
     if (event.key !== "Escape") return;
     setHovered(false);
@@ -67,11 +72,13 @@ export function CheckedText({ text, check }: { text: string; check?: Partial<Evi
         onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onKeyDown={closeOnEscape}>
         <Pill value="근거 확인 필요" />
       </button>
-      {open && <span ref={popupRef} id={popupId} role="tooltip" className={css.checkPopup}>
+      {open && <span ref={popupRef} id={popupId} role="tooltip" className={`${css.checkPopup} ${withPreview ? css.checkPopupWide : ""}`}>
         <span className={css.checkReasons}>{reasonsOf(check).map((reason) => <span key={reason}>{reason}</span>)}</span>
-        {evidence.length > 0 && <span className={css.checkQuotes}>
-          {evidence.map(({ quote, verified }, index) => <q key={index}>{quote}{verified ? "" : " (원문에서 찾지 못함)"}</q>)}
+        {quoted.length > 0 && <span className={css.checkQuotes}>
+          {quoted.map(({ quote, verified }, index) =>
+            <q key={index}>{quote}{verified ? "" : " (원문에서 찾지 못함)"}</q>)}
         </span>}
+        {withPreview && incidentId && <EvidencePreviews incidentId={incidentId} evidence={evidence} />}
       </span>}
     </span>
   </>;

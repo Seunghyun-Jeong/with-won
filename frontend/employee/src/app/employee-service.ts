@@ -109,6 +109,25 @@ export async function downloadEvidence(incidentId: string, evidenceFileId: numbe
   return response.blob();
 }
 
+// 근거 줄의 원본 위치. bbox는 쪽 크기에 대한 비율(0~1)이고 왼쪽 위가 원점이다. 요청한 seq 중 없는 것은 lines에서 빠진다.
+export type EvidenceLines = {
+  evidenceFileId: number; mimeType: string;
+  lines: { seq: number; page: number; bbox: { x: number; y: number; w: number; h: number }; text: string }[];
+};
+
+export function getEvidenceLines(incidentId: string, evidenceVersionId: number, seqs: number[], signal: AbortSignal) {
+  const query = new URLSearchParams(seqs.map((seq) => ["seq", String(seq)]));
+  return employeeRequest<EvidenceLines>(
+    `employee/incidents/${encodeURIComponent(incidentId)}/evidence-versions/${evidenceVersionId}/lines?${query}`, { signal });
+}
+
+// PDF 서류의 한 쪽(1부터)을 그린 PNG. downloadEvidence처럼 토큰이 필요해 blob으로 받는다.
+export async function downloadEvidencePage(incidentId: string, evidenceVersionId: number, page: number, signal: AbortSignal) {
+  const response = await employeeFetch(
+    `employee/incidents/${encodeURIComponent(incidentId)}/evidence-versions/${evidenceVersionId}/pages/${page}`, { signal });
+  return response.blob();
+}
+
 export type ConfirmedTransaction = {
   transactionId: number; amount: number; occurredAt: string; counterpartyBank: string | null; counterpartyAccount: string | null;
 };
@@ -136,8 +155,10 @@ export function confirmTransactions(incidentId: string, body: { transactionIds: 
 }
 
 // 백엔드 AnalysisRows가 finding과 타임라인 evidenceData에 공통으로 넣는 근거 검증 결과
+// 담당자가 입력한 근거는 인용문이 없고(quote null), 서류 버전과 줄 번호(seq)가 없는 근거도 있을 수 있다.
 export type EvidenceCheck = {
-  status: string; evidence: { quote: string; verified: boolean }[]; unknownLabels: string[]; unverifiedAmounts: string[];
+  status: string; evidence: { quote: string | null; verified: boolean; evidenceVersionId: number | null; seq: number | null }[];
+  unknownLabels: string[]; unverifiedAmounts: string[];
 };
 export type Finding = EvidenceCheck & { displayText: string };
 export type IncidentAnalysis = {
