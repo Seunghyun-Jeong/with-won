@@ -176,6 +176,17 @@ export type IncidentAnalysis = {
   }[];
   // 승인 대기 중인 변경안. changeId가 곧 분석 버전 id라 versionId로 내용을 읽는다.
   changes: { changeId: number; jobType: string; jobId: number; beforeAnalysisVersionId: number | null; createdAt: string }[];
+  // 서버가 occurredAt 오름차순으로 준다. 모양의 주인은 백엔드 IncidentAnalysisResponse.BankEvent.
+  bankSecurityEvents: BankSecurityEvent[];
+};
+// eventData는 eventType마다 모양이 다르고 값이 빠질 수 있어, 쓰는 쪽에서 없는 값은 건너뛴다.
+export type BankSecurityEvent = {
+  id: number; eventType: string; occurredAt: string; transactionId: number | null;
+  eventData: {
+    ip?: string; deviceId?: string; newDevice?: boolean; remoteApp?: boolean; // LOGIN, DEVICE
+    kind?: string; message?: string; // WARNING
+    warningEventId?: number; answer?: string; // NORMAL, CANCEL // RESPONSE
+  } | null;
 };
 
 export function getIncidentAnalysis(incidentId: string, signal: AbortSignal, versionId?: number) {
