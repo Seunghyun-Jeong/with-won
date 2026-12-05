@@ -25,6 +25,8 @@ export default async function EmployeeAnalysisPage({ params, searchParams }: Pag
   if (!Object.hasOwn(analysisScreens, slug)) notFound();
   const screen = slug as AnalysisScreen;
   if (!isDemo && demoOriginalScreens.includes(screen)) redirect(`/incidents/${encodeURIComponent(incidentId)}#evidence`);
+  // 실제 모드의 메모 읽기와 저장은 사건 상세 한 곳(LiveCaseNotes)에만 둔다.
+  if (!isDemo && screen === "memo") redirect(`/incidents/${encodeURIComponent(incidentId)}#case-records`);
   if (!isDemo && screen === "reanalysis") return <LiveReanalysis incidentId={incidentId} />;
   if (!isDemo && screen === "approval") return <LiveApproval incidentId={incidentId} />;
   if (!isDemo && screen === "similar") return <LiveSimilarCases incidentId={incidentId} />;
