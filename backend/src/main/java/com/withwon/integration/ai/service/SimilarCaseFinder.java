@@ -48,11 +48,6 @@ public class SimilarCaseFinder {
     /** AI 비교 설명에 넣는 사례 수. 목록의 앞쪽이다. */
     public static final int EXPLAIN_SIZE = 3;
 
-    // 백엔드가 쓰는 결정 값은 Decision 상수(APPROVE, REJECT)이고, 과거 사건 시드는 APPROVED, REJECTED를 넣는다.
-    // 시드 값을 APPROVE, REJECT로 고치면 아래 두 상수와 매핑의 시드 값 쪽을 지운다.
-    private static final String SEED_APPROVED = "APPROVED";
-    private static final String SEED_REJECTED = "REJECTED";
-
     /** 비교한 사건 하나. decisionId는 그 사건 자율배상의 최신 결정, taggingVersionId는 점수에 쓴 태깅 결과 행이다. */
     public record Candidate(long incidentId, String incidentNumber, long decisionId, CaseDecision decision,
             long taggingVersionId, SimilarScore score) {
@@ -148,14 +143,14 @@ public class SimilarCaseFinder {
     private static Optional<CaseDecision> decision(Decision d) {
         String type = d.getDecisionType();
         CompensationCalculation calc = d.getCalculation();
-        if (Decision.TYPE_APPROVE.equals(type) || SEED_APPROVED.equals(type)) {
+        if (Decision.TYPE_APPROVE.equals(type)) {
             if (calc == null) {
                 log.warn("승인 결정 {}에 계산 기록이 없어 비슷한 사례에서 뺌", d.getId());
                 return Optional.empty();
             }
             return Optional.of(new CaseDecision(CaseDecision.Kind.APPROVED, calc.getRate(), calc.getCompensationAmount(), null));
         }
-        if (Decision.TYPE_REJECT.equals(type) || SEED_REJECTED.equals(type)) {
+        if (Decision.TYPE_REJECT.equals(type)) {
             return Optional.of(new CaseDecision(CaseDecision.Kind.REJECTED, null, null, rejectKind(d, calc)));
         }
         log.warn("결정 {}의 값 {}을 몰라 비슷한 사례에서 뺌", d.getId(), type);
