@@ -606,7 +606,7 @@
   background: #dcebff;
 }
 .pill[data-tone="amber"] {
-  color: #805400;
+  color: var(--amber);
   background: #fff1d7;
 }
 .incidentTable td:nth-child(n+6) .pill {

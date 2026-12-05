@@ -205,7 +205,7 @@
 .procedure small {
   margin-right: auto;
   margin-left: 18px;
-  color: #805400;
+  color: var(--amber);
 }
 .procedure span {
   border-radius: 5px;
