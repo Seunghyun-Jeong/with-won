@@ -1381,3 +1381,30 @@
   background: rgb(128 84 0 / 25%);
   pointer-events: none;
 }
+.needsCheckList {
+  display: grid;
+  gap: 12px;
+}
+.needsCheckItem {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 13px;
+}
+.needsCheckItem p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.needsCheckTime {
+  color: var(--blue);
+  font-weight: 700;
+}
+.needsCheckDetails {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}

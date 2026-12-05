@@ -1,6 +1,6 @@
 import type { IncidentAnalysis } from "../../employee-service";
 import { InfoCard } from "../workspace";
-import { CheckedText } from "./checked-text";
+import { CheckDetails, CheckedText } from "./checked-text";
 import css from "./review.module.css";
 
 type Events = IncidentAnalysis["events"];
@@ -34,4 +34,23 @@ export function DiscrepancyList({ items }: { items: IncidentAnalysis["discrepanc
   if (!items.length) return <p>확인 필요 항목이 없습니다.</p>;
   return <>{items.map((item) => <InfoCard key={item.discrepancyId} label={item.aiValue}
     description={reviewLabels[item.reviewStatus] ?? item.reviewStatus} />)}</>;
+}
+
+// 요약 문장과 타임라인 중 근거 확인이 필요한 항목만 이유와 원본 줄까지 펼쳐 보인다.
+// status가 없는 항목(담당자가 고친 행)은 근거 검증 대상이 아니라 넣지 않는다.
+// jobType을 주면 그 종류(SUMMARY는 요약, TIMELINE은 타임라인)만 보인다. 변경안 내용을 읽어도 다른 종류는 지금 반영된 값이 같이 오기 때문이다.
+export function NeedsCheckFindings({ analysis, incidentId, jobType }: { analysis: IncidentAnalysis; incidentId: string; jobType?: string }) {
+  const sentences = jobType && jobType !== "SUMMARY" ? [] : (analysis.summary?.data.sentences ?? []).filter(({ status }) => status && status !== "VERIFIED");
+  const events = jobType && jobType !== "TIMELINE" ? [] : analysis.events.filter((event) => !event.excluded && event.evidenceData?.status && event.evidenceData.status !== "VERIFIED");
+  if (!sentences.length && !events.length) return <p>확인이 필요한 근거가 없습니다.</p>;
+  return <div className={css.needsCheckList}>
+    {sentences.map((sentence, index) => <div className={css.needsCheckItem} key={`s${index}`}>
+      <p>{sentence.displayText}</p>
+      <div className={css.needsCheckDetails}><CheckDetails check={sentence} incidentId={incidentId} /></div>
+    </div>)}
+    {events.map((event) => <div className={css.needsCheckItem} key={`e${event.id}`}>
+      <p><time className={css.needsCheckTime}>{formatTime(event)}</time> {event.description}</p>
+      <div className={css.needsCheckDetails}>{event.evidenceData && <CheckDetails check={event.evidenceData} incidentId={incidentId} />}</div>
+    </div>)}
+  </div>;
 }
