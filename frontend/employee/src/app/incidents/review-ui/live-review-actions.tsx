@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { analysisHref } from "../../analysis-routes";
 import {
-  conflictMessage, documentTypes, EmployeeApiError, errorState, saveReviewAction, type IncidentAnalysis, type ReviewActionBody,
+  conflictMessage, documentTypeLabel, documentTypes, EmployeeApiError, errorState, saveReviewAction, type IncidentAnalysis, type ReviewActionBody,
   type TimelineEventInput,
 } from "../../employee-service";
 import styles from "../../page.module.css";
@@ -163,6 +163,9 @@ export function LiveTimelineEdit({ incidentId }: { incidentId: string }) {
   </Shell>;
 }
 
+// 분류 출처 이름표. 주인은 백엔드 EvidenceFile(classification_source)이고 응답에 이름이 없어 사본을 둔다. 바꾸면 같이 고친다.
+const classificationSourceLabels: Record<string, string> = { CUSTOMER: "고객 업로드", EMPLOYEE: "담당자 확정" };
+
 function ClassificationRow({ file, suggestion, canEdit, busy, onSave }: {
   file: NonNullable<ReviewScreen["result"]>["documents"]["evidenceFiles"][number];
   suggestion?: NonNullable<ReviewScreen["result"]>["documents"]["classifications"][number];
@@ -173,12 +176,12 @@ function ClassificationRow({ file, suggestion, canEdit, busy, onSave }: {
   const ready = !busy && reason.trim() !== "" && documentType !== file.documentType;
 
   return <div className={work.infoCard}>
-    <strong>{file.documentType ?? "미분류 증빙"}</strong>
-    <p>분류 출처 {file.classificationSource ?? "없음"} · 증빙 버전 {file.evidenceVersionId}</p>
-    {suggestion && <p>AI 제안 {suggestion.suggestedType}{suggestion.reason && ` · ${suggestion.reason}`}</p>}
+    <strong>{file.documentType ? documentTypeLabel(file.documentType) : "미분류 증빙"}</strong>
+    <p>분류 출처 {file.classificationSource ? (classificationSourceLabels[file.classificationSource] ?? file.classificationSource) : "없음"} · 증빙 버전 {file.evidenceVersionId}</p>
+    {suggestion && <p>AI 제안 {documentTypeLabel(suggestion.suggestedType)}{suggestion.reason && ` · ${suggestion.reason}`}</p>}
     {canEdit && <>
       <label className={form.field}>서류 종류 <select value={documentType} onChange={(event) => setDocumentType(event.target.value)}>
-        {documentTypes.map((type) => <option key={type} value={type}>{type}</option>)}</select></label>
+        {documentTypes.map((type) => <option key={type} value={type}>{documentTypeLabel(type)}</option>)}</select></label>
       <label className={form.field}>사유
         <textarea rows={2} value={reason} onChange={(event) => setReason(event.target.value)} /></label>
       <div className={styles.actions}>

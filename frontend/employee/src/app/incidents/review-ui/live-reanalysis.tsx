@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { analysisHref } from "../../analysis-routes";
 import {
-  conflictMessage, createAiJob, EmployeeApiError, employeeRequest, errorState, getAiJob,
+  conflictMessage, createAiJob, documentTypeLabel, EmployeeApiError, employeeRequest, errorState, getAiJob, jobTypeLabel,
   type AiJobStatus,
 } from "../../employee-service";
 import styles from "../../page.module.css";
@@ -12,7 +12,7 @@ import form from "../compensation-review-ui/compensation-confirm.module.css";
 import { ActionLink, WorkspaceTitle } from "../workspace";
 import work from "../workspace.module.css";
 import { TimelineList } from "./analysis-findings";
-import { jobLabels, jobTypeLabels, useAnalysisData, useIncidentVersion } from "./live-analysis";
+import { jobLabels, useAnalysisData, useIncidentVersion } from "./live-analysis";
 import { PendingChanges, useChangeReview } from "./pending-changes";
 import css from "./review.module.css";
 
@@ -163,7 +163,7 @@ export function LiveReanalysis({ incidentId }: { incidentId: string }) {
             <input type="checkbox" checked={evidenceVersionIds.includes(file.evidenceVersionId)}
               onChange={(event) => edit(() => setEvidenceVersionIds((current) => event.target.checked
                 ? [...current, file.evidenceVersionId] : current.filter((id) => id !== file.evidenceVersionId)))} />
-            {file.documentType ?? "미분류 증빙"} (증빙 버전 {file.evidenceVersionId})
+            {file.documentType ? documentTypeLabel(file.documentType) : "미분류 증빙"} (증빙 버전 {file.evidenceVersionId})
           </label>)}
         </fieldset>}
         {blocked && <p>서류를 읽는 중이라 사건 전체 재분석은 읽기가 끝난 뒤에 요청할 수 있습니다.</p>}
@@ -184,7 +184,7 @@ export function LiveReanalysis({ incidentId }: { incidentId: string }) {
         </p>}
         {jobs.length === 0 && <p>분석 작업이 없습니다.</p>}
         {jobs.map((job) => <div className={work.infoCard} key={job.jobId}>
-          <div className={css.rowBetween}><strong>{jobTypeLabels[job.jobType] ?? job.jobType} · {jobLabels[job.jobStatus] ?? job.jobStatus}</strong>
+          <div className={css.rowBetween}><strong>{jobTypeLabel(job.jobType)} · {jobLabels[job.jobStatus] ?? job.jobStatus}</strong>
             {job.jobStatus === "FAILED" && incident.canEdit && <button className={styles.button} type="button" disabled={busy || changeReview.busy}
               onClick={() => void retry(job.jobId)}>다시 요청</button>}
           </div>
