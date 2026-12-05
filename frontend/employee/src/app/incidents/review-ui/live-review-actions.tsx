@@ -144,7 +144,7 @@ export function LiveTimelineEdit({ incidentId }: { incidentId: string }) {
       {shown.length === 0 && <p>표시할 타임라인이 없습니다.</p>}
       {shown.map((event) => <div className={work.infoCard} key={event.id}>
         <div className={css.rowBetween}>
-          <span><time>{formatTime(event)}</time> <CheckedText text={event.description} check={event.evidenceData} /></span>
+          <span><time>{formatTime(event)}</time> <CheckedText text={event.description} check={event.evidenceData} incidentId={incidentId} /></span>
           {incident?.canEdit && <div className={css.smallActions}>
             <button className={styles.button} type="button" disabled={busy} onClick={() => setMode({ kind: "update", event })}>수정</button>
             <button className={styles.button} type="button" disabled={busy} onClick={() => setMode({ kind: "exclude", event })}>제외</button>

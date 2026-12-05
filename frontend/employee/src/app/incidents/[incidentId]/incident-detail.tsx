@@ -65,12 +65,12 @@ function useIncidentAnalysis(incidentId: string) {
   return { analysis, failed };
 }
 
-function LiveSummary({ analysis, failed, timelineHref }: { analysis?: IncidentAnalysis; failed: boolean; timelineHref: string }) {
+function LiveSummary({ incidentId, analysis, failed, timelineHref }: { incidentId: string; analysis?: IncidentAnalysis; failed: boolean; timelineHref: string }) {
   if (failed) return <p role="alert">AI 분석 결과를 불러오지 못했습니다.</p>;
   if (!analysis) return <p role="status">AI 분석 결과를 불러오는 중입니다.</p>;
   return <>
-    <SummarySentences summary={analysis.summary} />
-    <div className={detail.timelineList}><TimelineList events={analysis.events} /><TextLink href={timelineHref}>타임라인 편집</TextLink></div>
+    <SummarySentences summary={analysis.summary} incidentId={incidentId} />
+    <div className={detail.timelineList}><TimelineList events={analysis.events} incidentId={incidentId} /><TextLink href={timelineHref}>타임라인 편집</TextLink></div>
   </>;
 }
 
@@ -136,7 +136,7 @@ export function IncidentDetail({ incidentId, reviewBackground = false, reportVer
                 <TextLink href={href("560:944")}>타임라인 편집</TextLink>
               </div>
             </> : isDemo ? <><p>등록된 사건 요약이 없습니다.</p><p>표시할 타임라인이 없습니다.</p></>
-              : <LiveSummary analysis={analysis} failed={failed} timelineHref={href("560:944")} />}
+              : <LiveSummary incidentId={incidentId} analysis={analysis} failed={failed} timelineHref={href("560:944")} />}
           </section>
           <section className={`${work.panel} ${detail.evidence}`} id="evidence">
             <header>

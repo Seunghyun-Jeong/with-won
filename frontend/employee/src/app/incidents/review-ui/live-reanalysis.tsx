@@ -220,7 +220,7 @@ export function LiveReanalysis({ incidentId }: { incidentId: string }) {
       </section>
       <section className={work.panel}>
         <h2>현재 사건 타임라인</h2>
-        <TimelineList events={analysis.events} />
+        <TimelineList events={analysis.events} incidentId={incidentId} />
       </section>
     </div>
 
@@ -239,7 +239,8 @@ export function LiveReanalysis({ incidentId }: { incidentId: string }) {
           </div>
         </div>
         {preview?.changeId === change.changeId && (change.jobType === "SUMMARY"
-          ? <SummarySentences summary={preview.analysis.summary} /> : <TimelineList events={preview.analysis.events} />)}
+          ? <SummarySentences summary={preview.analysis.summary} incidentId={incidentId} />
+            : <TimelineList events={preview.analysis.events} incidentId={incidentId} />)}
       </div>)}
     </section>
 
