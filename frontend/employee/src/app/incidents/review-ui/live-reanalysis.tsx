@@ -4,20 +4,19 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { analysisHref } from "../../analysis-routes";
 import {
-  conflictMessage, createAiJob, EmployeeApiError, employeeRequest, errorState, getAiJob, getIncidentAnalysis,
-  saveReviewAction, type AiJobStatus, type IncidentAnalysis,
+  conflictMessage, createAiJob, EmployeeApiError, employeeRequest, errorState, getAiJob,
+  type AiJobStatus,
 } from "../../employee-service";
 import styles from "../../page.module.css";
 import form from "../compensation-review-ui/compensation-confirm.module.css";
-import { dateTime } from "../supplement-ui/supplement-confirm";
 import { ActionLink, WorkspaceTitle } from "../workspace";
 import work from "../workspace.module.css";
-import { SummarySentences, TimelineList } from "./analysis-findings";
-import { jobLabels, useAnalysisData, useIncidentVersion } from "./live-analysis";
+import { TimelineList } from "./analysis-findings";
+import { jobLabels, jobTypeLabels, useAnalysisData, useIncidentVersion } from "./live-analysis";
+import { PendingChanges, useChangeReview } from "./pending-changes";
 import css from "./review.module.css";
 
 const pollMs = 3000;
-const jobTypeLabels: Record<string, string> = { TIMELINE: "타임라인", SUMMARY: "사건 요약", READ: "서류 읽기", DOC_CHECK: "서류 점검", TAGGING: "자율배상 점검 태깅" };
 const isActive = (status: string) => status === "QUEUED" || status === "RUNNING";
 const isFinished = (status: string) => status === "DONE" || status === "FAILED";
 
@@ -25,6 +24,7 @@ export function LiveReanalysis({ incidentId }: { incidentId: string }) {
   const router = useRouter();
   const { result, error: loadError, revision, reload } = useAnalysisData(incidentId, true);
   const [incident, setIncident] = useIncidentVersion(incidentId, revision);
+  const changeReview = useChangeReview({ incidentId, incident, setIncident, reload });
   const [jobType, setJobType] = useState<"TIMELINE" | "SUMMARY">("TIMELINE");
   const [scope, setScope] = useState<"CASE" | "EVIDENCE">("CASE");
   const [evidenceVersionIds, setEvidenceVersionIds] = useState<number[]>([]);
@@ -33,7 +33,6 @@ export function LiveReanalysis({ incidentId }: { incidentId: string }) {
   const [polled, setPolled] = useState<AiJobStatus>();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const [preview, setPreview] = useState<{ changeId: number; analysis: IncidentAnalysis }>();
   // 같은 요청을 다시 보낼 때(네트워크 오류) 같은 키를 쓰려고 남겨 둔다. 폼이 바뀌면 지운다.
   const idempotencyKey = useRef<string | undefined>(undefined);
 
@@ -127,32 +126,6 @@ export function LiveReanalysis({ incidentId }: { incidentId: string }) {
     }
   }
 
-  async function showChange(changeId: number) {
-    setMessage("");
-    try {
-      setPreview({ changeId, analysis: await getIncidentAnalysis(incidentId, new AbortController().signal, changeId) });
-    } catch (problem) {
-      fail(problem, "변경안 내용을 불러오지 못했습니다.");
-    }
-  }
-
-  async function review(changeId: number, action: "APPROVE" | "DISMISS") {
-    if (!incident || busy) return;
-    setBusy(true);
-    setMessage("");
-    try {
-      const { version } = await saveReviewAction(incidentId, { reviewType: "AI_CHANGE", action, payload: { changeId }, version: incident.version });
-      setIncident({ ...incident, version });
-      setPreview(undefined);
-      setMessage(action === "APPROVE" ? "변경안을 승인했습니다." : "변경안을 무시했습니다.");
-      reload();
-    } catch (problem) {
-      fail(problem, "변경안을 처리하지 못했습니다.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   function edit(change: () => void) {
     idempotencyKey.current = undefined;
     change();
@@ -166,7 +139,7 @@ export function LiveReanalysis({ incidentId }: { incidentId: string }) {
   const { analysis, documents } = result;
   const reading = jobs.some((job) => job.jobType === "READ" && isActive(job.jobStatus));
   const blocked = scope === "CASE" && reading;
-  const ready = !busy && !blocked && incident.canEdit && (scope === "CASE" || evidenceVersionIds.length > 0);
+  const ready = !busy && !changeReview.busy && !blocked && incident.canEdit && (scope === "CASE" || evidenceVersionIds.length > 0);
   const watched = polled?.jobId === watching ? polled : undefined;
 
   return <main className={`${styles.main} ${work.compactPage}`}>
@@ -174,7 +147,7 @@ export function LiveReanalysis({ incidentId }: { incidentId: string }) {
       <div className={css.smallActions}><ActionLink href={`/incidents/${encodeURIComponent(incidentId)}`}>사건 상세</ActionLink>
         <ActionLink href={analysisHref(incidentId)}>AI 자료 분석</ActionLink></div>
     </WorkspaceTitle>
-    {(message || loadError) && <p role="status">{message || loadError}</p>}
+    {(message || changeReview.message || loadError) && <p role="status">{message || changeReview.message || loadError}</p>}
 
     <section className={work.panel}>
       <h2>재분석 요청</h2>
@@ -212,7 +185,7 @@ export function LiveReanalysis({ incidentId }: { incidentId: string }) {
         {jobs.length === 0 && <p>분석 작업이 없습니다.</p>}
         {jobs.map((job) => <div className={work.infoCard} key={job.jobId}>
           <div className={css.rowBetween}><strong>{jobTypeLabels[job.jobType] ?? job.jobType} · {jobLabels[job.jobStatus] ?? job.jobStatus}</strong>
-            {job.jobStatus === "FAILED" && incident.canEdit && <button className={styles.button} type="button" disabled={busy}
+            {job.jobStatus === "FAILED" && incident.canEdit && <button className={styles.button} type="button" disabled={busy || changeReview.busy}
               onClick={() => void retry(job.jobId)}>다시 요청</button>}
           </div>
           {job.failureReason && <p>{job.failureReason}</p>}
@@ -224,25 +197,8 @@ export function LiveReanalysis({ incidentId }: { incidentId: string }) {
       </section>
     </div>
 
-    <section className={work.panel}>
-      <h2>승인 대기 변경안</h2>
-      {analysis.changes.length === 0 && <p>승인 대기 중인 변경안이 없습니다.</p>}
-      {analysis.changes.map((change) => <div className={work.infoCard} key={change.changeId}>
-        <div className={css.rowBetween}>
-          <strong>{jobTypeLabels[change.jobType] ?? change.jobType} · {dateTime(change.createdAt)}</strong>
-          <div className={css.smallActions}>
-            <button className={styles.button} type="button" disabled={busy} onClick={() => void showChange(change.changeId)}>내용 보기</button>
-            {incident.canEdit && <>
-              <button className={styles.primary} type="button" disabled={busy} onClick={() => void review(change.changeId, "APPROVE")}>변경안 승인</button>
-              <button className={styles.button} type="button" disabled={busy} onClick={() => void review(change.changeId, "DISMISS")}>제안 무시</button>
-            </>}
-          </div>
-        </div>
-        {preview?.changeId === change.changeId && (change.jobType === "SUMMARY"
-          ? <SummarySentences summary={preview.analysis.summary} incidentId={incidentId} />
-            : <TimelineList events={preview.analysis.events} incidentId={incidentId} />)}
-      </div>)}
-    </section>
+    <PendingChanges incidentId={incidentId} changes={analysis.changes} canEdit={incident.canEdit}
+      busy={busy || changeReview.busy} onReview={changeReview.review} />
 
     <div className={styles.actions}><ActionLink href={analysisHref(incidentId, "history")}>AI 분석 변경 이력</ActionLink>
       <ActionLink href={analysisHref(incidentId, "timeline")}>사건 타임라인</ActionLink></div>

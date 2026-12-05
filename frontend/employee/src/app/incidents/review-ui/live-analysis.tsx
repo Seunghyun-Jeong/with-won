@@ -15,6 +15,7 @@ export type ReviewData = {
   classifications: { evidenceFileId: number; suggestedType: string; reason: string | null; decided: boolean }[];
 };
 export const jobLabels: Record<string, string> = { QUEUED: "대기", RUNNING: "분석 중", DONE: "완료", FAILED: "실패" };
+export const jobTypeLabels: Record<string, string> = { TIMELINE: "타임라인", SUMMARY: "사건 요약", READ: "서류 읽기", DOC_CHECK: "서류 점검", TAGGING: "자율배상 점검 태깅" };
 
 // 분석 화면들이 같이 쓰는 로딩. reload를 부르면 다시 읽고, revision은 호출한 쪽이 함께 다시 읽을 자료의 기준이다.
 export function useAnalysisData(incidentId: string, enabled: boolean) {
@@ -95,6 +96,7 @@ export function LiveAnalysis({ incidentId, screen }: { incidentId: string; scree
         </div>
       </>}
       <div className={styles.actions}><ActionLink href={analysisHref(incidentId, "reanalysis")}>AI 재분석</ActionLink>
+        <ActionLink href={analysisHref(incidentId, "approval")}>근거 검토·승인</ActionLink>
         <ActionLink href={analysisHref(incidentId, "history")}>AI 분석 변경 이력</ActionLink><ActionLink href={analysisHref(incidentId, "timeline")}>사건 타임라인</ActionLink></div>
     </> : supported ? !error && <p role="status">분석 정보를 불러오는 중입니다.</p> :
       <p>현재 사건의 이 화면에 표시할 검토 자료가 없습니다.</p>}

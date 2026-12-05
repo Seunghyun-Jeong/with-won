@@ -33,6 +33,21 @@ function reasonsOf({ evidence = [], unknownLabels = [], unverifiedAmounts = [] }
   return reasons.length ? reasons : ["근거 검증에서 확인이 필요하다고 표시했습니다."];
 }
 
+// 팝업과 펼친 목록(승인 화면)이 같이 쓰는 근거 상세: 이유, 인용문, 원본 줄 미리보기.
+// incidentId가 없으면 인용문만 보이고 원본 미리보기는 그리지 않는다.
+export function CheckDetails({ check, incidentId }: { check: Partial<EvidenceCheck>; incidentId?: string }) {
+  const evidence = check.evidence ?? [];
+  const quoted = evidence.filter(({ quote }) => quote !== null);
+  return <>
+    <span className={css.checkReasons}>{reasonsOf(check).map((reason) => <span key={reason}>{reason}</span>)}</span>
+    {quoted.length > 0 && <span className={css.checkQuotes}>
+      {quoted.map(({ quote, verified }, index) =>
+        <q key={index}>{quote}{verified ? "" : " (원문에서 찾지 못함)"}</q>)}
+    </span>}
+    {incidentId && evidence.length > 0 && <EvidencePreviews incidentId={incidentId} evidence={evidence} />}
+  </>;
+}
+
 // 근거가 확인된 항목은 대부분이라 표시하지 않고, 확인이 필요한 항목에만 배지를 붙인다.
 // incidentId는 실제 모드에서만 넘긴다. 없으면 인용문만 보이고 원본 미리보기는 그리지 않는다.
 export function CheckedText({ text, check, incidentId }: { text: string; check?: Partial<EvidenceCheck> | null; incidentId?: string }) {
@@ -58,7 +73,6 @@ export function CheckedText({ text, check, incidentId }: { text: string; check?:
   const evidence = check.evidence ?? [];
   // 미리보기가 들어오며 팝업 폭이 바뀌면 위치 보정이 어긋나서, 미리보기를 그리는 팝업은 처음부터 최대 폭으로 둔다.
   const withPreview = Boolean(incidentId) && evidence.length > 0;
-  const quoted = evidence.filter(({ quote }) => quote !== null);
   const closeOnEscape = (event: KeyboardEvent) => {
     if (event.key !== "Escape") return;
     setHovered(false);
@@ -73,12 +87,7 @@ export function CheckedText({ text, check, incidentId }: { text: string; check?:
         <Pill value="근거 확인 필요" />
       </button>
       {open && <span ref={popupRef} id={popupId} role="tooltip" className={`${css.checkPopup} ${withPreview ? css.checkPopupWide : ""}`}>
-        <span className={css.checkReasons}>{reasonsOf(check).map((reason) => <span key={reason}>{reason}</span>)}</span>
-        {quoted.length > 0 && <span className={css.checkQuotes}>
-          {quoted.map(({ quote, verified }, index) =>
-            <q key={index}>{quote}{verified ? "" : " (원문에서 찾지 못함)"}</q>)}
-        </span>}
-        {withPreview && incidentId && <EvidencePreviews incidentId={incidentId} evidence={evidence} />}
+        <CheckDetails check={check} incidentId={incidentId} />
       </span>}
     </span>
   </>;
