@@ -1408,3 +1408,26 @@
   font-size: 12px;
   line-height: 1.5;
 }
+
+.securityList {
+  display: grid;
+  gap: 12px;
+  padding: 0;
+  list-style: none;
+}
+.securityItem {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.securityHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+.securityMeta {
+  color: var(--muted);
+  font-size: 13px;
+}

@@ -7,6 +7,7 @@ import { employeeRequest, errorState, getEmployeeIncident, getIncidentAnalysis, 
 import styles from "../../page.module.css";
 import { ActionLink, InfoCard, WorkspaceTitle } from "../workspace";
 import work from "../workspace.module.css";
+import { LiveSecurity } from "./live-security";
 import { DiscrepancyList, SummarySentences, TimelineList } from "./analysis-findings";
 import css from "./review.module.css";
 
@@ -62,7 +63,7 @@ export function useIncidentVersion(incidentId: string, revision: number) {
 }
 
 export function LiveAnalysis({ incidentId, screen }: { incidentId: string; screen: AnalysisScreen }) {
-  const supported = ["overview", "history"].includes(screen);
+  const supported = ["overview", "history", "security"].includes(screen);
   const { result, error } = useAnalysisData(incidentId, supported);
 
   return <main className={`${styles.main} ${work.compactPage}`}>
@@ -71,7 +72,7 @@ export function LiveAnalysis({ incidentId, screen }: { incidentId: string; scree
         {screen !== "overview" && <ActionLink href={analysisHref(incidentId)}>AI 자료 분석</ActionLink>}</div>
     </WorkspaceTitle>
     {error && <p role="alert">{error}</p>}
-    {supported && result ? <>
+    {supported && result ? screen === "security" ? <LiveSecurity events={result.analysis.bankSecurityEvents} /> : <>
       <div className={work.columns}>
         <section className={work.panel}>
           <h2>{screen === "history" ? "분석 버전" : "분석 상태"}</h2>
