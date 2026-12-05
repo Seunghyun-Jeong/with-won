@@ -24,6 +24,14 @@ RUN npm run build
 FROM node:22-alpine
 WORKDIR /app
 
+# 실행에는 node 만 있으면 된다 → 베이스 이미지에 딸린 npm·npx·corepack 삭제 (2026-12-06)
+#   npm 안에 든 라이브러리(cross-spawn 등) 취약점이 Trivy 게이트에 걸림 + 공격 표면 줄이기
+#   apk upgrade: Alpine OS 패키지도 최신 보안 패치로
+RUN apk upgrade --no-cache \
+ && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+           /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+           /opt/yarn* /usr/local/bin/yarn /usr/local/bin/yarnpkg
+
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     PORT=3000 \
