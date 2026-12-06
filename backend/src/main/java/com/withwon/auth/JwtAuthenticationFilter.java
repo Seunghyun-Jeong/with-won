@@ -25,6 +25,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         this.responseWriter = responseWriter;
     }
 
+    // 잘못된 토큰이 붙은 probe가 401로 끊기지 않게 health 경로는 건너뛴다. /actuator/healthx 같은 경로는 해당하지 않는다.
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        String path = request.getRequestURI();
+        return path.equals(SecurityConfig.HEALTH_PATH) || path.startsWith(SecurityConfig.HEALTH_PATH + "/");
+    }
+
     @Override
     protected void doFilterInternal(HttpServletRequest request,
                                     HttpServletResponse response,
