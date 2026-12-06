@@ -9,11 +9,17 @@ export class EmployeeApiError extends Error {
   }
 }
 
+// 로그인 요청엔 토큰을 붙이지 않는다. 이전 세션에서 남은 만료/무효 토큰이 섞여 들어가면
+// 백엔드 JWT 필터가 로그인 요청 자체를 401로 막아버린다.
+const NO_AUTH_PATHS = ["auth/employee/login"];
+
 // JSON 요청, PDF 받기, 증빙 원본 받기가 토큰, 헤더, 오류 처리를 같이 쓰도록 Response까지만 만든다.
 async function employeeFetch(path: string, init: RequestInit) {
-  const token = sessionStorage.getItem(tokenKey);
   const headers = new Headers(init.headers);
-  if (token) headers.set("Authorization", `Bearer ${token}`);
+  if (!NO_AUTH_PATHS.includes(path)) {
+    const token = sessionStorage.getItem(tokenKey);
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+  }
   const response = await fetch(`/api/v1/${path}`, { ...init, headers });
   if (!response.ok) throw new EmployeeApiError(response.status);
   return response;
