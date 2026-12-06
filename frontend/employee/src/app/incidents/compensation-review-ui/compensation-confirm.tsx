@@ -127,7 +127,8 @@ export function CompensationConfirm({ incidentId }: { incidentId: string }) {
   const canCalculate = !locked && preliminaryDone && !dirty && unregisteredCount === 0 && rateValid;
 
   const publicReason = editedPublicReason ?? defaultPublicReasons[decisionType];
-  const decisionReady = reason.trim() !== "" && publicReason.trim() !== "" && (decisionType === "REJECT" || (calculation !== undefined && !dirty));
+  const decisionReady = reason.trim() !== "" && publicReason.trim() !== ""
+    && (decisionType === "REJECT" || (calculation !== undefined && !dirty && calculation.compensationAmount > 0));
 
   const incidentLines = lines.filter(({ scope }) => scope === "INCIDENT");
   const txGroups = confirmedTransactions
@@ -333,11 +334,15 @@ export function CompensationConfirm({ incidentId }: { incidentId: string }) {
       <fieldset className={css.choices} disabled={busy || reviewing}>
         <legend>결정 유형</legend>
         {(Object.keys(decisionLabels) as CompensationDecisionType[]).map((type) => <label key={type}>
-          <input type="radio" name="decisionType" checked={decisionType === type} onChange={() => { setDecisionType(type); setEditedPublicReason(undefined); }} />
+          <input type="radio" name="decisionType" checked={decisionType === type}
+            disabled={type === "APPROVE" && calculation !== undefined && calculation.compensationAmount <= 0}
+            onChange={() => { setDecisionType(type); setEditedPublicReason(undefined); }} />
           {decisionLabels[type]}
         </label>)}
       </fieldset>
       {decisionType === "APPROVE" && !calculation && <p className={css.note}>승인하려면 먼저 배상액을 계산해 주세요.</p>}
+      {decisionType === "APPROVE" && calculation && calculation.compensationAmount <= 0 &&
+        <p className={css.note}>배상액이 0원이면 배상 승인을 할 수 없습니다. 배상 반려를 선택해 주세요.</p>}
       <label className={css.field}>판단 사유
         <textarea rows={4} maxLength={maxReasonLength} value={reason} disabled={busy || reviewing} onChange={(event) => setReason(event.target.value)} />
         <span className={css.count}>{reason.length} / {maxReasonLength}</span>

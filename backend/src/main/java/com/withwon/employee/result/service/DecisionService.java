@@ -166,6 +166,11 @@ public class DecisionService {
         if (calculation.getSourceIncidentVersion() != incident.getVersion()) {
             throw new IncidentVersionConflictException();
         }
+        // 0원 배상 정책(EMP-32 비고): 배상액이 0원이면 입금 거래를 만들 금액 자체가 없어 모의 원장의
+        // ck_transactions_amount(amount > 0) 제약을 만족할 수 없다. 승인 대신 반려로 처리하게 막는다.
+        if (calculation.getCompensationAmount().signum() <= 0) {
+            throw new ReviewRequestInvalidException("배상액이 0원이면 배상 승인을 할 수 없습니다. 배상 반려로 처리해 주세요.");
+        }
         // 직원-39: 환급 결과 등록 전에는 자율배상 승인을 저장할 수 없다. 배상 대상 거래가 아예 없으면(0원 승인) EMP-31 계산과
         // 같은 이유로 이 검사를 건너뛴다 — "대상 거래 없는 사건"은 애초에 뗄 환급금도 없다.
         boolean hasTargets = !transactions.findConfirmedCompensationTargets(incident.getId()).isEmpty();
