@@ -1,6 +1,7 @@
 package com.withwon.customer.evidence.service;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Component;
@@ -17,6 +18,7 @@ import java.util.HexFormat;
 import java.util.UUID;
 
 @Component
+@ConditionalOnProperty(name = "withwon.evidence.storage", havingValue = "local", matchIfMissing = true)
 public class LocalEvidenceStorage implements EvidenceStorage {
 
     private final Path root;
