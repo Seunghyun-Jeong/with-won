@@ -15,11 +15,11 @@ export function formatTime({ occurredAt, timePrecision }: Events[number]) {
   return timePrecision === "DAY" ? day : `${day} ${time.slice(0, 5)}`;
 }
 
-export function SummarySentences({ summary, incidentId }: { summary: IncidentAnalysis["summary"]; incidentId?: string }) {
+export function SummarySentences({ summary }: { summary: IncidentAnalysis["summary"] }) {
   const sentences = summary?.data.sentences ?? [];
   if (!sentences.length) return <p>등록된 사건 요약이 없습니다.</p>;
   return <div className={css.findings}>{sentences.map((sentence, index) =>
-    <p key={index}><CheckedText text={sentence.displayText} check={sentence} incidentId={incidentId} /></p>)}</div>;
+    <p key={index}><CheckedText text={sentence.displayText} check={sentence} /></p>)}</div>;
 }
 
 export function TimelineList({ events, incidentId }: { events: Events; incidentId?: string }) {

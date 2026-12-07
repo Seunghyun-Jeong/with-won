@@ -100,7 +100,7 @@ export function PendingChanges({ incidentId, changes, canEdit, busy, onReview, a
         {content && <>
           <NeedsCheckFindings analysis={content} incidentId={incidentId} jobType={change.jobType} />
           {change.jobType === "SUMMARY"
-            ? <SummarySentences summary={content.summary} incidentId={incidentId} />
+            ? <SummarySentences summary={content.summary} />
             : <TimelineList events={content.events} incidentId={incidentId} />}
         </>}
       </div>;

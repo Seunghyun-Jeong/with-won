@@ -56,10 +56,10 @@ export function CheckDetails({ check, incidentId }: { check: Partial<EvidenceChe
 }
 
 // 근거가 확인된 항목은 대부분이라 표시하지 않고, 확인이 필요한 항목에만 배지를 붙인다.
-// incidentId는 실제 모드에서만 넘긴다. 없으면 인용문만 보이고 원본 미리보기는 그리지 않는다.
+// 배지 팝업은 확인이 필요한 이유와 인용문만 보인다. 원본 근거 줄은 타임라인 문구의 호버 미리보기와 모달(timeline-evidence.tsx)이 맡는다.
 // renderText를 주면 문구(밑줄 친 금액 포함)를 그 함수로 감싸 그린다. 배지와 배지 팝업은 감싸지 않는다.
-export function CheckedText({ text, check, incidentId, renderText = (children) => children }: {
-  text: string; check?: Partial<EvidenceCheck> | null; incidentId?: string; renderText?: (children: ReactNode) => ReactNode;
+export function CheckedText({ text, check, renderText = (children) => children }: {
+  text: string; check?: Partial<EvidenceCheck> | null; renderText?: (children: ReactNode) => ReactNode;
 }) {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -68,9 +68,6 @@ export function CheckedText({ text, check, incidentId, renderText = (children) =
   const open = hovered || focused;
   usePopupPosition(popupRef, open);
   if (!check?.status || check.status === "VERIFIED") return <>{renderText(text)}</>;
-  const evidence = check.evidence ?? [];
-  // 미리보기가 들어오며 팝업 폭이 바뀌면 위치 보정이 어긋나서, 미리보기를 그리는 팝업은 처음부터 최대 폭으로 둔다.
-  const withPreview = Boolean(incidentId) && evidence.length > 0;
   const closeOnEscape = (event: KeyboardEvent) => {
     if (event.key !== "Escape") return;
     setHovered(false);
@@ -84,8 +81,8 @@ export function CheckedText({ text, check, incidentId, renderText = (children) =
         onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onKeyDown={closeOnEscape}>
         <Pill value="근거 확인 필요" />
       </button>
-      {open && <span ref={popupRef} id={popupId} role="tooltip" className={`${css.checkPopup} ${withPreview ? css.checkPopupWide : ""}`}>
-        <CheckDetails check={check} incidentId={incidentId} />
+      {open && <span ref={popupRef} id={popupId} role="tooltip" className={css.checkPopup}>
+        <CheckDetails check={check} />
       </span>}
     </span>
   </>;

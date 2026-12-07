@@ -57,7 +57,7 @@ export function TimelineText({ time, text, check, incidentId }: {
 }) {
   const evidence = check?.evidence ?? [];
   const located = evidence.some(({ evidenceVersionId, seq }) => evidenceVersionId !== null && seq !== null);
-  if (!incidentId || !located) return <CheckedText text={text} check={check} incidentId={incidentId} />;
-  return <CheckedText text={text} check={check} incidentId={incidentId}
+  if (!incidentId || !located) return <CheckedText text={text} check={check} />;
+  return <CheckedText text={text} check={check}
     renderText={(children) => <EvidenceTrigger time={time} text={text} evidence={evidence} incidentId={incidentId}>{children}</EvidenceTrigger>} />;
 }
