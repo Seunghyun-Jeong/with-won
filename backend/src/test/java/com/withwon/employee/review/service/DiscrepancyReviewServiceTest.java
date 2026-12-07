@@ -46,7 +46,7 @@ class DiscrepancyReviewServiceTest {
         when(queries.checks(summary)).thenReturn(List.of(new SummaryCheck("송금액 불일치", "VERIFIED", "[{\"seq\":1}]"),
                 new SummaryCheck("송금 시각 불일치", "NEEDS_CHECK", "[]")));
         when(queries.reflection(INCIDENT, JobType.SUMMARY)).thenReturn(new Reflection(summary, List.of()));
-        when(evidenceRefs.confirm(INCIDENT, refs)).thenReturn(List.of(new EvidenceRef(11L, 2, null, true)));
+        when(evidenceRefs.confirm(INCIDENT, refs)).thenReturn(List.of(new EvidenceRef(11L, 2, null, null, true)));
     }
 
     private ReviewResult resolve(String discrepancyId, String value, String reason) {

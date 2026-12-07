@@ -89,7 +89,7 @@ final class AnalysisRows {
             FragmentRef ref = e.fragmentId() == null || e.fragmentId() < 1 || e.fragmentId() > table.size()
                     ? null : table.get(e.fragmentId().intValue() - 1);
             refs.add(new EvidenceRef(ref == null ? null : ref.evidenceVersionId(), ref == null ? null : ref.seq(),
-                    e.quote(), e.verified()));
+                    e.quote(), e.maskedQuote(), e.verified()));
         }
         return refs;
     }
@@ -191,7 +191,7 @@ final class AnalysisRows {
 
     /**
      * 태깅 결과(TAGGING analysis_data)의 tags[]를 판정(CompJudgeService) 입력 TagItem으로 되읽는다. 태그-거래 연결(txsOf)이
-     * finding.text()와 evidence().quote()를 쓰므로 그 둘과 status만 그대로 살리고, fragmentId는 쓰지 않아 null로 둔다
+     * finding.text()와 evidence().maskedQuote()를 쓰므로 그 둘과 status만 그대로 살리고, fragmentId는 쓰지 않아 null로 둔다
      * (저장된 근거는 이미 evidenceVersionId+seq로 바뀌어 있어 원래 fragmentId를 복원할 수 없다).
      */
     static List<TagItem> tags(String analysisData) {
@@ -201,11 +201,21 @@ final class AnalysisRows {
                         new FindingText(t.path("text").stringValue(), t.path("displayText").stringValue(),
                                 EvidenceStatus.valueOf(t.path("status").stringValue()),
                                 t.path("evidence").valueStream()
-                                        .map(e -> new Evidence(null, e.path("quote").stringValue(), e.path("verified").booleanValue()))
+                                        .map(AnalysisRows::storedEvidence)
                                         .toList(),
                                 t.path("unknownLabels").valueStream().map(JsonNode::stringValue).toList(),
                                 t.path("unverifiedAmounts").valueStream().map(JsonNode::stringValue).toList())))
                 .toList();
+    }
+
+    /**
+     * 저장된 근거 하나를 되읽는다. maskedQuote 키가 없는 건 이 필드를 넣기 전에 저장된 옛 행이고, 그때는 quote가 마스킹된 값이었으므로
+     * 그 quote를 maskedQuote로 읽는다(값이 없을 때 임의로 채우는 것이 아니라 옛 저장 모양을 읽는 것이다).
+     */
+    private static Evidence storedEvidence(JsonNode e) {
+        String quote = e.path("quote").stringValue();
+        String maskedQuote = e.has("maskedQuote") ? e.path("maskedQuote").stringValue() : quote;
+        return new Evidence(null, quote, maskedQuote, e.path("verified").booleanValue());
     }
 
     /** 태깅 결과(TAGGING analysis_data)의 서로 다른 항목 코드. 근거를 하나도 확인하지 못한(NO_EVIDENCE) 태그는 TaggingService가 못 찾은 것으로 치므로 뺀다. */
@@ -271,6 +281,7 @@ final class AnalysisRows {
             ev.put("caseNo", ref == null ? null : ref.caseNo());
             ev.put("sentenceNo", ref == null ? null : ref.sentenceNo());
             ev.put("quote", e.quote());
+            ev.put("maskedQuote", e.maskedQuote());
             ev.put("verified", e.verified());
             return ev;
         }).toList());

@@ -81,10 +81,14 @@ final class LlmTask {
      */
     record Run(JsonNode answer, LlmFailure failure, List<LlmCall> calls, EvidenceVerifier verifier, LabelLinker linker) {
 
-        /** 응답 항목 하나의 evidence 필드를 보낸 텍스트와 검증한다 */
+        /**
+         * 응답 항목 하나의 evidence 필드를 보낸 텍스트와 검증한다. 검증은 LLM이 쓴 마스킹된 인용문으로 하고,
+         * 담당자 화면에 보일 quote만 가명 라벨을 실제 값으로 바꾼다.
+         */
         List<Evidence> evidence(JsonNode item) {
             return item.path("evidence").valueStream()
                     .map(ev -> verifier.verify(ev.path("fragmentId").longValue(), ev.path("quote").stringValue()))
+                    .map(e -> new Evidence(e.fragmentId(), linker.display(e.maskedQuote()), e.maskedQuote(), e.verified()))
                     .toList();
         }
 

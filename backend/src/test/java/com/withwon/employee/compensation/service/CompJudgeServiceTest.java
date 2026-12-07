@@ -68,7 +68,7 @@ class CompJudgeServiceTest {
 
     private static TagItem tag(String code, EvidenceStatus status, String text, String... quotes) {
         CheckItem item = item(code);
-        List<Evidence> evidence = Arrays.stream(quotes).map(q -> new Evidence(1L, q, true)).toList();
+        List<Evidence> evidence = Arrays.stream(quotes).map(q -> new Evidence(1L, q, q, true)).toList();
         return new TagItem(code, item.kind(), new FindingText(text, text, status, evidence, List.of(), List.of()));
     }
 
@@ -183,6 +183,18 @@ class CompJudgeServiceTest {
                 answer == null ? Map.of() : Map.of("EX_SELF_ORDER", answer),
                 List.of(tx(1, "482901-01-336417", "3000000", access)), LABELS, List.of());
         return result.lines().getFirst();
+    }
+
+    @Test
+    void 인용문에만_계좌_라벨이_있는_태그는_그_계좌_거래와_연결한다_저장된_quote가_실제_값이어도_maskedQuote를_읽는다() {
+        String text = "300만원을 직접 이체했다";
+        TagItem tag = new TagItem("EX_SELF_ORDER", item("EX_SELF_ORDER").kind(), new FindingText(text, text, EvidenceStatus.VERIFIED,
+                List.of(new Evidence(1L, "482901-01-336417로 300만원", "[받은계좌1]로 300만원", true)), List.of(), List.of()));
+
+        Result result = service.judge(List.of(item("EX_SELF_ORDER")), List.of(tag), Map.of(),
+                List.of(tx(1, "482901-01-336417", "3000000", NONE), tx(2, "110-472-836150", "3000000", UNKNOWN)), LABELS, List.of());
+
+        assertThat(result.lines().getFirst().status()).isEqualTo(APPLIES);
     }
 
     @Test
