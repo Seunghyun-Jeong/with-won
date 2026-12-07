@@ -81,7 +81,7 @@ export function ApplicationStepLayout({
             className={`shrink-0 text-sm font-bold tabular-nums text-[#424b53] ${completed ? 'min-w-14 leading-[1.5]' : ''}`}
           >
             {String(step).padStart(2, '0')}{' '}
-            <span className={completed ? undefined : 'text-[#68727b]'}>/ {totalSteps}</span>
+            <span className={completed ? undefined : 'text-[#68727b]'}>/ {String(totalSteps).padStart(2, '0')}</span>
           </p>
           <progress
             aria-label="피해구제 신청 진행률"

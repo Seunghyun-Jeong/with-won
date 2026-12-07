@@ -14,7 +14,6 @@ export function FieldInput({
   onChange,
   automatic = false,
   shared = [],
-  question = false,
   disabled = false,
   showMissing = false,
 }: {
@@ -23,7 +22,6 @@ export function FieldInput({
   onChange: (value: string) => void
   automatic?: boolean
   shared?: string[]
-  question?: boolean
   disabled?: boolean
   showMissing?: boolean
 }) {
@@ -70,33 +68,6 @@ export function FieldInput({
       {hint}
     </div>
   }
-  if (question && item.choices) {
-    return (
-      <fieldset data-document-field={item.key} disabled={disabled} className="min-w-0 space-y-2 text-sm">
-        <legend className="mb-2">{label}</legend>
-        <div className={`grid gap-1.5 ${item.choices.length === 3 ? 'grid-cols-1 min-[370px]:grid-cols-3' : 'grid-cols-2 min-[370px]:grid-cols-4'}`}>
-          {item.choices.map((choice) => (
-            <label
-              key={choice}
-              className="flex min-h-11 cursor-pointer items-center gap-1 rounded-lg border border-[#d6e2ee] px-2 py-1 text-xs font-semibold break-keep has-checked:border-[#1975ce] has-checked:bg-[#edf6ff]"
-            >
-              <input
-                type="radio"
-                name={item.key}
-                className="size-3.5 shrink-0 accent-[#1975ce]"
-                checked={value === choice}
-                required={!item.optional}
-                onChange={() => onChange(choice)}
-              />
-              {choice}
-            </label>
-          ))}
-        </div>
-        {hint}
-      </fieldset>
-    )
-  }
-
   if (item.type === 'date' || item.type === 'datetime-local') {
     return (
       <div data-document-field={item.key} className="space-y-1.5 text-sm break-keep">
@@ -207,12 +178,6 @@ export function FormEditor({
           {model.compensationIssue || '신청 확인에서 책임분담 대상 거래의 직접 실행·승인 여부를 확인해 주세요.'}
         </p>
       )}
-      {form === 'questionnaire' && (
-        <p className={mutedText}>
-          앞 단계에서 직접 입력한 거래 확인 내역을 표시해요. 각 질문에 본인이 확인한 사실을 선택해
-          주세요. 비밀번호와 인증번호는 입력하지 마세요.
-        </p>
-      )}
       {model.sections[form].map(({ title, fields, note }) => (
         <DocumentFormSection key={title} title={title}>
           {note && <p className={mutedText}>{note}</p>}
@@ -226,7 +191,6 @@ export function FormEditor({
                 item.calculated || item.readOnly || (Boolean(model.defaults[item.key]) && !(item.key in revised))
               }
               shared={model.shared(item).map((key) => documentNames[key])}
-              question={title === '사고 관련 확인 사항'}
               showMissing
             />
           ))}

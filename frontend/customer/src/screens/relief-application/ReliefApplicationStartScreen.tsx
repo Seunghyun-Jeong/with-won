@@ -70,9 +70,11 @@ const focus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visi
 export function ReliefApplicationStartScreen({
   start,
   signedIn,
+  checkingDraft,
 }: {
   start: () => void
   signedIn: boolean
+  checkingDraft: boolean
 }) {
   const { go } = useNavigation()
   const heading = useRef<HTMLHeadingElement>(null)
@@ -102,10 +104,11 @@ export function ReliefApplicationStartScreen({
           )}
           <button
             type="button"
-            onClick={start}
+            aria-disabled={checkingDraft}
+            onClick={() => { if (!checkingDraft) start() }}
             className={`min-h-13 rounded-[13px] bg-[#1474ce] px-5 py-3 text-base font-bold text-white hover:bg-[#1066b8] ${focus}`}
           >
-            진행하기
+            {checkingDraft ? '임시저장본 확인 중' : '신청하기'}
           </button>
           {signedIn && <button
             type="button"
@@ -131,7 +134,7 @@ export function ReliefApplicationStartScreen({
           진행순서
         </h2>
         <ol>
-          <SubmissionStep title="서류제출 (미리 준비해주세요)" icon="file" color="bg-[#e5f5f7] text-[#247e8e]">
+          <SubmissionStep title="첨부 서류" icon="file" color="bg-[#e5f5f7] text-[#247e8e]">
             <ul className="list-disc space-y-2 pl-4">
               {documentKeys.map((key) => (
                 <li key={key}>

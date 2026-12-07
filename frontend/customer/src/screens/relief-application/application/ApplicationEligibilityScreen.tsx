@@ -43,8 +43,8 @@ function EligibilityQuestion({
   )
 }
 
-export function ApplicationEligibilityScreen({ start, totalSteps }: { start: () => void; totalSteps?: number }) {
-  const { back } = useNavigation()
+export function ApplicationEligibilityScreen({ start, totalSteps, busy }: { start: () => void; totalSteps?: number; busy?: boolean }) {
+  const { back, setModal } = useNavigation()
   const [paymentStop, setPaymentStop] = useState<Answer>()
   const [investment, setInvestment] = useState<Answer>()
   const [notice, setNotice] = useState<'investment' | 'submission'>()
@@ -71,6 +71,7 @@ export function ApplicationEligibilityScreen({ start, totalSteps }: { start: () 
       step={1}
       totalSteps={totalSteps}
       title="신청 자격을 먼저 확인할게요"
+      onExit={busy ? undefined : () => setModal('exit')}
       footer={
         <button
           type="button"

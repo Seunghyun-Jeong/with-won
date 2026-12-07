@@ -26,16 +26,35 @@ public interface IncidentRepository extends JpaRepository<Incident, Long> {
 
     Optional<Incident> findByIdAndCustomer_Id(Long id, Long customerId);
 
-    @Query("""
-            select i from Incident i
-            where i.customer.id = :customerId and i.status = 'DRAFT'
-              and exists (
-                  select 1 from ApplicationFormVersion v
-                  where v.application.incident = i and v.versionType = 'DRAFT'
-              )
-            order by i.createdAt desc, i.id desc
-            """)
-    List<Incident> findSavedCustomerDrafts(@Param("customerId") Long customerId, Pageable pageable);
+    @Query(value = """
+            SELECT i.* FROM customer_saved_drafts saved
+            JOIN incidents i ON i.id = saved.incident_id AND i.customer_id = saved.customer_id
+            WHERE saved.customer_id = :customerId AND i.status = 'DRAFT'
+              AND (SELECT MAX(draft_form.id)
+                   FROM applications draft_app
+                   JOIN application_form_versions draft_form ON draft_form.application_id = draft_app.id
+                   WHERE draft_app.incident_id = i.id
+                     AND draft_app.status = 'DRAFT' AND draft_form.version_type = 'DRAFT')
+                  > COALESCE((SELECT MAX(submitted_form.id)
+                              FROM incidents submitted_incident
+                              JOIN applications submitted_app ON submitted_app.incident_id = submitted_incident.id
+                              JOIN application_form_versions submitted_form ON submitted_form.application_id = submitted_app.id
+                              WHERE submitted_incident.customer_id = saved.customer_id
+                                AND submitted_form.version_type IN ('SUBMITTED', 'CONFIRMED')
+                                AND submitted_form.submitted_at = submitted_incident.submitted_at), 0)
+            """, nativeQuery = true)
+    Optional<Incident> findSavedCustomerDraft(@Param("customerId") Long customerId);
+
+    @Modifying
+    @Query(value = """
+            INSERT INTO customer_saved_drafts (customer_id, incident_id) VALUES (:customerId, :incidentId)
+            ON DUPLICATE KEY UPDATE incident_id = :incidentId
+            """, nativeQuery = true)
+    void replaceSavedCustomerDraft(@Param("customerId") Long customerId, @Param("incidentId") Long incidentId);
+
+    @Modifying
+    @Query(value = "DELETE FROM customer_saved_drafts WHERE customer_id = :customerId", nativeQuery = true)
+    void clearSavedCustomerDraft(@Param("customerId") Long customerId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select i from Incident i where i.id = :incidentId and i.customer.id = :customerId")

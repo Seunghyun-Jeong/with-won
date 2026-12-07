@@ -16,6 +16,7 @@ public record UpdateIncidentDraftRequest(
         CompensationForm compensationForm,
         Map<String, Object> customerDraft,
         Long refundAccountSourceVersionId,
+        Boolean keepAsSavedDraft,
         @NotNull Long version
 ) {
 
@@ -41,6 +42,15 @@ public record UpdateIncidentDraftRequest(
     }
     public record PoliceReport(String agency, String reportDate, String reportNumber) {}
     public record CheckAnswer(String itemCode, String answer) {}
+
+    public UpdateIncidentDraftRequest(List<String> applicationTypes, String incidentDescription,
+                                      ReliefApplicationFormRequest form, String transactionSelectionMode,
+                                      List<Long> transactionIds, List<Long> compensationTransactionIds,
+                                      CompensationForm compensationForm, Map<String, Object> customerDraft,
+                                      Long refundAccountSourceVersionId, Long version) {
+        this(applicationTypes, incidentDescription, form, transactionSelectionMode, transactionIds,
+                compensationTransactionIds, compensationForm, customerDraft, refundAccountSourceVersionId, null, version);
+    }
 
     public UpdateIncidentDraftRequest(List<String> applicationTypes,
                                       String incidentDescription,

@@ -2,6 +2,7 @@ package com.withwon.customer.incident.service;
 
 import com.withwon.customer.incident.controller.SubmitIncidentRequest;
 import com.withwon.customer.application.config.CustomerApplicationProperties;
+import com.withwon.customer.application.config.CustomerConsentPolicy;
 import com.withwon.customer.evidence.service.CustomerApplicationPreviewService;
 import com.withwon.customer.evidence.service.InvalidApplicationDocumentsException;
 import com.withwon.domain.application.Application;
@@ -11,10 +12,8 @@ import com.withwon.domain.application.ApplicationFormVersionRepository;
 import com.withwon.domain.application.ApplicationRepository;
 import com.withwon.domain.evidence.EvidenceFileRepository;
 import com.withwon.domain.evidence.DocumentType;
-import com.withwon.domain.checkitem.CheckItemRepository;
 import com.withwon.domain.incident.Incident;
 import com.withwon.domain.incident.IncidentRepository;
-import com.withwon.integration.ai.service.UploadPrecheckQueryService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -28,14 +27,16 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.argThat;
 
 class CustomerIncidentSubmitServiceTest {
+    private static final List<String> REQUIRED_TYPES =
+            CustomerApplicationPreviewService.REQUIRED_DOCUMENTS.stream().map(DocumentType::name).toList();
 
     private IncidentRepository incidentRepository;
     private ApplicationRepository applicationRepository;
@@ -112,70 +113,144 @@ class CustomerIncidentSubmitServiceTest {
     }
 
     @Test
-    void refusesFinalSubmissionWhenAnUploadedDocumentDoesNotPassValidation() {
+    void submitsWithRequiredAttachmentsAndNoSavedForm() {
         var consents = mock(ApplicationConsentRepository.class);
-        var documents = mock(CustomerApplicationPreviewService.class);
+        var config = new CustomerApplicationProperties();
+        config.setSchemaVersion("test-schema");
         var modernService = new CustomerIncidentSubmitService(incidentRepository, applicationRepository,
-                formVersionRepository, evidenceFileRepository, consents, mock(UploadPrecheckQueryService.class),
-                mock(CheckItemRepository.class), mock(CustomerApplicationProperties.class), documents);
+                formVersionRepository, evidenceFileRepository, consents, config);
         when(incidentRepository.findCustomerIncidentForUpdate(10L, 7L)).thenReturn(Optional.of(incident));
         when(incident.isDraft()).thenReturn(true);
-        when(application.getApplicationType()).thenReturn("REFUND");
-        when(consents.existsByIncident_IdAndConsentType(10L, "PRIVACY")).thenReturn(true);
-        when(consents.existsByIncident_IdAndConsentType(10L, "EXTERNAL_AI")).thenReturn(true);
-        for (DocumentType type : CustomerApplicationPreviewService.REQUIRED_DOCUMENTS) {
-            when(evidenceFileRepository.existsByIncident_IdAndDocumentType(10L, type.name())).thenReturn(true);
-        }
-        var form = mock(ApplicationFormVersion.class);
-        when(form.getFormData()).thenReturn("""
-                {"customerDraft":{"evidenceIntake":true},"victimAccountTransfers":[{}],"fraudAccountDeposits":[{}],
-                 "refundAssetAccount":{},"applicationReason":"테스트 경위","refundAccountNumber":"1234567890"}
-                """);
-        when(formVersionRepository.findTopByApplication_IdOrderByVersionNoDesc(20L)).thenReturn(Optional.of(form));
-        var issue = new InvalidApplicationDocumentsException.Issue(DocumentType.ID_CARD, 31L, "empty.pdf", "EMPTY_DOCUMENT", "빈 문서예요.");
-        doThrow(new InvalidApplicationDocumentsException(List.of(issue))).when(documents).requireValidDocuments(7L, 10L);
+        when(application.getApplicationType()).thenReturn("COMPENSATION");
+        when(consents.existsByIncident_IdAndConsentType(10L, CustomerConsentPolicy.PRIVACY)).thenReturn(true);
+        when(consents.existsByIncident_IdAndConsentType(10L, CustomerConsentPolicy.EXTERNAL_AI)).thenReturn(true);
+        attachRequiredDocuments();
+        when(formVersionRepository.save(any(ApplicationFormVersion.class))).thenAnswer(call -> call.getArgument(0));
 
-        var request = new SubmitIncidentRequest(List.of(20L), new SubmitIncidentRequest.SubmissionConsent("2026-12-03-v1", true), 3L);
+        var request = new SubmitIncidentRequest(List.of(20L), new SubmitIncidentRequest.SubmissionConsent("2026-12-07-v2", true), 3L);
+        var response = modernService.submit(7L, 10L, request, "submit-1");
+
+        assertEquals("INC-10", response.incidentNumber());
+        assertEquals(List.of(20L), response.applicationIds());
+        verify(formVersionRepository).save(argThat(form -> form.getVersionNo() == 1
+                && "SUBMITTED".equals(form.getVersionType()) && "test-schema".equals(form.getSchemaVersion())));
+        verify(incident).submit(any());
+        verify(incidentRepository).clearSavedCustomerDraft(7L);
+    }
+
+    @Test
+    void replayingSubmissionKeepsAnyLaterSavedDraft() {
+        var consents = mock(ApplicationConsentRepository.class);
+        var modernService = new CustomerIncidentSubmitService(incidentRepository, applicationRepository,
+                formVersionRepository, evidenceFileRepository, consents, new CustomerApplicationProperties());
+        when(incidentRepository.findCustomerIncidentForUpdate(10L, 7L)).thenReturn(Optional.of(incident));
+        when(applicationRepository.findAllBySubmitKey("submit-1")).thenReturn(List.of(application));
+        when(application.getSubmitRequestHash()).thenReturn("20");
+
+        var response = modernService.submit(7L, 10L, request(), "submit-1");
+
+        assertEquals(List.of(20L), response.applicationIds());
+        verify(incidentRepository, never()).clearSavedCustomerDraft(7L);
+        verifyNoInteractions(formVersionRepository);
+    }
+
+    @Test
+    void returnsMissingDocumentWhenOnlyAGeneratedReliefPdfIsAttached() {
+        var consents = mock(ApplicationConsentRepository.class);
+        var modernService = new CustomerIncidentSubmitService(incidentRepository, applicationRepository,
+                formVersionRepository, evidenceFileRepository, consents, new CustomerApplicationProperties());
+        when(incidentRepository.findCustomerIncidentForUpdate(10L, 7L)).thenReturn(Optional.of(incident));
+        when(incident.isDraft()).thenReturn(true);
+        when(consents.existsByIncident_IdAndConsentType(10L, CustomerConsentPolicy.PRIVACY)).thenReturn(true);
+        when(consents.existsByIncident_IdAndConsentType(10L, CustomerConsentPolicy.EXTERNAL_AI)).thenReturn(true);
+        var attachments = List.of(
+                attached(DocumentType.RELIEF_APPLICATION, "피해구제신청서-0123456789abcdef.pdf"),
+                attached(DocumentType.INCIDENT_CONFIRMATION, "경찰 확인원.pdf"),
+                attached(DocumentType.ID_CARD, "신분증.jpg"));
+        when(evidenceFileRepository.findLatestAttachedDocuments(10L, REQUIRED_TYPES)).thenReturn(attachments);
+        var request = new SubmitIncidentRequest(List.of(20L),
+                new SubmitIncidentRequest.SubmissionConsent("2026-12-07-v2", true), 3L);
+
         var exception = assertThrows(InvalidApplicationDocumentsException.class,
                 () -> modernService.submit(7L, 10L, request, "submit-1"));
 
-        assertEquals(List.of(issue), exception.issues());
-        verify(formVersionRepository, never()).save(any());
+        assertEquals(List.of(new InvalidApplicationDocumentsException.Issue(
+                DocumentType.RELIEF_APPLICATION, null, null, "MISSING_DOCUMENT", "필수 서류를 첨부해 주세요.")), exception.issues());
+        verify(incidentRepository, never()).clearSavedCustomerDraft(7L);
+        verifyNoInteractions(formVersionRepository);
+    }
+
+    @Test
+    void stillRequiresAnExplicitSubmissionAgreement() {
+        var consents = mock(ApplicationConsentRepository.class);
+        var modernService = new CustomerIncidentSubmitService(incidentRepository, applicationRepository,
+                formVersionRepository, evidenceFileRepository, consents, new CustomerApplicationProperties());
+        when(incidentRepository.findCustomerIncidentForUpdate(10L, 7L)).thenReturn(Optional.of(incident));
+        var request = new SubmitIncidentRequest(List.of(20L), new SubmitIncidentRequest.SubmissionConsent("2026-12-07-v2", false), 3L);
+
+        assertThrows(IllegalArgumentException.class, () -> modernService.submit(7L, 10L, request, "submit-1"));
+        verifyNoInteractions(formVersionRepository);
         verify(application, never()).submit(any(), any(), any());
     }
 
     @Test
-    void acceptsOriginalsWithMissingExtractedFieldsWithoutWaitingForAiPrecheck() {
+    void submitsBothApplicationsWithASavedFormAndNoQuestionnaire() {
         var consents = mock(ApplicationConsentRepository.class);
-        var documents = mock(CustomerApplicationPreviewService.class);
-        var prechecks = mock(UploadPrecheckQueryService.class);
+        var config = new CustomerApplicationProperties();
+        config.setSchemaVersion("test-schema");
         var modernService = new CustomerIncidentSubmitService(incidentRepository, applicationRepository,
-                formVersionRepository, evidenceFileRepository, consents, prechecks,
-                mock(CheckItemRepository.class), mock(CustomerApplicationProperties.class), documents);
+                formVersionRepository, evidenceFileRepository, consents, config);
+
+        var compensation = mock(Application.class);
+        when(compensation.getId()).thenReturn(21L);
+        when(compensation.getApplicationType()).thenReturn("COMPENSATION");
+        when(compensation.getStatus()).thenReturn("DRAFT");
+        when(application.getApplicationType()).thenReturn("REFUND");
+        when(applicationRepository.findAllByIncident_IdOrderByIdAsc(10L)).thenReturn(List.of(application, compensation));
         when(incidentRepository.findCustomerIncidentForUpdate(10L, 7L)).thenReturn(Optional.of(incident));
         when(incident.isDraft()).thenReturn(true);
-        when(application.getApplicationType()).thenReturn("REFUND");
-        when(consents.existsByIncident_IdAndConsentType(10L, "PRIVACY")).thenReturn(true);
-        when(consents.existsByIncident_IdAndConsentType(10L, "EXTERNAL_AI")).thenReturn(true);
-        for (DocumentType type : CustomerApplicationPreviewService.REQUIRED_DOCUMENTS) {
-            when(evidenceFileRepository.existsByIncident_IdAndDocumentType(10L, type.name())).thenReturn(true);
-        }
+        when(consents.existsByIncident_IdAndConsentType(10L, CustomerConsentPolicy.PRIVACY)).thenReturn(true);
+        when(consents.existsByIncident_IdAndConsentType(10L, CustomerConsentPolicy.EXTERNAL_AI)).thenReturn(true);
+        attachRequiredDocuments();
         var form = mock(ApplicationFormVersion.class);
+        when(form.getVersionNo()).thenReturn(1);
+        when(form.getSchemaVersion()).thenReturn(config.getSchemaVersion());
         when(form.getFormData()).thenReturn("""
                 {"customerDraft":{"evidenceIntake":true},"transactionSelectionMode":"LEDGER",
-                 "victimAccountTransfers":[{}],"fraudAccountDeposits":[{}],"applicationReason":""}
+                 "victimAccountTransfers":[{"amount":50000}],"fraudAccountDeposits":[{"amount":50000}],
+                 "compensationForm":{"evidenceTransfers":[{"amount":50000}]}}
                 """);
-        when(form.getVersionNo()).thenReturn(1);
         when(formVersionRepository.findTopByApplication_IdOrderByVersionNoDesc(20L)).thenReturn(Optional.of(form));
-        when(formVersionRepository.save(any(ApplicationFormVersion.class))).thenReturn(mock(ApplicationFormVersion.class));
+        when(formVersionRepository.findTopByApplication_IdOrderByVersionNoDesc(21L)).thenReturn(Optional.of(form));
+        when(formVersionRepository.save(any(ApplicationFormVersion.class))).thenAnswer(call -> call.getArgument(0));
 
-        var request = new SubmitIncidentRequest(List.of(20L), new SubmitIncidentRequest.SubmissionConsent("2026-12-03-v1", true), 3L);
+        var policy = CustomerConsentPolicy.FORMS.stream()
+                .filter(item -> CustomerConsentPolicy.SUBMISSION.equals(item.consentType())).findFirst().orElseThrow();
+        var request = new SubmitIncidentRequest(List.of(20L, 21L),
+                new SubmitIncidentRequest.SubmissionConsent(policy.consentVersion(), true), 3L);
         var response = modernService.submit(7L, 10L, request, "submit-1");
 
-        assertEquals(List.of(20L), response.applicationIds());
-        verify(documents).requireValidDocuments(7L, 10L);
-        verifyNoInteractions(prechecks);
+        assertEquals("INC-10", response.incidentNumber());
+        assertEquals(List.of(20L, 21L), response.applicationIds());
+        verify(compensation).submit(any(), org.mockito.ArgumentMatchers.eq("submit-1"), any());
         verify(incident).submit(any());
+        verify(consents, times(2)).save(argThat(consent ->
+                policy.consentVersion().equals(consent.getPolicyVersion()) && policy.content().equals(consent.getPolicyText())));
+    }
+
+    private void attachRequiredDocuments() {
+        var attachments = List.of(
+                attached(DocumentType.RELIEF_APPLICATION, "신청서 원본.pdf"),
+                attached(DocumentType.INCIDENT_CONFIRMATION, "경찰 확인원.pdf"),
+                attached(DocumentType.ID_CARD, "신분증.jpg"));
+        when(evidenceFileRepository.findLatestAttachedDocuments(10L, REQUIRED_TYPES)).thenReturn(attachments);
+    }
+
+    private EvidenceFileRepository.AttachedDocument attached(DocumentType type, String filename) {
+        var document = mock(EvidenceFileRepository.AttachedDocument.class);
+        when(document.getDocumentType()).thenReturn(type.name());
+        when(document.getOriginalName()).thenReturn(filename);
+        return document;
     }
 
     private SubmitIncidentRequest request() {

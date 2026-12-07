@@ -37,6 +37,7 @@ export type ScreenId =
 
 export type ModalId =
   | ''
+  | 'resumeDraft'
   | 'exit'
   | 'logout'
   | 'official'

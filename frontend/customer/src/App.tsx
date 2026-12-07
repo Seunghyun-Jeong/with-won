@@ -2,13 +2,13 @@
 
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Provider, useDispatch, useSelector } from 'react-redux'
-import { applicationProcedures, displayReceiptNumber, requireTransactionSelection, restoreDraft, slice, store, type Draft, type Procedure, type SaveApplicationDraft, type Submission } from './application'
+import { applicationProcedures, requireTransactionSelection, restoreDraft, slice, store, type Draft, type Procedure, type SaveApplicationDraft, type Submission } from './application'
 import { WorkspaceDialog } from './components/WorkspaceDialog'
 import { ScreenLayout } from './components/ScreenLayout'
-import { button, secondary } from './components/ui'
-import { customerApi, customerApiMessage, evidenceDocumentIssues, type ApiAccount, type ApiIncidentDetail, type ApplicationConfig, type EvidenceDocumentIssue } from './customerApi'
-import { applicationTypes, draftRequest, latestDraftForm, ledgerTransactions, procedureFor, restoreServerDraft, savedServerApplicationStep, syncDraftEvidence, uploadReviewedPdfs, waitForSubmissionPrecheck } from './customerApplication'
-import { evidenceDraftRequest, evidenceProgress, savedApplicationStep } from './screens/relief-application/application/evidenceApplication'
+import { button } from './components/ui'
+import { customerApi, customerApiMessage, type ApiAccount, type ApplicationConfig } from './customerApi'
+import { applicationTypes, draftRequest, latestDraftForm, ledgerTransactions, procedureFor, restoreServerDraft, syncDraftEvidence, uploadReviewedPdfs } from './customerApplication'
+import { evidenceDraftRequest, evidenceTotalSteps, savedApplicationStep } from './screens/relief-application/application/evidenceApplication'
 import { defaultCustomerContact, readCustomerContact, type CustomerContact } from './customerProfile'
 import { useCustomerSession } from './customerSession'
 import { NavigationContext, type ModalId, type ScreenId } from './navigation'
@@ -45,6 +45,11 @@ function readSubmissions(data: { submissions?: Submission[]; submitted?: boolean
   return data?.submitted ? [{ submittedAt: null }] : []
 }
 
+function readSavedDraft(data: { savedDraft?: Draft | null; draft?: Draft; saved?: unknown; submitted?: boolean } | null) {
+  if (data?.savedDraft !== undefined) return data.savedDraft
+  return data?.saved && data.draft && (!data.submitted || data.draft.step < 10) ? data.draft : null
+}
+
 function Workspace({ addressRoute }: { addressRoute: Exclude<CustomerEntry, { screen: 'notFound' }> }) {
   const { checking, session, login, logout, expire } = useCustomerSession()
   const accessToken = session?.accessToken
@@ -65,6 +70,9 @@ function Workspace({ addressRoute }: { addressRoute: Exclude<CustomerEntry, { sc
   const [toast, setToast] = useState('')
   const [savedDraft, setSavedDraft] = useState<Draft | null>(null)
   const [submissions, setSubmissions] = useState<Submission[]>([])
+  const savedReceipt = savedDraft?.documents?.submissionId
+  const hasUnsubmittedSavedDraft = Boolean(savedDraft && (!savedReceipt ||
+    !submissions.some(({ receiptNumber }) => receiptNumber === savedReceipt)))
   const [contact, setContact] = useState(defaultCustomerContact)
   const [lastResultId, setLastResultId] = useState<string>()
   const [serverResult, setServerResult] = useState<Submission>()
@@ -75,8 +83,6 @@ function Workspace({ addressRoute }: { addressRoute: Exclude<CustomerEntry, { sc
   const [serverContact, setServerContact] = useState<CustomerContact>()
   const [profileError, setProfileError] = useState('')
   const [profileRetry, setProfileRetry] = useState(0)
-  const [entry, setEntry] = useState<{ draft?: ApiIncidentDetail; error?: string }>()
-  const [entryRetry, setEntryRetry] = useState(0)
   const [busy, setBusy] = useState(false)
   const operation = useRef<symbol | null>(null)
   const activeToken = useRef(accessToken)
@@ -91,7 +97,8 @@ function Workspace({ addressRoute }: { addressRoute: Exclude<CustomerEntry, { sc
   }))
   const accountMessage = api && (accountsError || (!accounts ? '계좌를 불러오고 있어요.' : !accounts.length ? '등록된 계좌가 없어요.' : ''))
   const retryAccounts = accountsError ? () => setAccountRetry((count) => count + 1) : undefined
-  const newApplicationTotal = api ? evidenceProgress(applicationProcedures, 1).totalSteps : undefined
+  const newApplicationTotal = api ? evidenceTotalSteps : undefined
+  const applicationEntryFrom = history.at(-1) ?? 'reliefSubmission'
 
   useEffect(() => {
     if (!api) return
@@ -116,19 +123,37 @@ function Workspace({ addressRoute }: { addressRoute: Exclude<CustomerEntry, { sc
   }, [api, profileRetry])
 
   useEffect(() => {
-    if (!api || screen !== 'applicationStart') {
-      setEntry(undefined)
+    if (screen !== 'applicationStart' || !session) return
+    const controller = new AbortController()
+    const returnToEntry = () => {
+      setHistory((previous) => previous.slice(0, -1))
+      setScreen(applicationEntryFrom)
+    }
+    const nextScreen = applicationEntryFrom === 'reliefSubmission' ? 'applicationEligibility' : 'reliefSubmission'
+    if (!api) {
+      if (hasUnsubmittedSavedDraft) {
+        returnToEntry()
+        setModal('resumeDraft')
+      } else {
+        setScreen(nextScreen)
+      }
       return
     }
-    const controller = new AbortController()
-    setEntry(undefined)
-    api.latestSavedDraft(controller.signal).then((item) => item && api.detail(item.incidentId, controller.signal)).then((draft) => {
-      if (!controller.signal.aborted) setEntry({ draft: draft?.incidentStatus === 'DRAFT' ? draft : undefined })
+    api.latestSavedDraft(controller.signal).then((latest) => {
+      if (controller.signal.aborted) return
+      if (latest) {
+        returnToEntry()
+        setModal('resumeDraft')
+      } else {
+        setScreen(nextScreen)
+      }
     }).catch((error: unknown) => {
-      if (!controller.signal.aborted) setEntry({ error: customerApiMessage(error) })
+      if (controller.signal.aborted) return
+      returnToEntry()
+      setToast(customerApiMessage(error))
     })
     return () => controller.abort()
-  }, [api, screen, entryRetry])
+  }, [api, applicationEntryFrom, hasUnsubmittedSavedDraft, screen, session])
   useEffect(() => {
     try {
       setResponseCenterPinned(localStorage.getItem(responseCenterPinKey) === 'true')
@@ -158,10 +183,7 @@ function Workspace({ addressRoute }: { addressRoute: Exclude<CustomerEntry, { sc
     try {
       const data = JSON.parse(localStorage.getItem(storageKey) || 'null')
       if (data) {
-        const savedApplication =
-          data.savedDraft === undefined && data.saved && (!data.submitted || data.draft?.step < 10)
-            ? data.draft
-            : data.savedDraft
+        const savedApplication = readSavedDraft(data)
         if (savedApplication) setSavedDraft(requireTransactionSelection(restoreDraft(savedApplication)))
         setSubmissions(readSubmissions(data))
         setContact(readCustomerContact(data))
@@ -185,6 +207,7 @@ function Workspace({ addressRoute }: { addressRoute: Exclude<CustomerEntry, { sc
     }
   }, [toast])
   const go = useCallback((next: ScreenId, incidentFromAddress?: number) => {
+    if (screen === 'applicationStart' && next === 'applicationStart') return
     if (checking && (next === 'login' || !publicScreens.has(next))) {
       setToast('로그인 상태를 확인하고 있어요.')
       return
@@ -252,15 +275,16 @@ function Workspace({ addressRoute }: { addressRoute: Exclude<CustomerEntry, { sc
     draftToSave = draft,
   ) => {
     if (!storageKey) return false
-    const time = new Date().toLocaleString('ko-KR')
     try {
       const stored = localStorage.getItem(storageKey)
       let previousData: Record<string, unknown> | null = null
       let storedSubmissions = submissions
+      let storedDraft = savedDraft
       try {
         const data = JSON.parse(stored || 'null')
         previousData = data
         storedSubmissions = readSubmissions(data)
+        storedDraft = readSavedDraft(data)
       } catch {
         // A new save can replace an unreadable workspace.
       }
@@ -275,13 +299,18 @@ function Workspace({ addressRoute }: { addressRoute: Exclude<CustomerEntry, { sc
           ? storedSubmissions.map((item) => item.receiptNumber === submission.receiptNumber ? submission : item)
           : [submission, ...storedSubmissions]
         : storedSubmissions
-      const nextSavedDraft = remainingDraft && submission ? remainingDraft(submission) : screen === 'apply' ? draftToSave : savedDraft
+      let nextSavedDraft = storedDraft
+      if (remainingDraft && submission) {
+        nextSavedDraft = remainingDraft(submission)
+      } else if (screen === 'apply') {
+        nextSavedDraft = draftToSave
+      }
       localStorage.setItem(
         storageKey,
         JSON.stringify({
           ...previousData,
-          draft: draftToSave,
-          saved: time,
+          draft: undefined,
+          saved: undefined,
           savedDraft: nextSavedDraft,
           submitted: nextSubmissions.length > 0,
           submissions: nextSubmissions,
@@ -316,7 +345,7 @@ function Workspace({ addressRoute }: { addressRoute: Exclude<CustomerEntry, { sc
       return false
     }
   }
-  async function runRemote(action: (current: () => boolean) => Promise<void>, handleError?: (error: unknown) => boolean) {
+  async function runRemote(action: (current: () => boolean) => Promise<void>, { reportErrorsInToast = true } = {}) {
     if (!api || operation.current) return false
     const marker = Symbol()
     operation.current = marker
@@ -326,7 +355,10 @@ function Workspace({ addressRoute }: { addressRoute: Exclude<CustomerEntry, { sc
       await action(current)
       return current()
     } catch (error) {
-      if (current() && !handleError?.(error)) setToast(customerApiMessage(error))
+      if (current()) {
+        if (!reportErrorsInToast) throw error
+        setToast(customerApiMessage(error))
+      }
       return false
     } finally {
       if (current()) {
@@ -414,10 +446,17 @@ function Workspace({ addressRoute }: { addressRoute: Exclude<CustomerEntry, { sc
     })
   }
 
-  const resumeRemote = (incidentId: number, followUp?: Procedure) => {
+  const resumeRemote = (incidentId?: number, followUp?: Procedure) => {
     if (!api) return Promise.resolve(false)
     return runRemote(async (current) => {
-      const [{ settings, ledger, details }, original] = await Promise.all([getSetup(), api.detail(incidentId)])
+      const fromSavedDraft = incidentId === undefined
+      const targetId = incidentId ?? (await api.latestSavedDraft())?.incidentId
+      if (!current()) return
+      if (targetId === undefined) throw new Error('임시저장본이 없어요. 새로 작성을 선택해 주세요.')
+      const [{ settings, ledger, details }, original] = await Promise.all([getSetup(), api.detail(targetId)])
+      if (fromSavedDraft && original.incidentStatus !== 'DRAFT') {
+        throw new Error('이미 접수된 신청이에요. 신청하기를 다시 눌러 주세요.')
+      }
       if (original.incidentStatus !== 'DRAFT' && !original.incidentTransactions.some(({ reviewStatus }) => reviewStatus !== 'REJECTED')) {
         throw new Error('접수된 건에 선택한 피해 거래가 없어 이어서 작성할 수 없어요.')
       }
@@ -425,8 +464,8 @@ function Workspace({ addressRoute }: { addressRoute: Exclude<CustomerEntry, { sc
       const requested = followUp ? [followUp] : []
       for (const procedure of requested) {
         if (detail.applications.some(({ applicationType }) => procedureFor(applicationType) === procedure)) continue
-        await api.addProcedure(incidentId, applicationTypes[procedure], detail.version)
-        detail = await api.detail(incidentId)
+        await api.addProcedure(targetId, applicationTypes[procedure], detail.version)
+        detail = await api.detail(targetId)
       }
       const restored = await restoreServerDraft(api, detail, settings, ledger, { followUp })
       if (!current()) return
@@ -435,28 +474,61 @@ function Workspace({ addressRoute }: { addressRoute: Exclude<CustomerEntry, { sc
       setServerContact(details)
       update(restored)
       if (screen === 'submissionHistory') {
-        setOpenIncident(incidentId)
+        setOpenIncident(targetId)
         setOpenMaterials(false)
       }
+      if (fromSavedDraft) setModal('')
       go('apply')
     })
   }
 
   const resumeApplication = () => {
-    if (api && entry?.draft) {
-      void resumeRemote(entry.draft.incidentId)
+    if (api) {
+      void resumeRemote()
       return
     }
     if (!savedDraft) return
     update(savedDraft)
+    setModal('')
     go('apply')
   }
   const exitApplication = () => {
     const returnToHistory = history.at(-1) === 'submissionHistory'
     const startIndex = returnToHistory ? history.length - 1 : history.lastIndexOf('reliefSubmission')
     if (startIndex >= 0) setHistory(history.slice(0, startIndex))
+    if (screen === 'apply') dispatch(slice.actions.reset(''))
     setScreen(returnToHistory ? 'submissionHistory' : 'reliefSubmission')
     setModal('')
+  }
+  const discardApplication = () => {
+    if (screen !== 'apply') {
+      exitApplication()
+      return
+    }
+    const incidentId = draft.evidenceIntake ? draft.remote?.incidentId : undefined
+    if (api && incidentId !== undefined) {
+      void runRemote(async (current) => {
+        await api.deleteDraft(incidentId)
+        if (current()) exitApplication()
+      })
+      return
+    }
+    if (!api && storageKey) {
+      try {
+        const stored = JSON.parse(localStorage.getItem(storageKey) ?? 'null')
+        const persisted = readSavedDraft(stored)
+        const discardingSavedDraft = persisted &&
+          (persisted.documents?.submissionId ?? '') === (draft.documents.submissionId ?? '')
+        if (discardingSavedDraft) {
+          localStorage.setItem(storageKey, JSON.stringify({ ...stored, draft: undefined, saved: undefined, savedDraft: null }))
+        }
+        setSavedDraft(persisted && !discardingSavedDraft ? requireTransactionSelection(restoreDraft(persisted)) : null)
+      } catch {
+        setToast('임시저장본을 지우지 못했어요. 다시 시도해 주세요.')
+        return
+      }
+    }
+    exitApplication()
   }
   const currentSubmission = draft.documents.submissionId
     ? submissions.find((item) => item.receiptNumber === draft.documents.submissionId)
@@ -476,12 +548,11 @@ function Workspace({ addressRoute }: { addressRoute: Exclude<CustomerEntry, { sc
       : [],
   })
 
-  const submitApplication = (packages: TestPackages, transactionCount: number, total: number, pdfs?: ReviewedPdfs) => {
+  const submitApplication = async (packages: TestPackages, transactionCount: number, total: number, pdfs?: ReviewedPdfs) => {
     if (api && draft.remote && config) {
       const { incidentId, version } = draft.remote
       const settings = config
-      let documentIssues: EvidenceDocumentIssue[] | undefined
-      return runRemote(async (current) => {
+      await runRemote(async (current) => {
         setToast('')
         let detail = await api.detail(incidentId)
         const types = draft.procedures.map((procedure) => applicationTypes[procedure])
@@ -503,21 +574,17 @@ function Workspace({ addressRoute }: { addressRoute: Exclude<CustomerEntry, { sc
         if (detail.version !== version) throw new Error('서버의 초안이 변경됐어요. 목록에서 다시 열어 주세요.')
         const consent = settings.consentForms.find(({ consentType }) => consentType === 'SUBMISSION')
         if (!consent) throw new Error('신청 동의서를 불러오지 못했어요.')
-        if (isDraft && !draft.evidenceIntake && draft.procedures.some((procedure) => !pdfs?.[procedure])) {
-          throw new Error('제출할 PDF를 먼저 확인해 주세요.')
-        }
         const synced = isDraft && !draft.evidenceIntake ? await syncDraftEvidence(api, draft) : draft
         const request = synced.evidenceIntake ? evidenceDraftRequest(synced, settings)
           : draftRequest(synced, applicant, settings, !isDraft)
-        const saved = await api.save(incidentId, request)
+        const saved = await api.save(incidentId, { ...request, keepAsSavedDraft: false })
         if (!current()) return
         update({ remote: { ...draft.remote!, version: saved.version }, documents: synced.documents })
         const ids = saved.applications.filter(({ status, applicationType }) =>
           status === 'DRAFT' && types.includes(applicationType as (typeof types)[number])).map(({ applicationId }) => applicationId)
         if (ids.length !== types.length) throw new Error('신청 절차를 확인하지 못했어요.')
-        if (isDraft && !synced.evidenceIntake) {
-          await uploadReviewedPdfs(api, incidentId, pdfs ?? {})
-          await waitForSubmissionPrecheck(api, incidentId, current)
+        if (isDraft && !synced.evidenceIntake && pdfs) {
+          await uploadReviewedPdfs(api, incidentId, pdfs)
           if (!current()) return
           detail = await api.detail(incidentId)
         }
@@ -525,11 +592,8 @@ function Workspace({ addressRoute }: { addressRoute: Exclude<CustomerEntry, { sc
         const result = await api.submit(incidentId, ids, saved.version, consent.consentVersion,
           `submit-${incidentId}-${ids.join('-')}-${synced.documents.submissionId}`)
         finish(result.incidentNumber, result.submittedAt)
-      }, (error) => {
-        if (!draft.evidenceIntake) return false
-        documentIssues = evidenceDocumentIssues(error)
-        return documentIssues.length > 0
-      }).then(() => documentIssues)
+      }, { reportErrorsInToast: !draft.evidenceIntake })
+      return
     }
     const now = new Date().toISOString()
     const receiptNumber = draft.documents.submissionId ?? newReceiptNumber()
@@ -565,13 +629,14 @@ function Workspace({ addressRoute }: { addressRoute: Exclude<CustomerEntry, { sc
 
   function renderScreen() {
     if (!session && !publicScreens.has(screen)) return null
-    switch (screen) {
+    const visibleScreen = screen === 'applicationStart' ? applicationEntryFrom : screen
+    switch (visibleScreen) {
       case 'login':
         return <CustomerLoginScreen checking={checking} onLogin={signIn} />
       case 'signup':
       case 'findId':
       case 'resetPassword':
-        return <AccountHelpScreen key={screen} screen={screen} />
+        return <AccountHelpScreen key={visibleScreen} screen={visibleScreen} />
       case 'home':
         return (
           <HomeScreen
@@ -612,41 +677,16 @@ function Workspace({ addressRoute }: { addressRoute: Exclude<CustomerEntry, { sc
         )
       case 'responseCenter':
         return <ResponseCenterScreen easy={easyHome} notify={setToast} />
-      case 'applicationStart': {
-        if (api && (!entry || entry.error)) {
-          return <ScreenLayout title="피해구제 신청" variant="menu">
-            <div className="space-y-4 p-5 text-sm" role="status">
-              {entry?.error ?? '서버에 저장한 신청서를 확인하고 있어요.'}
-              {entry?.error && <button className={button} onClick={() => setEntryRetry((value) => value + 1)}>다시 조회</button>}
-            </div>
-          </ScreenLayout>
-        }
-        if (!(api ? entry?.draft : savedDraft)) return <ApplicationEligibilityScreen start={start} totalSteps={newApplicationTotal} />
-        const receipt = entry?.draft?.incidentNumber ?? savedDraft?.documents.submissionId
-        const stage = entry?.draft ? savedServerApplicationStep(entry.draft) : savedDraft && savedApplicationStep(savedDraft)
-        return <ScreenLayout title="비대면 피해구제 서류제출" variant="menu"
-          footer={<div className="space-y-2">
-            <button className={button} type="button" disabled={busy} onClick={resumeApplication}>신청 이어서 작성</button>
-            <button className={`${secondary} w-full`} type="button" disabled={busy} onClick={() => go('applicationEligibility')}>새 신청 시작</button>
-          </div>}>
-          <div className="space-y-4 px-5 pt-6">
-            <h2 className="text-xl font-extrabold">임시 저장한 신청이 있어요</h2>
-            <dl className="space-y-3 rounded-xl bg-[#f4f7fa] p-4 text-sm">
-              {receipt && <div><dt className="text-[#545d65]">사건번호</dt><dd className="font-semibold break-all">{displayReceiptNumber(receipt)}</dd></div>}
-              <div><dt className="text-[#545d65]">저장한 단계</dt><dd className="font-semibold">{stage || '신청 정보 확인'}</dd></div>
-            </dl>
-          </div>
-        </ScreenLayout>
-      }
       case 'reliefSubmission':
         return (
           <ReliefApplicationStartScreen
             start={() => go('applicationStart')}
             signedIn={Boolean(session)}
+            checkingDraft={screen === 'applicationStart'}
           />
         )
       case 'applicationEligibility':
-        return <ApplicationEligibilityScreen start={start} totalSteps={newApplicationTotal} />
+        return <ApplicationEligibilityScreen start={start} totalSteps={newApplicationTotal} busy={busy} />
       case 'notifications':
         return api && <Suspense fallback={<div role="status" className="p-5">알림을 불러오고 있어요.</div>}>
           <CustomerNotificationsScreen api={api} onIncident={(id) => {
@@ -693,7 +733,7 @@ function Workspace({ addressRoute }: { addressRoute: Exclude<CustomerEntry, { sc
       case 'complete':
         return latestResult && (
           <ApplicationCompleteScreen submission={latestResult} {...submissionOptions(latestResult)} onBack={exitApplication}
-            totalSteps={draft.evidenceIntake ? evidenceProgress(draft.procedures, draft.step).totalSteps : undefined}
+            totalSteps={draft.evidenceIntake ? evidenceTotalSteps : undefined}
             onViewProgress={latestResult.incidentId ? () => viewReceivedCase(false) : undefined}
             onViewDocuments={draft.evidenceIntake && latestResult.incidentId ? () => viewReceivedCase(true) : undefined} />
         )
@@ -729,7 +769,14 @@ function Workspace({ addressRoute }: { addressRoute: Exclude<CustomerEntry, { sc
         persist={() => save(undefined, false)}
         busy={busy}
         exitApplication={exitApplication}
+        discardApplication={discardApplication}
+        canSaveOnExit={screen === 'apply' && draft.privacyConsent && (!api || Boolean(draft.remote))}
         onLogout={signOut}
+        onResumeDraft={resumeApplication}
+        onStartNew={() => {
+          setModal('')
+          go('applicationEligibility')
+        }}
         draftStage={savedApplicationStep(draft)}
       />
     </NavigationContext.Provider>

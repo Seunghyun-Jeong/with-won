@@ -136,6 +136,9 @@ public class CustomerIncidentDraftUpdateService {
         if (hasForm) {
             var drafts = applications.stream().filter(application -> "DRAFT".equals(application.getStatus())).toList();
             saveFormVersions(incident, drafts, request, selected, reusedRefundAccount);
+            if (incident.isDraft() && !drafts.isEmpty() && !Boolean.FALSE.equals(request.keepAsSavedDraft())) {
+                incidentRepository.replaceSavedCustomerDraft(customerId, incidentId);
+            }
         }
         var amount = selected.stream().map(OutgoingTransactionProjection::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
         long version = incident.getVersion();
