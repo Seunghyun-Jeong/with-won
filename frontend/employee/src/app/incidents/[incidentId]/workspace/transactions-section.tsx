@@ -3,112 +3,110 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  confirmTransactions, conflictMessage, EmployeeApiError, errorState, getTransactionReviewData,
-  type TransactionReviewData,
+  confirmTransactions, errorState, getTransactionReviewData, type AvailableTransaction, type TransactionReviewData,
 } from "../../../employee-service";
-import styles from "../../../page.module.css";
-import work from "../../workspace.module.css";
+import { Badge, Message, PageTitle, formatDateTime, shortWon, useMutation, won, type CaseData, type Tone } from "./workspace-shared";
 import css from "./case-workspace.module.css";
 
-function formatWon(amount: number) {
-  return `${amount.toLocaleString()}원`;
+function stateOf(transaction: AvailableTransaction): { label: string; tone: Tone } {
+  if (transaction.reservedByOtherIncident) return { label: "다른 사건에 확정", tone: "red" };
+  if (transaction.reviewStatus === "CONFIRMED") return { label: "확정", tone: "green" };
+  if (transaction.reviewStatus === "PENDING") return { label: "신청 거래 · 확인 필요", tone: "amber" };
+  if (transaction.reviewStatus === "REJECTED") return { label: "제외", tone: "gray" };
+  return { label: "신청 외 거래", tone: "gray" };
 }
 
-export function TransactionSection({ incidentId, version, onReload }: {
-  incidentId: string; version: number; onReload: () => void;
-}) {
+export function TransactionSection({ data }: { data: CaseData }) {
+  const { incidentId, summary } = data;
   const router = useRouter();
-  const [data, setData] = useState<TransactionReviewData>();
+  const canEdit = summary.permissions.canEdit;
+  const [review, setReview] = useState<TransactionReviewData>();
+  const [loadError, setLoadError] = useState("");
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [reason, setReason] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
   const [revision, setRevision] = useState(0);
+  const reloadAll = () => { setRevision((value) => value + 1); data.reload(); };
+  const { busy, message, run } = useMutation(reloadAll);
 
   useEffect(() => {
     const controller = new AbortController();
     getTransactionReviewData(incidentId, controller.signal).then((result) => {
-      setData(result);
-      setSelected(new Set(result.availableTransactions.filter((t) => t.reviewStatus === "CONFIRMED").map((t) => t.transactionId)));
+      setReview(result);
+      setSelected(new Set(result.confirmedTransactions.map((t) => t.transactionId)));
     }).catch((problem: unknown) => {
       if (controller.signal.aborted) return;
       const state = errorState(problem);
-      if (state !== "error") router.replace(`/incidents/status?state=${state}`);
-      else setMessage("거래 정보를 불러오지 못했습니다.");
+      if (state === "session") router.replace("/incidents/status?state=session");
+      else setLoadError("거래 정보를 불러오지 못했습니다.");
     });
     return () => controller.abort();
   }, [incidentId, revision, router]);
 
-  function toggle(transactionId: number, reserved: boolean) {
-    if (reserved) return;
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(transactionId)) next.delete(transactionId); else next.add(transactionId);
+  function toggle(transaction: AvailableTransaction) {
+    if (transaction.reservedByOtherIncident || !canEdit) return;
+    setSelected((previous) => {
+      const next = new Set(previous);
+      if (next.has(transaction.transactionId)) next.delete(transaction.transactionId); else next.add(transaction.transactionId);
       return next;
     });
   }
 
   async function submit() {
-    if (!reason.trim() || busy) return;
-    setBusy(true);
-    setMessage("");
-    try {
-      await confirmTransactions(incidentId, { transactionIds: [...selected], reason: reason.trim(), version });
-      setMessage("피해 거래를 확정했습니다.");
+    const saved = await run(() => confirmTransactions(incidentId, { transactionIds: [...selected], reason: reason.trim(), version: summary.version }),
+      `피해 거래 ${selected.size}건을 확정했습니다.`);
+    if (saved) {
       setReason("");
-      onReload();
-      setRevision((value) => value + 1);
-    } catch (problem) {
-      if (problem instanceof EmployeeApiError && problem.status === 409) {
-        setMessage(conflictMessage);
-        onReload();
-        setRevision((value) => value + 1);
-      } else if (errorState(problem) !== "error") {
-        router.replace(`/incidents/status?state=${errorState(problem)}`);
-      } else {
-        setMessage("저장하지 못했습니다. 잠시 후 다시 시도해 주세요.");
-      }
-    } finally {
-      setBusy(false);
+      reloadAll();
     }
   }
 
-  if (!data) return <p role="status">거래 정보를 불러오는 중입니다.</p>;
+  const candidates = review?.availableTransactions.filter((t) => t.reviewStatus !== null) ?? [];
+  const candidateTotal = candidates.reduce((sum, t) => sum + t.amount, 0);
+  const selectedTotal = review?.availableTransactions.filter((t) => selected.has(t.transactionId)).reduce((sum, t) => sum + t.amount, 0) ?? 0;
+  const outside = review?.availableTransactions.filter((t) => t.reviewStatus === null && selected.has(t.transactionId)).length ?? 0;
 
   return <>
-    {message && <p role="status">{message}</p>}
-    <section className={work.panel}>
-      <h2>피해 거래 대조</h2>
-      <p>신청서·사건사고사실확인원에 적힌 송금과 은행 원장을 대조한 거래 후보입니다. 피해 거래로 확정할 항목을 선택하세요.</p>
-      <table className={css.table}>
-        <thead><tr><th></th><th>거래</th><th>금액</th><th>거래 시각</th><th>수취 계좌</th><th>상태</th></tr></thead>
-        <tbody>{data.availableTransactions.map((t) => <tr key={t.transactionId}>
-          <td><input type="checkbox" checked={selected.has(t.transactionId)} disabled={t.reservedByOtherIncident}
-            onChange={() => toggle(t.transactionId, t.reservedByOtherIncident)} /></td>
-          <td>{t.transactionId}</td><td>{formatWon(t.amount)}</td><td>{t.occurredAt?.replace("T", " ") ?? "—"}</td>
-          <td>{t.counterpartyBank ?? "—"} {t.counterpartyAccount ?? ""}</td>
-          <td>{t.reservedByOtherIncident ? "다른 사건에 확정됨" : t.reviewStatus === "CONFIRMED" ? "확정" : t.reviewStatus === "REJECTED" ? "제외" : "검토 대기"}</td>
-        </tr>)}</tbody>
-      </table>
-    </section>
-    <section className={work.panel}>
-      <h2>확정 피해 거래</h2>
-      {data.confirmedTransactions.length === 0 ? <p>확정된 거래가 없습니다.</p> : <table className={css.table}>
-        <thead><tr><th>거래</th><th>금액</th><th>거래 시각</th><th>수취 계좌</th></tr></thead>
-        <tbody>{data.confirmedTransactions.map((t) => <tr key={t.transactionId}>
-          <td>{t.transactionId}</td><td>{formatWon(t.amount)}</td><td>{t.occurredAt?.replace("T", " ") ?? "—"}</td>
-          <td>{t.counterpartyBank ?? "—"} {t.counterpartyAccount ?? ""}</td>
-        </tr>)}</tbody>
-      </table>}
-      <p><strong>확정 피해액 {formatWon(data.confirmedDamageAmount)}</strong></p>
-    </section>
-    <section className={work.panel}>
-      <h2>거래 확정 저장</h2>
-      <label className={css.field}>판단 사유
-        <textarea rows={2} value={reason} onChange={(event) => setReason(event.target.value)} placeholder="확정 사유를 입력하세요." /></label>
-      <div className={styles.actions}>
-        <button className={styles.primary} type="button" disabled={busy || !reason.trim()} onClick={() => void submit()}>피해 거래 확정 · {selected.size}건</button>
+    <PageTitle title="피해 거래 대조" description="고객이 신청한 거래와 은행 원장 기록을 비교하고 실제 피해 거래를 확정합니다." />
+    <Message message={message} />
+    <section className={css.card}>
+      <h2 className={css.sectionTitle}>피해 거래 대조</h2>
+      <div className={css.statGrid}>
+        <div className={css.stat}><p>신청 피해액</p><strong>{summary.damageSummary ? shortWon(summary.damageSummary.claimedAmount) : "—"}</strong></div>
+        <div className={css.stat}><p>은행 거래 후보 합계</p><strong>{review ? shortWon(candidateTotal) : "—"}</strong></div>
+        <div className={css.stat}><p>확정 피해액</p><strong>{review ? shortWon(review.confirmedDamageAmount) : "—"}</strong></div>
       </div>
+      {loadError ? <p role="alert">{loadError}</p> : !review ? <p role="status">거래 정보를 불러오는 중입니다.</p> : <>
+        <table className={css.table}>
+          <thead><tr><th>선택</th><th>거래 시각</th><th className={css.right}>은행 원장 금액</th><th>수취 계좌</th><th>대조 결과</th></tr></thead>
+          <tbody>{review.availableTransactions.length === 0 ? <tr><td colSpan={5} className={css.empty}>조회된 거래가 없습니다.</td></tr>
+            : review.availableTransactions.map((transaction) => {
+              const state = stateOf(transaction);
+              return <tr key={transaction.transactionId}>
+                <td><input type="checkbox" aria-label={`거래 ${transaction.transactionId} 선택`} checked={selected.has(transaction.transactionId)}
+                  disabled={transaction.reservedByOtherIncident || !canEdit} onChange={() => toggle(transaction)} /></td>
+                <td>{formatDateTime(transaction.occurredAt)}</td>
+                <td className={css.right}>{won(transaction.amount)}</td>
+                <td>{[transaction.counterpartyBank, transaction.counterpartyAccount].filter(Boolean).join(" ") || "—"}</td>
+                <td><Badge tone={state.tone}>{state.label}</Badge></td>
+              </tr>;
+            })}</tbody>
+        </table>
+        <div className={css.infoBox}>
+          <strong>ⓘ 대조 결과</strong>
+          <p>고객이 신청한 거래 {candidates.length}건(은행 원장 합계 {won(candidateTotal)}) 중 지금 선택한 거래는 {selected.size}건, {won(selectedTotal)}입니다.
+            {outside > 0 && ` 신청서에 없는 거래 ${outside}건이 포함되어 있습니다. 신청서는 고치지 않으므로 필요하면 보완 요청을 보내 주세요.`}</p>
+        </div>
+        {canEdit && <>
+          <label className={css.field}>확정 사유
+            <textarea rows={2} value={reason} onChange={(event) => setReason(event.target.value)} placeholder="피해 거래로 확정하는 근거를 입력해 주세요." />
+          </label>
+          <div className={css.actions}>
+            <button type="button" className={css.secondary} onClick={data.openSupplement}>보완 요청</button>
+            <button type="button" className={css.primary} disabled={busy || !reason.trim()} onClick={() => void submit()}>피해 거래 확정 · {selected.size}건</button>
+          </div>
+        </>}
+      </>}
     </section>
+    <p className={css.note}>금액·시각·수취 계좌는 모두 은행 원장 값입니다. 담당 직원은 신청서를 고치지 않고 거래 확정 또는 보완 요청만 합니다.</p>
   </>;
 }

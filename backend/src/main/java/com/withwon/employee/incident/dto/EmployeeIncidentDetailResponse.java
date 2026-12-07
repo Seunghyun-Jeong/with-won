@@ -5,6 +5,8 @@ import java.util.List;
 
 public record EmployeeIncidentDetailResponse(
         IncidentSummaryResponse incident,
+        // 담당자 이름은 목록(EMP-02)에서도 누구에게나 보이는 값이라 비담당 응답에도 넣는다.
+        AssignmentResponse assignment,
         EmployeeCustomerProfileResponse customerProfile,
         List<ApplicationSummaryResponse> applications,
         LocalDateTime deadline,

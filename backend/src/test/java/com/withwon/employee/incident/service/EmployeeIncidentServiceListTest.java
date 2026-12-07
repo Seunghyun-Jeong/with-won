@@ -136,4 +136,21 @@ class EmployeeIncidentServiceListTest {
         verify(applications, never()).findAllByIncident_IdInOrderByIdAsc(any());
         verify(analysis, never()).analysisStatuses(any());
     }
+
+    @Test
+    void 고객명은_첫_글자만_남기고_가린다() {
+        Incident withCustomer = incident(3L);
+        var customer = mock(com.withwon.domain.customer.Customer.class);
+        when(customer.getName()).thenReturn("김철수");
+        when(withCustomer.getCustomer()).thenReturn(customer);
+        Incident withoutCustomer = incident(4L);
+        PageRequest pageable = PageRequest.of(0, 20);
+        when(incidents.search(any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(new PageImpl<>(List.of(withCustomer, withoutCustomer), pageable, 2));
+
+        var items = service.search(9L, null, null, null, null, null, null, pageable).content();
+
+        assertThat(itemOf(items, 3L).customerMaskedName()).isEqualTo("김○○");
+        assertThat(itemOf(items, 4L).customerMaskedName()).isNull();
+    }
 }

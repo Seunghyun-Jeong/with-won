@@ -80,11 +80,15 @@ type EmployeeIncidentApiItem = {
   submittedAt: string | null;
   damageAmount: number | null;
   applications: { applicationType: string; status: string }[];
+  customerMaskedName?: string | null;
 };
+
+export type EmployeeIncidentListItem = EmployeeIncidentApiItem;
 
 export type EmployeeIncidentListResponse = {
   employeeProfile: { employeeId: number; name: string };
   countsByStatus: Record<string, number>;
+  urgentCount: number;
   unassignedCount: number;
   content: EmployeeIncidentApiItem[];
   pagination: { totalPages: number; totalElements: number };

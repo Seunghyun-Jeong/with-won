@@ -31,6 +31,7 @@ import com.withwon.employee.incident.dto.AmendmentRequestSummaryResponse;
 import com.withwon.employee.incident.dto.AnalysisSummaryResponse;
 import com.withwon.employee.incident.dto.ApplicationFormVersionSummaryResponse;
 import com.withwon.employee.incident.dto.ApplicationSummaryResponse;
+import com.withwon.employee.incident.dto.AssignmentResponse;
 import com.withwon.employee.incident.dto.DamageSummaryResponse;
 import com.withwon.employee.incident.dto.DecisionSummaryResponse;
 import com.withwon.employee.incident.dto.EmployeeCustomerProfileResponse;
@@ -179,7 +180,7 @@ public class EmployeeIncidentService {
         IncidentSummaryResponse summary = IncidentSummaryResponse.from(incident);
         if (!assignedToMe) {
             return new EmployeeIncidentDetailResponse(
-                    summary, null, List.of(), null, null, PermissionsResponse.notAssigned(),
+                    summary, AssignmentResponse.from(incident), null, List.of(), null, null, PermissionsResponse.notAssigned(),
                     List.of(), List.of(), List.of(), List.of(), List.of(), null, null, List.of(),
                     List.of(), incident.getVersion());
         }
@@ -238,7 +239,8 @@ public class EmployeeIncidentService {
                 : List.of();
 
         return new EmployeeIncidentDetailResponse(
-                summary, customerProfile, applications, deadline, damageSummary, PermissionsResponse.assigned(),
+                summary, AssignmentResponse.from(incident), customerProfile, applications, deadline, damageSummary,
+                PermissionsResponse.assigned(),
                 applicationFormVersions, supplementRequests, amendmentRequests,
                 notes, reports, reportDetail, analysisSummary, refund, decisionSummaries, incident.getVersion());
     }

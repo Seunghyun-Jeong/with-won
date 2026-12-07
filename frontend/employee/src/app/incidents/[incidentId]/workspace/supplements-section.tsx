@@ -1,93 +1,70 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { useRouter } from "next/navigation";
-import {
-  conflictMessage, createSupplementRequest, documentTypeLabel, EmployeeApiError, errorState, type IncidentSummary,
-} from "../../../employee-service";
-import styles from "../../../page.module.css";
-import work from "../../workspace.module.css";
+import { Fragment, useState } from "react";
+import { documentTypeLabel, type SupplementRequestSummary } from "../../../employee-service";
+import { Badge, PageTitle, formatDateTime, type CaseData, type Tone } from "./workspace-shared";
 import css from "./case-workspace.module.css";
 
-export function SupplementSection({ incidentId, summary, onReload }: {
-  incidentId: string; summary: IncidentSummary; onReload: () => void;
-}) {
-  const router = useRouter();
-  const applications = summary.applications ?? [];
-  const [targets, setTargets] = useState<Set<number>>(new Set());
-  const [title, setTitle] = useState("");
-  const [message, setMessageText] = useState("");
-  const [itemsText, setItemsText] = useState("");
-  const [dueDate, setDueDate] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState("");
-  const idempotency = useRef<string>(undefined);
+function statusOf(request: SupplementRequestSummary): { label: string; tone: Tone } {
+  if (request.status === "RESPONDED") return { label: "재제출 완료", tone: "green" };
+  if (request.dueAt && request.dueAt < new Date().toISOString().slice(0, 19)) return { label: "기한 지남", tone: "red" };
+  if (request.status === "SENT") return { label: "고객 답변 대기", tone: "blue" };
+  return { label: request.status, tone: "gray" };
+}
 
-  function toggle(applicationId: number) {
-    setTargets((prev) => {
-      const next = new Set(prev);
-      if (next.has(applicationId)) next.delete(applicationId); else next.add(applicationId);
-      return next;
-    });
-  }
+// 보완 요청 제목은 서버에 따로 저장되지 않아(알림 문구로만 쓰인다) 요청 자료나 안내문 첫 줄로 보여 준다.
+function headlineOf(request: SupplementRequestSummary) {
+  if (request.requestedItems.length) return request.requestedItems.join(", ");
+  const firstLine = request.message.split("\n")[0];
+  return firstLine.length > 40 ? `${firstLine.slice(0, 40)}…` : firstLine;
+}
 
-  async function submit() {
-    if (busy || targets.size === 0 || !title.trim() || !message.trim()) return;
-    setBusy(true);
-    setStatus("");
-    idempotency.current ??= crypto.randomUUID();
-    try {
-      await createSupplementRequest(incidentId, idempotency.current, {
-        applicationIds: [...targets], title: title.trim(), message: message.trim(),
-        requestedItems: itemsText.split(",").map((item) => item.trim()).filter(Boolean),
-        dueDate: dueDate || undefined, version: summary.version,
-      });
-      setStatus("보완 요청을 발송했습니다.");
-      idempotency.current = undefined;
-      setTitle(""); setMessageText(""); setItemsText(""); setDueDate(""); setTargets(new Set());
-      onReload();
-    } catch (problem) {
-      if (problem instanceof EmployeeApiError && problem.status === 409) { setStatus(conflictMessage); onReload(); }
-      else if (errorState(problem) !== "error") router.replace(`/incidents/status?state=${errorState(problem)}`);
-      else setStatus("보완 요청을 발송하지 못했습니다.");
-    } finally { setBusy(false); }
-  }
+export function SupplementSection({ data }: { data: CaseData }) {
+  const requests = data.summary.supplementRequests ?? [];
+  const [openId, setOpenId] = useState<number>();
 
   return <>
-    {status && <p role="status">{status}</p>}
-    <section className={work.panel}>
-      <h2>보완 요청 작성</h2>
-      <fieldset className={css.field}>
-        <legend>대상 신청 절차</legend>
-        {applications.length === 0 ? <p>신청 절차가 없습니다.</p> : applications.map((app) => <label key={app.applicationId} style={{ display: "block" }}>
-          <input type="checkbox" checked={targets.has(app.applicationId)} onChange={() => toggle(app.applicationId)} />
-          {app.applicationType === "REFUND" ? "환급" : "자율배상"} ({app.status})
-        </label>)}
-      </fieldset>
-      <label className={css.field}>요청 제목
-        <input value={title} onChange={(event) => setTitle(event.target.value)} /></label>
-      <label className={css.field}>요청 자료(쉼표로 구분)
-        <input value={itemsText} onChange={(event) => setItemsText(event.target.value)} placeholder="이체확인증 원본, 통화 녹음" /></label>
-      <label className={css.field}>고객에게 전달할 내용
-        <textarea rows={4} value={message} onChange={(event) => setMessageText(event.target.value)} /></label>
-      <label className={css.field}>보완 요청 기한(미지정 시 14일)
-        <input type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} /></label>
-      <div className={styles.actions}>
-        <button className={styles.primary} type="button" disabled={busy || targets.size === 0 || !title.trim() || !message.trim()}
-          onClick={() => void submit()}>검토 완료 및 발송</button>
-      </div>
-    </section>
-    <section className={work.panel}>
-      <h2>보완 요청 이력</h2>
-      {(summary.supplementRequests ?? []).length === 0 ? <p>아직 발송된 보완 요청이 없습니다.</p> : summary.supplementRequests!.map((request) => <div key={request.requestId} className={work.infoCard}>
-        <strong>{request.status} · {[request.refundTarget && "환급", request.compensationTarget && "자율배상"].filter(Boolean).join("·")}</strong>
-        <p>{request.message}</p>
-        <p>요청 자료: {request.requestedItems.join(", ") || "—"} · 기한 {request.dueAt?.replace("T", " ") ?? "—"}</p>
-        {request.responses.map((response) => <div key={response.responseId}>
-          <p>재제출 {response.submittedAt.replace("T", " ")}{response.message && ` · ${response.message}`}</p>
-          <ul>{response.evidenceFiles.map((file) => <li key={file.evidenceVersionId}>{documentTypeLabel(file.documentType)} · {file.fileName}</li>)}</ul>
-        </div>)}
-      </div>)}
+    <PageTitle title="보완 요청 및 이력" description="AI가 발견한 문제를 직원이 검토하고 고객에게 필요한 자료를 요청합니다."
+      action={data.summary.permissions.canEdit && <button type="button" className={css.primary} onClick={data.openSupplement}>보완 요청 작성</button>} />
+    <section className={css.card}>
+      <h2 className={css.sectionTitle}>보완 요청 이력</h2>
+      <table className={css.table}>
+        <thead><tr><th>요청 자료·내용</th><th>대상 절차</th><th>발송일</th><th>보완 기한</th><th>상태</th></tr></thead>
+        <tbody>
+          {requests.length === 0 ? <tr><td colSpan={5} className={css.empty}>
+            아직 발송된 보완 요청이 없습니다. 증빙자료 검토 화면 또는 우측 버튼에서 작성할 수 있습니다.</td></tr>
+            : requests.map((request) => {
+              const status = statusOf(request);
+              const open = openId === request.requestId;
+              return <Fragment key={request.requestId}>
+                <tr>
+                  <th scope="row">
+                    <button type="button" className={css.secondary} style={{ border: 0, padding: 0, minHeight: 0 }} aria-expanded={open}
+                      onClick={() => setOpenId(open ? undefined : request.requestId)}>{open ? "▾" : "▸"} {headlineOf(request)}</button>
+                  </th>
+                  <td>{[request.refundTarget && "환급", request.compensationTarget && "자율배상"].filter(Boolean).join("·")}</td>
+                  <td>{formatDateTime(request.sentAt)}</td>
+                  <td>{formatDateTime(request.dueAt).slice(0, 10)}</td>
+                  <td><Badge tone={status.tone}>{status.label}</Badge></td>
+                </tr>
+                {open && <tr><td colSpan={5}>
+                  <div className={css.infoBox}>
+                    <strong>고객 안내문</strong>
+                    <p>{request.message}</p>
+                  </div>
+                  {request.responses.length === 0 ? <p className={css.note} style={{ marginTop: 12 }}>아직 재제출된 자료가 없습니다.</p>
+                    : request.responses.map((response) => <div key={response.responseId} className={css.infoBox} style={{ marginTop: 12 }}>
+                      <strong>재제출 · {formatDateTime(response.submittedAt)}</strong>
+                      {response.message && <p>{response.message}</p>}
+                      <ul>{response.evidenceFiles.map((file) => <li key={file.evidenceVersionId}>
+                        {documentTypeLabel(file.documentType)} · {file.fileName} (증빙자료 검토에서 원본 확인)</li>)}</ul>
+                    </div>)}
+                </td></tr>}
+              </Fragment>;
+            })}
+        </tbody>
+      </table>
+      <p className={css.note}>재제출 자료는 이 탭에서 확인합니다. 보완 자료가 도착하면 해당 신청 절차는 자동으로 심사로 돌아갑니다.</p>
     </section>
   </>;
 }
