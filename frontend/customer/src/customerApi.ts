@@ -142,7 +142,7 @@ export type PrecheckConfirmation = {
 }
 export type PrecheckEvidence = {
   evidenceFileId: number; evidenceVersionId: number; documentType: string; status: string; canProceed: boolean
-  reasons: { code?: string; message: string }[]; notices: { message: string }[]
+  reasons: { code?: string; message: string }[]; notices: { code?: string; message: string }[]
   fields: PrecheckField[]; confirmation: PrecheckConfirmation | null
 }
 export type Precheck = { canProceed: boolean; evidences: PrecheckEvidence[] }
@@ -213,6 +213,8 @@ export function customerApi(accessToken: string, onExpired: () => void) {
     prechecks: (id: number, signal?: AbortSignal) => get<Precheck>(incident(id) + '/evidences/prechecks', undefined, signal),
     confirmEvidence: (id: number, evidenceFileId: number, evidenceVersionId: number, values: Record<string, string>) =>
       write<Precheck>('POST', incident(id) + `/evidences/${evidenceFileId}/confirmation`, { evidenceVersionId, values }),
+    retryPrecheck: (id: number, evidenceFileId: number) =>
+      write<Precheck>('POST', incident(id) + `/evidences/${evidenceFileId}/precheck/retry`),
     submit: (id: number, ids: number[], version: number, consentVersion: string, key: string) =>
       write<{ incidentNumber: string; submittedAt: string }>('POST', incident(id) + '/submit', {
         applicationIds: ids, version, submissionConsent: { consentVersion, agreed: true },
@@ -251,6 +253,7 @@ export function customerApiMessage(error: unknown) {
     case 404: return '신청 정보를 찾을 수 없어요.'
     case 409: return error.response.data?.code === 'ADDITIONAL_EVIDENCE_NOT_ALLOWED'
       ? '접수 후 진행 중인 신청에 추가 증빙을 첨부할 수 있어요. 신청 상세를 다시 열어 상태를 확인해 주세요.'
+      : error.response.data?.code === 'PRECHECK_RETRY_NOT_ALLOWED' ? '지금은 재시도할 수 없어요. 직접 입력해 주세요.'
       : '신청 내용이 변경됐어요. 목록에서 다시 열어 최신 정보를 확인해 주세요.'
     case 413: return '서버에서 허용하는 파일 용량을 넘었어요.'
     case 422: return evidenceDocumentIssues(error).some(({ code }) => code === 'NOT_CONFIRMED')

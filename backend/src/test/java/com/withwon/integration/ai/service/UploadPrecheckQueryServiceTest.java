@@ -334,4 +334,12 @@ class UploadPrecheckQueryServiceTest {
         assertThat(item.status()).isEqualTo(PrecheckStatus.NOT_CONSENTED);
         assertThat(item.canProceed()).isFalse();
     }
+
+    @Test
+    void 읽기_실패한_서류를_다시_돌리는_중이면_점검_불가가_아니라_점검_중이다() {
+        version(1, 101, "ID_CARD", "FAILED", PDF);
+        jobs.add(new AiJob(INCIDENT, JobType.READ, "fp", JobKeys.readKey(101), "{}", "h"));
+
+        assertThat(service.read(CUSTOMER, INCIDENT).evidences().getFirst().status()).isEqualTo(PrecheckStatus.CHECKING);
+    }
 }

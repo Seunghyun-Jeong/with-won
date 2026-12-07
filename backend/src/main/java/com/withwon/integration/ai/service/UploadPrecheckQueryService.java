@@ -98,11 +98,11 @@ public class UploadPrecheckQueryService {
         return new UploadPrecheckReport(consented, canProceed, items);
     }
 
-    private static String readKey(EvidenceVersion version) {
+    static String readKey(EvidenceVersion version) {
         return JobKeys.readKey(version.getId());
     }
 
-    private static String precheckKey(EvidenceVersion version) {
+    static String precheckKey(EvidenceVersion version) {
         return JobKeys.precheckKey(version.getId(),
                 JobKeys.precheckFingerprint(UploadPrecheckService.inputVersion(), version.getSha256()));
     }
@@ -114,7 +114,9 @@ public class UploadPrecheckQueryService {
                     ? new PrecheckVerdict(PrecheckStatus.CHECKING, List.of(), List.of())
                     : verdict(PrecheckStatus.BLOCKED, PrecheckReason.UNREADABLE,
                             "지원하지 않는 파일 형식입니다. PDF, PNG, JPG로 올려 주세요.");
-            case FAILED -> read != null && (JobError.EMPTY_TEXT.name().equals(read.getErrorCode())
+            case FAILED -> read != null && (read.getStatus() == JobStatus.QUEUED || read.getStatus() == JobStatus.RUNNING)
+                    ? new PrecheckVerdict(PrecheckStatus.CHECKING, List.of(), List.of())
+                    : read != null && (JobError.EMPTY_TEXT.name().equals(read.getErrorCode())
                     || JobError.UNSUPPORTED_FILE.name().equals(read.getErrorCode()))
                     ? verdict(PrecheckStatus.BLOCKED, PrecheckReason.UNREADABLE,
                             "서류에서 글자를 읽지 못했습니다. 서류 전체가 밝게 보이도록 다시 찍어 올려 주세요.")

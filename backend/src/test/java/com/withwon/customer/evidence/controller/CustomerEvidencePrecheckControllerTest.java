@@ -17,6 +17,7 @@ import com.withwon.integration.ai.dto.UploadPrecheckReport;
 import com.withwon.integration.ai.dto.UploadPrecheckReport.Item;
 import com.withwon.integration.ai.service.UploadConfirmationService;
 import com.withwon.integration.ai.service.UploadPrecheckQueryService;
+import com.withwon.integration.ai.service.UploadPrecheckRetryService;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -30,7 +31,8 @@ class CustomerEvidencePrecheckControllerTest {
 
     private final UploadPrecheckQueryService service = mock(UploadPrecheckQueryService.class);
     private final UploadConfirmationService confirmationService = mock(UploadConfirmationService.class);
-    private final CustomerEvidencePrecheckController controller = new CustomerEvidencePrecheckController(service, confirmationService);
+    private final UploadPrecheckRetryService retryService = mock(UploadPrecheckRetryService.class);
+    private final CustomerEvidencePrecheckController controller = new CustomerEvidencePrecheckController(service, confirmationService, retryService);
 
     private static Authentication customer(long id) {
         Authentication authentication = mock(Authentication.class);
@@ -109,5 +111,17 @@ class CustomerEvidencePrecheckControllerTest {
         assertEquals(HttpStatus.OK, result.getStatusCode());
         assertEquals(report, result.getBody());
         verify(confirmationService).confirm(7L, 10L, 55L, request);
+    }
+
+    @Test
+    void 재시도는_로그인한_고객의_id와_경로의_서류_파일로_요청하고_조회_결과를_돌려준다() {
+        UploadPrecheckReport report = new UploadPrecheckReport(true, false, List.of());
+        when(retryService.retry(7L, 10L, 55L)).thenReturn(report);
+
+        var result = controller.retry(customer(7L), 10L, 55L);
+
+        assertEquals(HttpStatus.OK, result.getStatusCode());
+        assertEquals(report, result.getBody());
+        verify(retryService).retry(7L, 10L, 55L);
     }
 }

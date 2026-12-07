@@ -56,7 +56,7 @@ class UploadConfirmationServiceTest {
         incidents = mock(IncidentRepository.class);
         evidences = mock(AiEvidenceRepository.class);
         query = mock(UploadPrecheckQueryService.class);
-        service = new UploadConfirmationService(incidents, evidences, query);
+        service = new UploadConfirmationService(new DraftEvidenceFinder(incidents, evidences), query);
         incident = mock(Incident.class);
         when(incident.isDraft()).thenReturn(true);
         when(incidents.findByIdAndCustomer_Id(INCIDENT, CUSTOMER)).thenReturn(Optional.of(incident));
