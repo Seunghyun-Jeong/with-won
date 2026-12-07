@@ -70,6 +70,7 @@ const shown = (key: string, value: string) => isAmount(key) && value ? Number(va
 type Values = Record<string, string>
 
 type SheetTarget = { evidenceFileId: number; edit: boolean }
+type RetryState = { busyId?: number; errorId?: number; error?: string }
 
 // 앱이 서버보다 먼저 배포되면 응답에 fields가 없다. 그런 서류는 확인 창 없이 점검 문구만 보여 줘 화면이 죽지 않게 한다.
 function confirmableItems(precheck?: Precheck) {
@@ -89,6 +90,7 @@ export function useDocumentConfirmations({ api, incidentId, precheck, onChange, 
   disabled?: boolean
 }) {
   const [target, setTarget] = useState<SheetTarget>()
+  const [retry, setRetry] = useState<RetryState>({})
   const opened = useRef(new Set<number>())
   const items = useMemo(() => confirmableItems(precheck), [precheck])
   const open = useCallback((evidenceFileId: number, edit: boolean) => {
@@ -101,23 +103,56 @@ export function useDocumentConfirmations({ api, incidentId, precheck, onChange, 
     const next = items.find((item) => item.confirmation === null && !opened.current.has(item.evidenceVersionId))
     if (next) open(next.evidenceFileId, false)
   }, [items, target, open])
+  // 서류 칸 버튼과 확인 창 버튼이 같이 쓴다. 응답으로 상태를 바꾼 뒤 확인 창을 열어, 창이 읽는 중 화면부터 보여 주게 한다.
+  const retryPrecheck = useCallback(async (evidenceFileId: number) => {
+    setRetry({ busyId: evidenceFileId })
+    try {
+      onChange(await api.retryPrecheck(incidentId, evidenceFileId))
+      open(evidenceFileId, false)
+      setRetry({})
+    } catch (issue) {
+      setRetry({ errorId: evidenceFileId, error: customerApiMessage(issue) })
+    }
+  }, [api, incidentId, onChange, open])
   const current = target && items.find(({ evidenceFileId }) => evidenceFileId === target.evidenceFileId)
   const sheet = current && target ? <ConfirmationSheet key={`${current.evidenceFileId}:${current.evidenceVersionId}`}
     api={api} incidentId={incidentId} item={current} startEditing={target.edit} onChange={onChange} disabled={disabled}
+    retrying={retry.busyId === current.evidenceFileId} retryError={retry.errorId === current.evidenceFileId ? retry.error : undefined}
+    onRetry={() => retryPrecheck(current.evidenceFileId)}
     onClose={() => setTarget(undefined)} /> : null
   const controls = (evidenceFileId: number) => {
     const item = items.find((candidate) => candidate.evidenceFileId === evidenceFileId)
-    return item ? <ConfirmationActions item={item} disabled={disabled} onOpen={(edit) => open(item.evidenceFileId, edit)} /> : null
+    return item ? <ConfirmationActions item={item} disabled={disabled} onOpen={(edit) => open(item.evidenceFileId, edit)}
+      retrying={retry.busyId === item.evidenceFileId} error={retry.errorId === item.evidenceFileId ? retry.error : undefined}
+      onRetry={() => void retryPrecheck(item.evidenceFileId)} /> : null
   }
   return { sheet, controls, items }
 }
 
-function ConfirmationActions({ item, onOpen, disabled }: { item: PrecheckEvidence; onOpen: (edit: boolean) => void; disabled?: boolean }) {
+function ConfirmationActions({ item, onOpen, onRetry, retrying, error, disabled }: {
+  item: PrecheckEvidence
+  onOpen: (edit: boolean) => void
+  onRetry: () => void
+  retrying: boolean
+  error?: string
+  disabled?: boolean
+}) {
   const label = documentLabel(item.documentType)
   if (item.confirmation) {
     return <div className="flex shrink-0 items-center gap-2">
       <span className="rounded-md bg-[#e0f5ee] px-2 py-1 text-xs font-bold text-[#146450]">확인</span>
       <button type="button" className={secondaryButton} disabled={disabled} aria-label={`${label} 수정`} onClick={() => onOpen(true)}>수정</button>
+    </div>
+  }
+  if (item.status === 'UNAVAILABLE') {
+    return <div className="flex shrink-0 flex-col items-end gap-1">
+      <div className="flex items-center gap-2">
+        <button type="button" className={secondaryButton} disabled={disabled || retrying} aria-label={`${label} 재시도`} onClick={onRetry}>
+          {retrying ? '재시도 중' : '재시도'}
+        </button>
+        <button type="button" className={secondaryButton} disabled={disabled || retrying} aria-label={`${label} 직접 입력`} onClick={() => onOpen(false)}>직접 입력</button>
+      </div>
+      {error && <p role="alert" className="text-xs text-[#a23a19]">{error}</p>}
     </div>
   }
   return <button type="button" className={secondaryButton} disabled={disabled} aria-label={`${label} 내용 확인`} onClick={() => onOpen(false)}>내용 확인</button>
@@ -161,13 +196,16 @@ export function DocumentNotices({ precheck, skipBlocked }: { precheck: Precheck;
   </>
 }
 
-function ConfirmationSheet({ api, incidentId, item, startEditing, onChange, disabled, onClose }: {
+function ConfirmationSheet({ api, incidentId, item, startEditing, onChange, disabled, retrying, retryError, onRetry, onClose }: {
   api: CustomerApi
   incidentId: number
   item: PrecheckEvidence
   startEditing: boolean
   onChange: (next: Precheck) => void
   disabled?: boolean
+  retrying: boolean
+  retryError?: string
+  onRetry: () => Promise<void>
   onClose: () => void
 }) {
   const label = documentLabel(item.documentType)
@@ -177,13 +215,13 @@ function ConfirmationSheet({ api, incidentId, item, startEditing, onChange, disa
       <Dialog.Content aria-describedby={undefined}
         className={`${bottomSheet} space-y-3 p-4 pb-[max(16px,env(safe-area-inset-bottom))]`}>
         <ConfirmationForm api={api} incidentId={incidentId} item={item} label={label} startEditing={startEditing} onChange={onChange}
-          disabled={disabled} onDone={onClose} />
+          disabled={disabled} retrying={retrying} retryError={retryError} onRetry={onRetry} onDone={onClose} />
       </Dialog.Content>
     </Dialog.Portal>
   </Dialog.Root>
 }
 
-function ConfirmationForm({ api, incidentId, item, label, startEditing, onChange, disabled, onDone }: {
+function ConfirmationForm({ api, incidentId, item, label, startEditing, onChange, disabled, retrying, retryError, onRetry, onDone }: {
   api: CustomerApi
   incidentId: number
   item: PrecheckEvidence
@@ -191,6 +229,9 @@ function ConfirmationForm({ api, incidentId, item, label, startEditing, onChange
   startEditing: boolean
   onChange: (next: Precheck) => void
   disabled?: boolean
+  retrying: boolean
+  retryError?: string
+  onRetry: () => Promise<void>
   onDone: () => void
 }) {
   // 조회가 4초마다 새 값을 가져와도 사용자가 입력한 칸은 그대로 두려고, 고친 칸만 따로 들고 있다.
@@ -245,10 +286,15 @@ function ConfirmationForm({ api, incidentId, item, label, startEditing, onChange
       </div>
       <button type="button" className={secondaryButton} onClick={() => setManual(true)}>직접 입력하기</button>
     </div> : <>
-      {!confirmed && item.status === 'UNAVAILABLE' && <p className="text-sm font-semibold text-[#203b57]">
-        서류를 자동으로 읽지 못했어요. 내용을 직접 입력해 주세요.
-      </p>}
-      {item.notices.map(({ message }) => <p key={message} className={mutedText}>{message}</p>)}
+      {!confirmed && item.status === 'UNAVAILABLE' && <div className="flex items-center justify-between gap-3">
+        <p className="text-sm font-semibold text-[#203b57]">서류를 자동으로 읽지 못했어요. 내용을 직접 입력해 주세요.</p>
+        {/* 직접 입력하기를 눌렀던 창도 다시 읽는 중 화면으로 돌아가게 manual을 푼다. */}
+        <button type="button" className={`${secondaryButton} shrink-0`} disabled={disabled || retrying || busy}
+          onClick={() => { setManual(false); void onRetry() }}>{retrying ? '재시도 중' : '재시도'}</button>
+      </div>}
+      {retryError && <p role="alert" className="text-sm text-[#a23a19]">{retryError}</p>}
+      {/* 점검 불가 안내는 바로 위 문구와 같은 말이라 창에서는 한 번만 보여 준다. */}
+      {item.notices.filter(({ code }) => code !== 'AUTO_CHECK_UNAVAILABLE').map(({ message }) => <p key={message} className={mutedText}>{message}</p>)}
       {confirmed ? <dl className="space-y-1 text-sm">
         {item.confirmation?.fields.map((field) => <div key={field.key} className="flex justify-between gap-3">
           <dt className="shrink-0 text-[#545d65]">{field.label}</dt>

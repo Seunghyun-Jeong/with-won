@@ -2,11 +2,7 @@ package com.withwon.integration.ai.service;
 
 import com.withwon.customer.evidence.controller.EvidenceNotFoundException;
 import com.withwon.customer.evidence.controller.UploadConfirmationConflictException;
-import com.withwon.customer.incident.controller.DraftUpdateNotAllowedException;
-import com.withwon.customer.incident.controller.IncidentNotFoundException;
-import com.withwon.domain.ai.AiEvidenceRepository;
 import com.withwon.domain.evidence.EvidenceVersion;
-import com.withwon.domain.incident.IncidentRepository;
 import com.withwon.integration.ai.dto.ConfirmationField;
 import com.withwon.integration.ai.dto.ConfirmationRequest;
 import com.withwon.integration.ai.dto.CustomerConfirmation;
@@ -31,13 +27,11 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class UploadConfirmationService {
 
-    private final IncidentRepository incidents;
-    private final AiEvidenceRepository evidences;
+    private final DraftEvidenceFinder finder;
     private final UploadPrecheckQueryService query;
 
-    public UploadConfirmationService(IncidentRepository incidents, AiEvidenceRepository evidences, UploadPrecheckQueryService query) {
-        this.incidents = incidents;
-        this.evidences = evidences;
+    public UploadConfirmationService(DraftEvidenceFinder finder, UploadPrecheckQueryService query) {
+        this.finder = finder;
         this.query = query;
     }
 
@@ -51,16 +45,7 @@ public class UploadConfirmationService {
         if (request == null || request.evidenceVersionId() == null || request.values() == null) {
             throw new IllegalArgumentException("evidenceVersionId and values are required.");
         }
-        var incident = incidents.findByIdAndCustomer_Id(incidentId, customerId).orElseThrow(IncidentNotFoundException::new);
-        if (!incident.isDraft()) {
-            throw new DraftUpdateNotAllowedException();
-        }
-        EvidenceVersion version = evidences.findLatestVersions(incidentId).stream()
-                .filter(v -> v.getEvidenceFile().getId().equals(evidenceFileId)).findFirst()
-                .orElseThrow(EvidenceNotFoundException::new);
-        if (!UploadPrecheckService.isTarget(version)) {
-            throw new IllegalArgumentException("Document does not need confirmation: " + evidenceFileId);
-        }
+        EvidenceVersion version = finder.findLatestVersion(customerId, incidentId, evidenceFileId);
         if (!version.getId().equals(request.evidenceVersionId())) {
             throw new UploadConfirmationConflictException(UploadConfirmationConflictException.STALE_VERSION,
                     "Evidence version is not the latest.");
