@@ -1,6 +1,7 @@
 import { applicationProcedures, type Procedure } from '@/application'
 import type { ApiEvidence, ApiFormVersion, ApiIncident, ApiIncidentDetail, ApiSupplement, ReliefForm } from '@/customerApi'
 import { applicationTypes } from '@/customerApplication'
+import { evidenceDocumentNames } from '../application/submissionDocuments'
 import { caseTimestamp, type ReliefCase } from './caseHistory'
 
 const statuses: Record<string, string> = {
@@ -11,7 +12,7 @@ const statuses: Record<string, string> = {
   REQUESTED: '검토 대기', SENT: '보완 요청', RESPONDED: '보완 제출 완료', APPROVED: '승인', PENDING: '처리 대기',
 }
 const evidenceNames: Record<string, string> = {
-  ID_CARD: '신분증 사본', INCIDENT_CONFIRMATION: '사건사고사실확인원', RELIEF_APPLICATION: '피해구제신청서',
+  ...evidenceDocumentNames,
   PRIVACY_CONSENT: '개인정보 수집 동의서', TRANSFER_HISTORY: '이체 내역', EVIDENCE: '추가 증빙',
   PHOTO: '문자·메신저 캡처', CALL_RECORDING: '통화 녹음', TRANSCRIPT: '대화 기록',
 }

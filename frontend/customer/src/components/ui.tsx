@@ -7,6 +7,8 @@ export const button =
 export const secondary =
   'min-h-12 rounded-xl border border-[#cadcf5] bg-white px-4 py-2.5 text-sm font-bold text-[#003bb5] hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-[#003bb5]'
 
+// 앱 틀(App.tsx의 폭 420px, 높이 840px) 아래쪽에 붙는 창. 브라우저 화면이 아니라 앱 틀 기준으로 맞춘다.
+export const bottomSheet = 'fixed top-[min(100dvh,840px)] left-1/2 z-50 max-h-[85dvh] w-full max-w-[420px] -translate-x-1/2 -translate-y-full overflow-y-auto rounded-t-[26px] bg-white shadow-xl'
 export const panel = 'rounded-[18px] border border-[#cdddf5] bg-white p-4'
 
 export const field =

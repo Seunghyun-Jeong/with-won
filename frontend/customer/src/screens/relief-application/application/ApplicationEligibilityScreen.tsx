@@ -1,6 +1,6 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import { useState, type ReactNode } from 'react'
-import { Icon } from '@/components/ui'
+import { Icon, bottomSheet } from '@/components/ui'
 import { useNavigation } from '@/navigation'
 import { ApplicationStepLayout, applicationButton } from './ApplicationStepLayout'
 
@@ -120,7 +120,7 @@ export function ApplicationEligibilityScreen({ start, totalSteps, busy }: { star
       >
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-40 bg-black/55" />
-          <Dialog.Content className="fixed top-[min(100dvh,840px)] left-1/2 z-50 max-h-[85dvh] w-full max-w-[420px] -translate-x-1/2 -translate-y-full overflow-y-auto rounded-t-[26px] bg-white px-5 pt-12 pb-[max(20px,env(safe-area-inset-bottom))] text-[#30363a] shadow-xl">
+          <Dialog.Content className={`${bottomSheet} px-5 pt-12 pb-[max(20px,env(safe-area-inset-bottom))] text-[#30363a]`}>
             <Dialog.Close
               aria-label="닫기"
               className="absolute top-3 right-3 grid size-11 place-items-center rounded-xl hover:bg-[#f4f5f7] focus-visible:outline-2"

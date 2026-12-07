@@ -24,7 +24,7 @@ export function SupplementRequestsScreen({ caseId, supplemented }: SupplementReq
       />
       <h3 className="mb-3 font-bold">최근 보완 요청</h3>
       <Card
-        title="신분증 사본 재등록"
+        title="신분증 재등록"
         badge={supplemented ? '제출 완료' : '보완 대기'}
         onClick={() => go(supplemented ? 'supplemented' : 'supplement')}
       >

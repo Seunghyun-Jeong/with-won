@@ -8,17 +8,16 @@ import type { ApplicationApplicant } from '@/customerProfile'
 import { useNavigation } from '@/navigation'
 import { CustomerEvidencePreview } from '../cases/CustomerCaseDocuments'
 import { ApplicationStepLayout, applicationButton } from './ApplicationStepLayout'
-import { BlockedNotice, blockedDocuments, DocumentConfirmations, documentsConfirmed, documentsPendingNotice, usePrecheck } from './DocumentConfirmation'
+import { BlockedNotice, blockedDocuments, DocumentNotices, documentsConfirmed, documentsPendingNotice, useDocumentConfirmations, usePrecheck } from './DocumentConfirmation'
 import { documentRowLayout, secondaryButton } from './DocumentAttachments'
 import { ReviewedPdfActions } from './DocumentSubmissionFlow'
 import { evidenceCompensationRows, evidenceNarrative, evidenceOccurrenceDate, evidencePacket, evidenceTotalSteps,
   evidenceRequiredDocuments, evidenceResumeStep, evidenceReviewStep, evidenceSourceKey, evidenceUploadStep, isGeneratedApplication,
   matchEvidenceTransactions } from './evidenceApplication'
-import type { SubmitApplication } from './submissionDocuments'
+import { evidenceDocumentNames, type SubmitApplication } from './submissionDocuments'
 
 const requiredFormats = { formats: 'PDF, JPG, PNG', accept: '.pdf,.jpg,.jpeg,.png', required: true } as const
-const requiredLabels = { RELIEF_APPLICATION: '피해구제신청서', INCIDENT_CONFIRMATION: '사건사고사실확인원', ID_CARD: '신분증 사본' }
-const requiredGroups = evidenceRequiredDocuments.map((type) => ({ type, label: requiredLabels[type], ...requiredFormats }))
+const requiredGroups = evidenceRequiredDocuments.map((type) => ({ type, label: evidenceDocumentNames[type], ...requiredFormats }))
 const otherGroup = {
   type: 'EVIDENCE',
   label: '기타 서류',
@@ -75,6 +74,7 @@ export function EvidenceApplicationFlow({ draft, applicant, api, update, save, o
   const stage = evidenceResumeStep(draft)
   const reviewing = stage === evidenceReviewStep
   const uploading = !reviewing
+  const { sheet, controls } = useDocumentConfirmations({ api, incidentId, precheck: uploading ? precheck : undefined, onChange: setPrecheck, disabled })
   const { debitAccount, transactions } = draft
   const ledger = draft.remote!.transactions
   const rows = useMemo(() => matchEvidenceTransactions({ debitAccount, transactions, remote: { transactions: ledger }, extractedApplication: source }),
@@ -218,17 +218,15 @@ export function EvidenceApplicationFlow({ draft, applicant, api, update, save, o
           const name = file.originalName ?? '첨부 파일'
           return (
             <li key={file.evidenceFileId} className="flex flex-wrap items-center gap-2 border-t border-[#e0e8ef] pt-2 text-sm">
-              <span className="min-w-24 flex-1 font-semibold text-[#203b57] [overflow-wrap:anywhere]">{name}</span>
-              <div className="flex shrink-0 gap-2">
-                <Dialog.Root>
+              <Dialog.Root>
                   <Dialog.Trigger asChild>
-                    <button type="button" className={secondaryButton} disabled={disabled}
-                      aria-label={`${name} 미리보기`}>미리보기</button>
+                    <button type="button" disabled={disabled} aria-label={`${name} 미리보기`}
+                      className="min-h-11 min-w-24 flex-1 text-left font-semibold text-[#0864ba] underline underline-offset-2 [overflow-wrap:anywhere] disabled:opacity-55">{name}</button>
                   </Dialog.Trigger>
                   <Dialog.Portal>
                     <Dialog.Overlay className="fixed inset-0 z-40 bg-black/55" />
                     <Dialog.Content
-                      className="fixed top-1/2 left-1/2 z-50 max-h-[90dvh] w-[calc(100%-24px)] max-w-3xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl bg-white p-4 shadow-xl">
+                      className="fixed top-[min(50dvh,420px)] left-1/2 z-50 max-h-[calc(min(100dvh,840px)-24px)] w-[calc(100%-24px)] max-w-[396px] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl bg-white p-4 shadow-xl">
                       <div className="mb-3 flex items-start justify-between gap-3">
                         <div className="min-w-0">
                           <Dialog.Title className="font-bold text-[#203b57]">첨부 서류 미리보기</Dialog.Title>
@@ -242,6 +240,8 @@ export function EvidenceApplicationFlow({ draft, applicant, api, update, save, o
                     </Dialog.Content>
                   </Dialog.Portal>
                 </Dialog.Root>
+              <div className="flex shrink-0 items-center gap-2">
+                {remove && controls(file.evidenceFileId)}
                 {remove && <button type="button" className={secondaryButton} disabled={disabled}
                   aria-label={`${name} 삭제`}
                   onClick={() => void run('파일을 삭제하고 있어요.', async () => {
@@ -340,8 +340,9 @@ export function EvidenceApplicationFlow({ draft, applicant, api, update, save, o
           </section>
         ) : !error && <p className={copy} role="status">첨부 파일을 불러오고 있어요.</p>}
         {uploading && files && precheck && (
-          <DocumentConfirmations api={api} incidentId={incidentId} precheck={precheck} disabled={disabled} onChange={setPrecheck} skipBlocked />
+          <DocumentNotices precheck={precheck} skipBlocked />
         )}
+        {sheet}
       </div>
     </ApplicationStepLayout>
   )

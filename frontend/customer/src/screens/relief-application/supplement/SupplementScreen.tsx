@@ -40,14 +40,14 @@ export function SupplementScreen({
     >
       <Heading
         title="요청받은 내용을 보완해 주세요"
-        description="자율배상 · 신분증 사본 및 사고 경위"
+        description="자율배상 · 신분증 및 사고 경위"
       />
       <Notice title="요청 사유">
         기존 신분증의 글자가 흐릿하고 사고 경위에 이체 확인 과정의 추가 설명이 필요해요.
       </Notice>
       <div className="my-4">
         <Card title="추가할 파일" onClick={() => chooseFile('supplement')}>
-          {supplementFile || '선명한 신분증 사본을 선택해 주세요.'}
+          {supplementFile || '선명한 신분증을 선택해 주세요.'}
         </Card>
       </div>
       <label className="block text-sm font-bold">
