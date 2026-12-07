@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Procedure } from '@/application'
 import { mutedText, secondaryButton } from './DocumentAttachments'
 import { loadAttachment, saveAttachmentBlob } from './attachmentStore'
-import { documentNames, withWonPdfAllowed, type TestPackage } from './submissionDocuments'
+import { documentNames, type TestPackage } from './submissionDocuments'
 
 const pendingPdfs = new Map<string, Promise<Blob>>()
 
@@ -26,22 +26,19 @@ function submittedPdf(key: string, procedure: Procedure, packet: TestPackage) {
 type Props = { procedure: Procedure; packet: TestPackage; receiptNumber?: string }
 
 export function ApplicationPdfActions({ procedure, packet, receiptNumber }: Props) {
-  const title = procedure === 'refund' ? documentNames.refund : '책임분담 신청서 및 문진표'
+  const title = documentNames[procedure]
 
   return (
     <section className="space-y-2 rounded-xl border border-[#e0e8ef] p-3" aria-label={`${title} PDF`}>
       <h4 className="text-sm font-bold text-[#203b57]">{title} PDF</h4>
-      {procedure === 'refund' || withWonPdfAllowed(packet) ? (
-        <PdfLinks procedure={procedure} packet={packet} receiptNumber={receiptNumber} title={title} />
-      ) : (
-        <p className={mutedText}>제3자 무단 이체임을 확인한 신청에서 PDF를 볼 수 있어요.</p>
-      )}
+      <PdfLinks procedure={procedure} packet={packet} receiptNumber={receiptNumber} title={title} />
     </section>
   )
 }
 
 function PdfLinks({ procedure, packet, receiptNumber, title }: Props & { title: string }) {
-  const key = JSON.stringify(['application-pdf', receiptNumber, procedure, packet.submittedAt, packet.signature.signedAt])
+  const format = procedure === 'compensation' ? 'application-pdf-compensation-form' : 'application-pdf'
+  const key = JSON.stringify([format, receiptNumber, procedure, packet.submittedAt, packet.signature.signedAt])
   const [source, setSource] = useState<{ key: string; url?: string }>()
   const [attempt, setAttempt] = useState(0)
 

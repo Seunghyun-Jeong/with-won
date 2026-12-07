@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { applicationProcedureLabel } from '@/application'
 import type { ApplicationConfig } from '@/customerApi'
+import { useNavigation } from '@/navigation'
 import { ApplicationStepLayout, applicationButton } from './ApplicationStepLayout'
 
 const consentDetails = [
@@ -23,13 +24,15 @@ export function ApplicationPrivacyConsentScreen({
   totalSteps?: number
   onContinue: () => void
 }) {
+  const { setModal } = useNavigation()
   const [checked, setChecked] = useState(accepted)
   const [agreements, setAgreements] = useState<string[]>([])
 
   if (config) {
     const forms = config.consentForms.filter(({ consentType }) => consentType !== 'SUBMISSION')
     return (
-      <ApplicationStepLayout step={2} totalSteps={totalSteps} title="신청 절차 및 정보 이용 동의" footer={
+      <ApplicationStepLayout step={2} totalSteps={totalSteps} title="신청 절차 및 정보 이용 동의"
+        onExit={busy ? undefined : () => setModal('exit')} footer={
         <button type="button" className={applicationButton}
           disabled={busy || forms.length !== 2 || agreements.length !== forms.length}
           onClick={onContinue}>
@@ -63,6 +66,7 @@ export function ApplicationPrivacyConsentScreen({
     <ApplicationStepLayout
       step={2}
       title="개인정보 수집·이용 동의"
+      onExit={() => setModal('exit')}
       footer={
         <button type="button" className={applicationButton} disabled={!checked} onClick={onContinue}>
           다음

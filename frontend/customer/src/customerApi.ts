@@ -39,10 +39,6 @@ export type ApiCheckItem = {
 export type ConsentForm = { consentType: 'PRIVACY' | 'EXTERNAL_AI' | 'SUBMISSION'; consentVersion: string; content: string }
 export type ApplicationConfig = { schemaVersion: string; checkItems: ApiCheckItem[]; consentForms: ConsentForm[] }
 export type ApiAccount = { accountId: number; accountNumber: string; balance: number }
-export type RefundAccountHistoryEntry = {
-  sourceVersionId: number; financialInstitution: string; maskedAccountNumber: string
-}
-export type RefundAccountDetails = { financialInstitution: string; accountInfo: string; holderName: string }
 export type ApiTransaction = {
   transactionId: number
   amount: number
@@ -83,6 +79,11 @@ export type ApiNotification = {
 export type ApiOutcome = {
   applicationId: number; applicationType: string; status: string; message: string | null; amount: number | null
 }
+export type RefundAccountHistoryEntry = {
+  sourceVersionId: number; financialInstitution: string; maskedAccountNumber: string
+}
+export type RefundAccountDetails = { financialInstitution: string; accountInfo: string; holderName: string }
+
 export type ReliefForm = {
   applicant?: { name?: string; birthDate?: string; address?: string; phone?: string; email?: string; telephone?: string }
   victimAccountTransfers?: {
@@ -114,7 +115,7 @@ export type EvidenceApplication = {
 }
 type CompensationForm = {
   firstRecognizedAt: string; incidentDescription: string; additionalNotes: string
-  schemaVersion: string; questionnaire: Record<string, string>
+  schemaVersion: string; questionnaire?: Record<string, string>
   unauthorizedTransferConfirmed?: boolean
   evidenceTransfers?: EvidenceTransfer[]
   occurrenceDate?: string
@@ -128,9 +129,10 @@ export type DraftRequest = {
   transactionSelectionMode: 'LEDGER' | 'EVIDENCE_ONLY'
   transactionIds?: number[]
   compensationTransactionIds?: number[]
-  refundAccountSourceVersionId?: number
   customerDraft: object
   compensationForm?: CompensationForm
+  refundAccountSourceVersionId?: number
+  keepAsSavedDraft?: boolean
 }
 type Page<T> = { content: T[]; totalPages: number }
 export type Precheck = { canProceed: boolean; evidences: {
@@ -166,7 +168,6 @@ export function customerApi(accessToken: string, onExpired: () => void) {
   return {
     config: (signal?: AbortSignal) => get<ApplicationConfig>('/application-config', undefined, signal),
     accounts: (signal?: AbortSignal) => get<ApiAccount[]>('/accounts', undefined, signal),
-    refundAccountHistory: (signal?: AbortSignal) => get<RefundAccountHistoryEntry[]>('/refund-accounts/history', undefined, signal),
     profile: (signal?: AbortSignal) => get<CustomerContact>('/profile', undefined, signal),
     saveProfile: (contact: CustomerContact) => write<CustomerContact>('PATCH', '/profile', contact),
     incidents: (signal?: AbortSignal) => allPages<ApiIncident>('/incidents', signal),
@@ -179,6 +180,10 @@ export function customerApi(accessToken: string, onExpired: () => void) {
     save: (id: number, data: DraftRequest) => write<ApiIncidentDraft>('PATCH', incident(id) + '/draft', data),
     addProcedure: (id: number, applicationType: ApplicationType, version: number) =>
       write<ApiIncidentDraft>('PATCH', incident(id) + '/draft', { applicationTypes: [applicationType], version }),
+    refundAccountHistory: (signal?: AbortSignal) => get<RefundAccountHistoryEntry[]>('/refund-accounts/history', undefined, signal),
+    deleteDraft: (id: number) => write<void>('DELETE', incident(id)).catch((error: unknown) => {
+      if (!axios.isAxiosError(error) || error.response?.status !== 404) throw error
+    }),
     consent: (id: number, forms: ConsentForm[]) => write<{ version: number }>('POST', incident(id) + '/consents', {
       consents: forms.map(({ consentType, consentVersion }) => ({ consentType, consentVersion, agreed: true })),
     }),
@@ -199,8 +204,6 @@ export function customerApi(accessToken: string, onExpired: () => void) {
     download: (id: number, evidenceId: number, signal?: AbortSignal) => http
       .get<Blob>(incident(id) + `/evidences/${evidenceId}/content`, { responseType: 'blob', signal }).then(({ data }) => data),
     prechecks: (id: number, signal?: AbortSignal) => get<Precheck>(incident(id) + '/evidences/prechecks', undefined, signal),
-    prepareFromEvidence: (id: number) =>
-      write<EvidenceApplication>('POST', incident(id) + '/evidences/application-preview', undefined, undefined, 120_000),
     submit: (id: number, ids: number[], version: number, consentVersion: string, key: string) =>
       write<{ incidentNumber: string; submittedAt: string }>('POST', incident(id) + '/submit', {
         applicationIds: ids, version, submissionConsent: { consentVersion, agreed: true },

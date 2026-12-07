@@ -14,7 +14,6 @@ import com.withwon.domain.refund.RefundCompletionService;
 import com.withwon.domain.refund.RefundResultRecord;
 import com.withwon.domain.refund.RefundResultRecordRepository;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -74,8 +73,7 @@ public class CustomerIncidentService {
 
     public Optional<Incident> findLatestSavedDraft(Long customerId) {
         requireCustomerId(customerId);
-        return incidentRepository.findSavedCustomerDrafts(customerId, PageRequest.of(0, 1))
-                .stream().findFirst();
+        return incidentRepository.findSavedCustomerDraft(customerId);
     }
 
     public List<Application> findCustomerApplications(Long customerId, Long incidentId) {

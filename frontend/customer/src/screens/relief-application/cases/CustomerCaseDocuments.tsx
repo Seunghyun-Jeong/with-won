@@ -8,7 +8,7 @@ import { evidenceTitle, formInfo } from './customerCaseHistory'
 import { CaseFacts, HistoryButton, HistoryFacts, HistoryLayout, HistoryLink, HistoryNotice, historyCard, historyCopy, historySecondary, historySubheading } from './HistoryLayout'
 
 export function isApplicationPdf(file: ApiEvidence) {
-  return file.documentType === 'RELIEF_APPLICATION' || evidenceTitle(file) === '책임분담 신청서 및 문진표'
+  return file.documentType === 'RELIEF_APPLICATION' || isGeneratedApplication(file.originalName)
 }
 
 export function formTitle(detail: ApiIncidentDetail, form: ApiFormVersion) {
@@ -28,9 +28,13 @@ export function CustomerCaseMaterials({ item, detail, files, onFile, onForm, onB
   upload?: ReactNode
   feedback?: ReactNode
 }) {
-  const applicationFiles = files.filter(isApplicationPdf)
-  const evidenceFiles = files.filter((file) => !isApplicationPdf(file))
   const forms = detail.applicationFormVersions.filter(({ versionType }) => ['SUBMITTED', 'CONFIRMED'].includes(versionType))
+  const hasCompensationForm = forms.some((form) => form.versionType === 'SUBMITTED' &&
+    detail.applications.some(({ applicationId, applicationType }) =>
+      applicationId === form.applicationId && applicationType === 'COMPENSATION'))
+  const applicationFiles = files.filter((file) => isApplicationPdf(file) &&
+    !(hasCompensationForm && file.originalName?.startsWith('책임분담신청서와문진표-')))
+  const evidenceFiles = files.filter((file) => !isApplicationPdf(file))
   return (
     <HistoryLayout title="제출 서류 확인" heading="제출한 신청서 및 서류"
       description="접수 당시의 신청서와 추가로 제출한 자료를 확인해 주세요."
@@ -100,7 +104,7 @@ export function CustomerCaseForm({ detail, form, onBack }: { detail: ApiIncident
       ) : <p className={historyCopy}>신청서 데이터를 읽을 수 없어요.</p>}
       {packet && <ReviewedPdfActions key={form.formVersionId} procedure="compensation" loadFile={async () => {
         const { createApplicationPdf } = await import('../application/applicationPdf')
-        return createApplicationPdf('compensation', packet, true)
+        return createApplicationPdf('compensation', packet)
       }} />}
       <HistoryNotice title={confirmed ? '은행 확정본' : '접수 당시 제출본'}>
         {confirmed ? '은행이 확정한 신청서 내용이에요.' : '신청서를 제출했을 때의 내용이에요.'}

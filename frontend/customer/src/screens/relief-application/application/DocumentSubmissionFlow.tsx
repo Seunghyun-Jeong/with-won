@@ -17,7 +17,6 @@ import {
   SupplementEditor,
 } from './DocumentAttachments'
 import { FormEditor, Snapshot } from './DocumentForm'
-import { awarenessTimeRequired } from './applicationDates'
 import { loadAttachment } from './attachmentStore'
 import {
   applicationNames,
@@ -29,7 +28,6 @@ import {
   requiredAttachmentKeys,
   requiredConsents,
   testDate,
-  withWonPdfAllowed,
   type AttachmentKey,
   type DocumentDraft,
   type DocumentKey,
@@ -45,15 +43,14 @@ const documentRow = `${documentRowLayout} rounded-2xl border border-[#e0e8ef] bg
 const checklist =
   'flex cursor-pointer items-start gap-2.5 rounded-xl bg-[#f4f7fa] p-3 text-sm font-semibold break-keep'
 const checkbox = 'mt-0.5 size-4 shrink-0 accent-[#1975ce]'
-const pdfTitles = { refund: documentNames.refund, compensation: `${documentNames.compensation} 및 문진표` } as const
 type PdfReviewInput = { procedure: Procedure; packet: PackageSnapshot; signature: TestSignature }
 type PdfReview = { packages: TestPackages; files: ReviewedPdfs }
-type PdfReviewState = { input: string; attempt: number } & ({ review: PdfReview } | { error: string; retryable: boolean })
+type PdfReviewState = { input: string; attempt: number } & ({ review: PdfReview } | { error: string })
 
 export function ReviewedPdfActions({ procedure, file, loadFile }: {
   procedure: Procedure; file?: Blob; loadFile?: () => Promise<Blob>
 }) {
-  const title = pdfTitles[procedure]
+  const title = documentNames[procedure]
   const [generated, setGenerated] = useState<Blob>()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -350,16 +347,11 @@ export function DocumentSubmissionFlow({
     if (!pdfInput) return
     const identity = { input: pdfInput, attempt: pdfAttempt }
     const input = JSON.parse(pdfInput) as PdfReviewInput[]
-    const compensation = input.find(({ procedure }) => procedure === 'compensation')
-    if (compensation && !withWonPdfAllowed(compensation.packet)) {
-      setPdfState({ ...identity, error: '신청 확인에서 책임분담 대상 거래의 직접 실행·승인 여부를 확인해 주세요.', retryable: false })
-      return
-    }
     let active = true
     void createReview(input).then(
       (review) => { if (active) setPdfState({ ...identity, review }) },
       () => {
-        if (active) setPdfState({ ...identity, error: 'PDF를 불러오지 못했어요. 다시 시도해 주세요.', retryable: true })
+        if (active) setPdfState({ ...identity, error: 'PDF를 불러오지 못했어요. 다시 시도해 주세요.' })
       },
     )
     return () => { active = false }
@@ -385,14 +377,7 @@ export function DocumentSubmissionFlow({
     const values = { ...documents.values, [key]: value }
     if (key === 'incident') values.incidentTime = ''
     else if (value === model.defaults[key] && !(key in draft.documents.values)) delete values[key]
-    const next = { ...documents, values }
-    const questionnaireVersion = formModel({ ...draft, documents: next }, applicant).questionnaireVersion
-    if (questionnaireVersion !== model.questionnaireVersion) {
-      next.questionnaireConfirmed = questionnaireVersion === draft.documents.questionnaireConfirmed
-        ? questionnaireVersion
-        : undefined
-    }
-    setEditingDocuments(next)
+    setEditingDocuments({ ...documents, values })
   }
 
   function open(next: Editor) {
@@ -440,10 +425,10 @@ export function DocumentSubmissionFlow({
 
   const status = (key: DocumentKey) => {
     if (key === 'id' || key === 'police') return attachment(key) ? '준비 완료' : '첨부 필요'
-    if (submitted[key === 'questionnaire' ? 'compensation' : key]) return '제출 완료'
+    if (submitted[key]) return '제출 완료'
     if (documentIssue(key)) return '확인 필요'
     if (!model.ready(key)) return '작성 필요'
-    return key === 'questionnaire' && !model.questionnaireReady ? '확인 필요' : '준비 완료'
+    return '준비 완료'
   }
 
   const heading = editor
@@ -475,7 +460,6 @@ export function DocumentSubmissionFlow({
   })()
   const canSaveEditor = missingFields.length === 0
     && (!attachmentEditor || missingAttachments !== undefined)
-    && (editor !== 'questionnaire' || model.ready('questionnaire'))
 
   function focusEditorField(key: string) {
     const field = editorContent.current?.querySelector<HTMLElement>(
@@ -516,7 +500,7 @@ export function DocumentSubmissionFlow({
         )}
         <section aria-label="제출 서류 목록" className="space-y-2">
           {documentKeys.filter((key) => !draft.remote || unsigned.includes('compensation')
-            || (key !== 'compensation' && key !== 'questionnaire')).map((key) => {
+            || key !== 'compensation').map((key) => {
             const state = status(key)
             const submittedAlready = state === '제출 완료'
             const issue = documentIssue(key)
@@ -531,9 +515,7 @@ export function DocumentSubmissionFlow({
                   </span>
                   {!submittedAlready && (
                     <span className="mt-0.5 block text-xs leading-relaxed break-keep text-[#586572]">
-                      {key === 'questionnaire' || issue === awarenessTimeRequired
-                        ? '이 서류를 제출하지 않으면 자율배상을 신청할 수 없어요.'
-                        : issue || documentDescriptions[key]}
+                      {issue || documentDescriptions[key]}
                     </span>
                   )}
                 </span>
@@ -691,8 +673,8 @@ export function DocumentSubmissionFlow({
   function review() {
     return (
       <div className="space-y-3">
-        {(['refund', 'compensation', 'questionnaire'] as const)
-          .filter((key) => !submitted[key === 'questionnaire' ? 'compensation' : key]
+        {applicationProcedures
+          .filter((key) => !submitted[key]
             && (!draft.remote || key === 'refund' || unsigned.includes('compensation')))
           .map((key) => (
             <details key={key} className={card}>
@@ -705,7 +687,7 @@ export function DocumentSubmissionFlow({
               <div className="mt-3 space-y-3">
                 <Snapshot sections={model.snapshot(key)} />
                 <button type="button" className={secondaryButton} onClick={() => open(key)}>
-                  {key === 'questionnaire' ? '문진표 확인·수정' : '신청서 수정'}
+                  신청서 수정
                 </button>
               </div>
             </details>
@@ -782,9 +764,7 @@ export function DocumentSubmissionFlow({
           disabled={!canSaveEditor}
           onClick={() => {
             if (!canSaveEditor) return
-            if (editor === 'questionnaire') {
-              close(origin, { ...documents, questionnaireConfirmed: model.questionnaireVersion })
-            } else if (draft.remote && (editor === 'id' || editor === 'police') && !hasPriorSubmission) {
+            if (draft.remote && (editor === 'id' || editor === 'police') && !hasPriorSubmission) {
               void saveEditor(origin)
             } else {
               close()
@@ -879,11 +859,9 @@ export function DocumentSubmissionFlow({
           currentPdfState && 'error' in currentPdfState ? (
             <div className="space-y-2">
               <p role="alert" className="text-sm text-[#a23a19]">{currentPdfState.error}</p>
-              {currentPdfState.retryable && (
-                <button type="button" className={secondaryButton} onClick={() => setPdfAttempt((attempt) => attempt + 1)}>
-                  다시 시도
-                </button>
-              )}
+              <button type="button" className={secondaryButton} onClick={() => setPdfAttempt((attempt) => attempt + 1)}>
+                다시 시도
+              </button>
             </div>
           ) : (
             <p role="status" className={mutedText}>제출할 PDF를 불러오는 중이에요.</p>

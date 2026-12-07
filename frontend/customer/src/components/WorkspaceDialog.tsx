@@ -6,9 +6,13 @@ import { Icon, button, secondary } from './ui'
 const consentDescription = '적용 버전: 승인 전 · 검토용 초안. PDF에 제공된 동의서 미리보기입니다. 실제 동의서가 아니며 개인정보 수집, 외부 AI 처리 또는 금융기관 접수가 이루어지지 않습니다.'
 
 const dialogCopy = {
+  resumeDraft: {
+    title: '임시저장한 신청서를 이어서 작성할까요?',
+    description: '가장 최근에 임시저장한 신청서가 있어요. 새로 작성한 신청서를 임시저장하면 기존 임시저장본이 바뀌어요.',
+  },
   exit: {
     title: '작성 화면을 나갈까요?',
-    description: '임시 저장하면 지금 작성하던 단계부터 이어서 쓸 수 있어요.',
+    description: '임시 저장하면 작성하던 단계부터 다시 시작할 수 있어요. 저장하지 않고 나가면 이 신청의 임시저장본도 지워져요.',
   },
   logout: {
     title: '로그아웃하시겠어요?',
@@ -37,20 +41,37 @@ type WorkspaceDialogProps = {
   persist: () => Promise<boolean>
   busy?: boolean
   exitApplication: () => void
+  discardApplication: () => void
+  canSaveOnExit: boolean
   onLogout: () => void
+  onResumeDraft: () => void
+  onStartNew: () => void
   draftStage: string
 }
 
-export function WorkspaceDialog({ modal, onClose, persist, busy, exitApplication, onLogout, draftStage }: WorkspaceDialogProps) {
+export function WorkspaceDialog({ modal, onClose, persist, busy, exitApplication, discardApplication, canSaveOnExit,
+  onLogout, onResumeDraft, onStartNew, draftStage }: WorkspaceDialogProps) {
   const opener = useRef<HTMLElement | null>(null)
   const copy = modal ? dialogCopy[modal] : undefined
   let actions = <Dialog.Close className={button}>확인하고 돌아가기</Dialog.Close>
 
   switch (modal) {
+    case 'resumeDraft':
+      actions = (
+        <>
+          <button type="button" className={button} disabled={busy} onClick={onResumeDraft}>
+            {busy ? '신청서를 불러오고 있어요' : '이어서 작성'}
+          </button>
+          <button type="button" className={`${secondary} w-full disabled:opacity-60`} disabled={busy} onClick={onStartNew}>
+            새로 작성
+          </button>
+        </>
+      )
+      break
     case 'exit':
       actions = (
         <>
-          <button
+          {canSaveOnExit && <button
             type="button"
             className={button}
             disabled={busy}
@@ -59,9 +80,9 @@ export function WorkspaceDialog({ modal, onClose, persist, busy, exitApplication
             }}
           >
             임시 저장하고 나가기
-          </button>
+          </button>}
           <Dialog.Close className={`${secondary} w-full`}>계속 작성</Dialog.Close>
-          <button type="button" className="min-h-11 w-full text-sm text-[#345071]" disabled={busy} onClick={exitApplication}>
+          <button type="button" className="min-h-11 w-full text-sm font-semibold text-[#8a2634]" disabled={busy} onClick={discardApplication}>
             저장하지 않고 나가기
           </button>
         </>
@@ -98,13 +119,13 @@ export function WorkspaceDialog({ modal, onClose, persist, busy, exitApplication
             opener.current.focus({ preventScroll: true })
           }}
         >
-          <Dialog.Title className="pr-8 text-xl font-bold text-[#152b4d]">
+          <Dialog.Title className="pr-8 text-xl font-bold break-keep text-[#152b4d]">
             {copy?.title}
           </Dialog.Title>
           <Dialog.Description className="mt-4 text-sm leading-7 break-keep text-[#345071]">
-            {copy?.description}
+            {modal === 'exit' && !canSaveOnExit ? '지금 나가면 이 신청의 작성이 중단돼요.' : copy?.description}
           </Dialog.Description>
-          {modal === 'exit' && <p className="mt-2 text-sm font-semibold text-[#152b4d]">{draftStage}</p>}
+          {modal === 'exit' && canSaveOnExit && <p className="mt-2 text-sm font-semibold text-[#152b4d]">{draftStage}</p>}
           {modal === 'privacy' && (
             <div className="my-4 space-y-3 text-sm leading-6 text-[#345071]">
               <h3 className="font-bold">수집·이용 목적</h3>
@@ -121,6 +142,7 @@ export function WorkspaceDialog({ modal, onClose, persist, busy, exitApplication
           <div className="mt-6 space-y-2">{actions}</div>
           <Dialog.Close
             aria-label="닫기"
+            disabled={modal === 'resumeDraft' && busy}
             className="absolute right-3 top-3 flex min-h-11 min-w-11 items-center justify-center rounded-xl text-[#345071] focus-visible:ring-2"
           >
             <Icon name="close" />

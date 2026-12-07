@@ -1,9 +1,9 @@
 import { requireTransactionSelection, restoreDraft, selectedTransactions, type Draft, type Procedure, type Transaction } from './application'
 import type { ApiAccount, ApiIncidentDetail, ApiTransaction, ApplicationConfig, ApplicationType, CustomerApi, DraftRequest, ReliefForm } from './customerApi'
 import type { ApplicationApplicant } from './customerProfile'
-import { evidenceResumeStep, evidenceSourceKey, evidenceUploadStep, savedApplicationStep } from './screens/relief-application/application/evidenceApplication'
+import { evidenceResumeStep, evidenceSourceKey, evidenceUploadStep, isGeneratedApplication } from './screens/relief-application/application/evidenceApplication'
 import { loadAttachment, saveAttachmentBlob } from './screens/relief-application/application/attachmentStore'
-import { formModel, questionnaireAnswers, questionnairePayload, type AttachmentKey, type QuestionnaireAnswer, type ReviewedPdfs } from './screens/relief-application/application/submissionDocuments'
+import { formModel, type AttachmentKey, type ReviewedPdfs } from './screens/relief-application/application/submissionDocuments'
 
 export const applicationTypes: Record<Procedure, ApplicationType> = { refund: 'REFUND', compensation: 'COMPENSATION' }
 export const procedureFor = (type: string): Procedure | undefined =>
@@ -13,25 +13,11 @@ const documentTypes: Record<AttachmentKey, string> = { id: 'ID_CARD', police: 'I
 const isoDateTime = (value: string) => value.length >= 16 ? value : undefined
 const amount = (value: string) => value.trim() ? Number(value) : undefined
 
-export async function waitForSubmissionPrecheck(api: CustomerApi, incidentId: number, current: () => boolean) {
-  for (let attempt = 0; attempt < 16 && current(); attempt++) {
-    const report = await api.prechecks(incidentId)
-    if (report.canProceed) return
-    const blocked = report.evidences.find(({ status }) => status === 'BLOCKED')
-    if (blocked) throw new Error(blocked.reasons[0]?.message ?? '서류를 확인하고 다시 올려 주세요.')
-    if (!report.evidences.some(({ status }) => status === 'CHECKING')) {
-      throw new Error('서류와 외부 AI 동의 상태를 확인해 주세요.')
-    }
-    if (attempt < 15) await new Promise<void>((resolve) => window.setTimeout(resolve, 2000))
-  }
-  if (current()) throw new Error('서류 사전 점검이 진행 중이에요. 결과가 나오면 제출을 다시 눌러 주세요.')
-}
-
 export async function uploadReviewedPdfs(api: CustomerApi, incidentId: number, pdfs: ReviewedPdfs) {
   const existing = await api.evidence(incidentId)
   const templates = [
     ['refund', '피해구제신청서', 'RELIEF_APPLICATION'],
-    ['compensation', '책임분담신청서와문진표', 'EVIDENCE'],
+    ['compensation', '책임분담신청서', 'EVIDENCE'],
   ] as const
   for (const [procedure, name, type] of templates) {
     const pdf = pdfs[procedure]
@@ -40,7 +26,7 @@ export async function uploadReviewedPdfs(api: CustomerApi, incidentId: number, p
     const fingerprint = [...new Uint8Array(digest).slice(0, 8)]
       .map((byte) => byte.toString(16).padStart(2, '0')).join('')
     const filename = `${name}-${fingerprint}.pdf`
-    const generated = new RegExp(`^${name}-[0-9a-f]{16}\\.pdf$`)
+    const generated = new RegExp(`^${name}${procedure === 'compensation' ? '(?:와문진표)?' : ''}-[0-9a-f]{16}\\.pdf$`)
     const previous = existing.filter(({ documentType, originalName }) =>
       documentType === type && generated.test(originalName ?? ''))
     const uploaded = previous.find(({ originalName }) => originalName === filename)
@@ -76,8 +62,6 @@ export function draftRequest(draft: Draft, applicant: ApplicationApplicant, conf
   if (historySelection) {
     customerDraft.refundAccountSelection = { kind: 'history', entry: historySelection.entry }
   }
-  const answerOptions = Object.keys(questionnaireAnswers) as QuestionnaireAnswer[]
-  const questionnaire = questionnairePayload((key) => answerOptions.find((code) => questionnaireAnswers[code] === value(key)), value)
 
   return {
     version: remote.version,
@@ -116,7 +100,7 @@ export function draftRequest(draft: Draft, applicant: ApplicationApplicant, conf
     },
     compensationForm: draft.procedures.includes('compensation') ? {
       firstRecognizedAt: [value('incident'), value('incidentTime')].filter(Boolean).join('T'),
-      incidentDescription: value('story'), additionalNotes: value('notes'), schemaVersion: config.schemaVersion, questionnaire,
+      incidentDescription: value('story'), additionalNotes: value('notes'), schemaVersion: config.schemaVersion,
       unauthorizedTransferConfirmed: value('unauthorizedTransferConfirmed') === '예',
     } : undefined,
   }
@@ -149,18 +133,19 @@ function draftProcedures(incident: ApiIncidentDetail) {
     .flatMap(({ applicationType }) => procedureFor(applicationType) ?? [])
 }
 
-export function savedServerApplicationStep(incident: ApiIncidentDetail) {
-  const saved = latestDraftForm(incident)?.customerDraft
-  return saved && savedApplicationStep({ ...restoreDraft(saved), evidenceIntake: true, procedures: draftProcedures(incident) })
+export function latestDraftForm(incident: ApiIncidentDetail): (ReliefForm & { customerDraft?: Partial<Draft> }) | undefined {
+  const applications = new Set(incident.applications.filter(({ status }) => status === 'DRAFT').map(({ applicationId }) => applicationId))
+  const version = incident.applicationFormVersions.filter((item) =>
+    item.versionType === 'DRAFT' && applications.has(item.applicationId)).sort((a, b) => b.formVersionId - a.formVersionId)[0]
+  return version ? JSON.parse(version.formData) : undefined
 }
 
 export async function restoreServerDraft(api: CustomerApi, incident: ApiIncidentDetail, config: ApplicationConfig, accounts: ApiAccount[],
   options?: { followUp?: Procedure }) {
-  const form = latestDraftForm(incident)
-  const saved = form?.customerDraft
+  const saved = latestDraftForm(incident)?.customerDraft
   const draft = restoreDraft(saved ?? {})
   if (draft.refundAccountSelection?.kind === 'history') {
-    draft.refundAccountSelection = { ...draft.refundAccountSelection, account: form?.refundAssetAccount }
+    draft.refundAccountSelection = { ...draft.refundAccountSelection, account: latestDraftForm(incident)?.refundAssetAccount }
     if (!draft.refundAccountSelection.account && draft.step > 7) draft.step = 7
   }
   draft.documents.attachments = { ...draft.documents.attachments }
@@ -182,19 +167,19 @@ export async function restoreServerDraft(api: CustomerApi, incident: ApiIncident
   if (draft.evidenceIntake) {
     draft.step = privacyConsent ? Math.max(3, evidenceResumeStep(draft)) : 2
     if (draft.step > evidenceUploadStep) {
-      const currentSource = evidenceSourceKey(await api.evidence(incident.incidentId))
-      if (!currentSource || currentSource !== draft.evidenceSourceKey) {
-        draft.step = evidenceUploadStep
+      const files = await api.evidence(incident.incidentId)
+      const currentSource = evidenceSourceKey(files.filter(({ originalName }) => !isGeneratedApplication(originalName)))
+      if (!currentSource) draft.step = evidenceUploadStep
+      if (currentSource !== draft.evidenceSourceKey) {
         draft.extractedApplication = undefined
         draft.evidenceSourceKey = undefined
-        draft.evidenceQuestionnaire = undefined
+        draft.evidenceTransferConfirmed = undefined
       }
     }
-    return requireTransactionSelection(draft)
+    return draft.step >= evidenceUploadStep ? draft : requireTransactionSelection(draft)
   }
   if (!saved && incident.incidentStatus !== 'DRAFT') {
-    const original = incident.applicationFormVersions.find(({ versionType }) =>
-      versionType === 'SUBMITTED' || versionType === 'CONFIRMED')
+    const original = incident.applicationFormVersions.find(({ versionType }) => versionType === 'SUBMITTED')
     const form = original && JSON.parse(original.formData) as ReliefForm | undefined
     if (form) {
       draft.refundAccount = form.refundAccountNumber ?? ''
@@ -205,6 +190,8 @@ export async function restoreServerDraft(api: CustomerApi, incident: ApiIncident
       draft.story = form.applicationReason ?? ''
       draft.occurrenceDate = form.victimAccountTransfers?.[0]?.transferredAt?.slice(0, 10) ?? ''
       draft.documents.values = {
+        ...(form.applicant?.birthDate ? { birth: form.applicant.birthDate } : {}),
+        ...(form.applicant?.address ? { address: form.applicant.address } : {}),
         ...(form.refundAssetAccount?.accountInfo ? { refundAccount: form.refundAssetAccount.accountInfo } : {}),
       }
       draft.step = 6
@@ -226,11 +213,4 @@ export async function restoreServerDraft(api: CustomerApi, incident: ApiIncident
     }
   }
   return requireTransactionSelection(draft)
-}
-
-export function latestDraftForm(incident: ApiIncidentDetail): (ReliefForm & { customerDraft?: Partial<Draft> }) | undefined {
-  const application = incident.applications.find(({ status }) => status === 'DRAFT')
-  const version = incident.applicationFormVersions.filter((item) =>
-    item.versionType === 'DRAFT' && item.applicationId === application?.applicationId).sort((a, b) => b.versionNo - a.versionNo)[0]
-  return version ? JSON.parse(version.formData) : undefined
 }

@@ -16,7 +16,7 @@ import { ApplicationPrivacyConsentScreen } from './ApplicationPrivacyConsentScre
 import { ApplicationStepLayout, applicationButton } from './ApplicationStepLayout'
 import { DocumentSubmissionFlow } from './DocumentSubmissionFlow'
 import { EvidenceApplicationFlow } from './EvidenceApplicationFlow'
-import { evidenceProgress, evidenceUploadStep } from './evidenceApplication'
+import { evidenceTotalSteps, evidenceUploadStep } from './evidenceApplication'
 import { FieldInput } from './DocumentForm'
 import { ApplicationDatePicker } from './ApplicationDatePicker'
 import {
@@ -134,7 +134,7 @@ export function ApplyScreen({
   const [historyError, setHistoryError] = useState(false)
   const [historyAttempt, setHistoryAttempt] = useState(0)
   const { step } = draft
-  const totalSteps = api && (draft.evidenceIntake ?? !draft.remote) ? evidenceProgress(draft.procedures, step).totalSteps : undefined
+  const totalSteps = api && (draft.evidenceIntake ?? !draft.remote) ? evidenceTotalSteps : undefined
   useEffect(() => {
     if (!api || step !== 7 || draft.evidenceIntake) return
     const controller = new AbortController()
@@ -217,9 +217,6 @@ export function ApplyScreen({
         ...documents,
         values,
         earlier: { ...documents.earlier, [key]: value },
-        questionnaireConfirmed: ['checkedAt', 'checkChannel', 'bankCheck'].includes(key)
-          ? undefined
-          : documents.questionnaireConfirmed,
       },
       ...(key === 'occurrenceDate' || key === 'incident' || key === 'story' || key === 'notes' ? { [key]: value } : {}),
     })
@@ -239,7 +236,7 @@ export function ApplyScreen({
                 checked={draft.debitAccount === number}
                 onChange={() => {
                   if (draft.debitAccount !== number) update({ debitAccount: number, transactions: [], victimConfirmed: false,
-                    extractedApplication: undefined, evidenceSourceKey: undefined, evidenceQuestionnaire: undefined })
+                    extractedApplication: undefined, evidenceSourceKey: undefined, evidenceTransferConfirmed: undefined })
                 }}
               >
                 우리은행 {number}
@@ -270,7 +267,7 @@ export function ApplyScreen({
                     update({
                       extractedApplication: undefined,
                       evidenceSourceKey: undefined,
-                      evidenceQuestionnaire: undefined,
+                      evidenceTransferConfirmed: undefined,
                       victimConfirmed: false,
                       transactions: draft.transactions.includes(index)
                         ? draft.transactions.filter((value) => value !== index)
@@ -387,7 +384,7 @@ export function ApplyScreen({
             <details className={panel}>
               <summary className="cursor-pointer text-sm font-bold">신고 및 거래 확인 정보 (선택)</summary>
               <div className="mt-4 space-y-4">
-                <p className={description}>입력한 내용은 신청서와 문진표에 반영돼요. 서류 작성 화면에서도 입력할 수 있어요.</p>
+                <p className={description}>입력한 내용은 신청서에 반영돼요. 서류 작성 화면에서도 입력할 수 있어요.</p>
                 {earlierFields.map((item) => (
                   <FieldInput
                     key={item.key}
@@ -477,7 +474,7 @@ export function ApplyScreen({
   }
 
   if (api && draft.remote && draft.evidenceIntake && step >= evidenceUploadStep) {
-    return <EvidenceApplicationFlow key={draft.remote.incidentId} draft={draft} api={api} update={update} save={save}
+    return <EvidenceApplicationFlow key={draft.remote.incidentId} draft={draft} applicant={applicant} api={api} update={update} save={save}
       onSubmit={submitApplication} busy={busy}
       consent={config?.consentForms.find(({ consentType }) => consentType === 'SUBMISSION')?.content} />
   }

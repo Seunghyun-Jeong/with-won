@@ -60,7 +60,7 @@ function incidentStatusLabel(status: string, procedureStatuses?: ReliefCase['pro
 }
 
 export function evidenceTitle(file: Pick<ApiEvidence, 'documentType' | 'originalName'>) {
-  if (file.originalName?.startsWith('책임분담신청서와문진표-')) return '책임분담 신청서 및 문진표'
+  if (/^책임분담신청서(?:와문진표)?-/.test(file.originalName ?? '')) return '비대면 금융사고 책임분담 신청서'
   return evidenceNames[file.documentType] ?? '제출 자료'
 }
 

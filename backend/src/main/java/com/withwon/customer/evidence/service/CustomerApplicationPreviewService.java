@@ -142,7 +142,7 @@ public class CustomerApplicationPreviewService {
         return new Documents(relief, police);
     }
 
-    private static boolean isGeneratedRelief(String name) {
+    public static boolean isGeneratedRelief(String name) {
         return name != null && name.matches("피해구제신청서-[0-9a-f]{16}\\.pdf");
     }
 

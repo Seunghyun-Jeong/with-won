@@ -25,7 +25,7 @@ export function HomeScreen({ easy, signedIn, checkingSession, setEasy, balanceHi
   realAccount, accountMessage, onAccountRetry, onNotifications }: HomeScreenProps) {
   const { go } = useNavigation()
   const account = realAccount === undefined ? stoppedAccount : realAccount
-  const onApply = () => go('reliefSubmission')
+  const onApply = () => go(signedIn ? 'applicationStart' : 'reliefSubmission')
   const onHistory = () => go('submissionHistory')
   const onAccounts = () => go('allAccounts')
   const [notice, setNotice] = useState(true)

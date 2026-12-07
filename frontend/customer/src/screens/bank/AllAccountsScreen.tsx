@@ -80,7 +80,7 @@ function AccountListCard({
       {account.status && (
         <button
           type="button"
-          onClick={() => go('reliefSubmission')}
+          onClick={() => go('applicationStart')}
           className={`flex min-h-11 w-full items-center justify-between gap-2 border-t border-[#e3edf9] bg-[#edf5ff] px-3.5 py-2 text-left font-bold break-keep text-[#145eac] ${easy ? 'text-base' : 'text-sm'} ${focus}`}
         >
           WithWon 피해구제 신청

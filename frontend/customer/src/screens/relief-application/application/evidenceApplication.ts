@@ -1,37 +1,20 @@
 import { selectedTransactions, steps, type Draft, type Procedure, type Transaction } from '@/application'
 import type { ApiEvidence, ApplicationConfig, DraftRequest, EvidenceApplication, EvidenceTransfer, ReliefForm } from '@/customerApi'
 import { awarenessDateLabel, awarenessTimeLabel } from './applicationDates'
-import { documentNames, questionnaireAnswers, questionnaireNotes, questionnairePayload, questionnaireQuestions, questionnaireTransactionFields,
-  type QuestionnaireAnswer, type QuestionnaireDetailKey, type QuestionnaireKey, type SnapshotSection, type TestPackage } from './submissionDocuments'
+import { documentNames, type SnapshotSection, type TestPackage } from './submissionDocuments'
 
-export const isGeneratedApplication = (name: string | null) => /^(피해구제신청서|책임분담신청서와문진표)-[0-9a-f]{16}\.pdf$/.test(name ?? '')
+export const isGeneratedApplication = (name: string | null) => /^(피해구제신청서|책임분담신청서(?:와문진표)?)-[0-9a-f]{16}\.pdf$/.test(name ?? '')
 export const evidenceUploadStep = 6
-export const evidenceDetailsStep = 7
-export const evidenceQuestionnaireStep = 8
-export const evidenceReviewStep = 9
+export const evidenceReviewStep = 8
+export const evidenceTotalSteps = evidenceReviewStep + 1
 export const evidenceRequiredDocuments = ['RELIEF_APPLICATION', 'INCIDENT_CONFIRMATION', 'ID_CARD'] as const
 const evidenceStepNames: Record<number, string> = {
   [evidenceUploadStep]: '서류 첨부',
-  [evidenceDetailsStep]: '피해 경위 확인',
-  [evidenceQuestionnaireStep]: '비대면 금융사고 문진표',
   [evidenceReviewStep]: '서류 확인 및 제출',
 }
 
-export function evidenceProgress(procedures: readonly Procedure[], stage: number) {
-  const skippedQuestions = procedures.includes('compensation') ? 0 : 1
-  return {
-    step: stage >= evidenceReviewStep ? stage - skippedQuestions : stage,
-    totalSteps: evidenceReviewStep + 1 - skippedQuestions,
-  }
-}
-
-export function evidenceResumeStep(draft: Pick<Draft, 'step' | 'procedures' | 'extractedApplication' | 'evidenceQuestionnaire'>) {
-  if (!draft.extractedApplication) return Math.min(draft.step, evidenceUploadStep)
-  if (draft.procedures.includes('compensation')) {
-    if (draft.step > evidenceDetailsStep && draft.evidenceQuestionnaire?.unauthorizedTransferConfirmed !== true) return evidenceDetailsStep
-    if (draft.step >= evidenceReviewStep && !evidenceQuestionnaireComplete(draft.evidenceQuestionnaire)) return evidenceQuestionnaireStep
-  } else if (draft.step === evidenceQuestionnaireStep) return evidenceReviewStep
-  return Math.min(draft.step, evidenceReviewStep)
+export function evidenceResumeStep(draft: Pick<Draft, 'step'>) {
+  return draft.step > evidenceUploadStep ? evidenceReviewStep : draft.step
 }
 
 export function evidenceSourceKey(files: ApiEvidence[]) {
@@ -40,18 +23,10 @@ export function evidenceSourceKey(files: ApiEvidence[]) {
     .map(({ evidenceFileId }) => evidenceFileId).sort((a, b) => a - b).join(',')
 }
 
-export function savedApplicationStep(draft: Pick<Draft, 'step' | 'procedures' | 'evidenceIntake' | 'extractedApplication' | 'evidenceQuestionnaire'>) {
+export function savedApplicationStep(draft: Pick<Draft, 'step' | 'evidenceIntake'>) {
   if (!draft.evidenceIntake) return steps[draft.step - 1] ?? steps[1]
   const stage = evidenceResumeStep(draft)
-  const { step, totalSteps } = evidenceProgress(draft.procedures, stage)
-  return `${String(step).padStart(2, '0')}/${totalSteps} · ${evidenceStepNames[stage] ?? steps[stage - 1]}`
-}
-type TransactionQuestion = typeof questionnaireTransactionFields[number]['key']
-export type EvidenceQuestionnaire = Partial<Record<QuestionnaireKey, QuestionnaireAnswer>
-  & Record<TransactionQuestion | QuestionnaireDetailKey, string> & { unauthorizedTransferConfirmed: boolean }>
-
-export function evidenceQuestionnaireComplete(answers?: EvidenceQuestionnaire) {
-  return Boolean(answers && questionnaireQuestions.every(({ key, options }) => options.some((option) => option === answers[key])))
+  return `${String(stage).padStart(2, '0')}/${String(evidenceTotalSteps).padStart(2, '0')} · ${evidenceStepNames[stage] ?? steps[stage - 1]}`
 }
 
 const section = (title: string, rows: [string, string][]): SnapshotSection => ({
@@ -142,14 +117,14 @@ type EvidencePacketData = {
   compensationTransfers: EvidenceTransfer[]
 }
 
-export function evidencePacket(data: EvidencePacketData, questionnaire: EvidenceQuestionnaire, consents: string[], signedAt: string): TestPackage {
+export function evidencePacket(data: EvidencePacketData, confirmed: boolean | undefined, consents: string[], signedAt: string): TestPackage {
   const { applicant, police, recognizedAt, narrative, compensationTransfers } = data
   const occurrenceDate = data.occurrenceDate || compensationTransfers.map(({ at }) => at.slice(0, 10)).filter(Boolean).sort()[0] || ''
   const total = compensationTransfers.reduce((sum, transfer) => sum + transfer.amount, 0)
   return {
     attachments: [],
     supplements: {},
-    unauthorizedTransferConfirmed: questionnaire.unauthorizedTransferConfirmed === true,
+    unauthorizedTransferConfirmed: confirmed,
     signature: { name: applicant.name, signedAt, consents },
     submittedAt: signedAt,
     forms: [
@@ -159,7 +134,7 @@ export function evidencePacket(data: EvidencePacketData, questionnaire: Evidence
         ]),
         section('피해 거래', [
           ['출금 계좌번호 또는 계정정보', applicant.debitAccount],
-          ['이체 피해액 합계', String(total)], ['사고 발생일', occurrenceDate],
+          ['이체 피해액 합계', compensationTransfers.length ? String(total) : ''], ['사고 발생일', occurrenceDate],
           [awarenessDateLabel, recognizedAt.slice(0, 10)], [awarenessTimeLabel, recognizedAt.slice(11, 16)],
         ]),
         ...compensationTransfers.map((transfer, index) => section(`피해 거래 ${index + 1}`, [
@@ -173,36 +148,22 @@ export function evidencePacket(data: EvidencePacketData, questionnaire: Evidence
         ]),
         section('사고 경위', [['피해 경위 및 신청사유', narrative]]),
       ] },
-      { title: documentNames.questionnaire, sections: [
-        section('거래 확인 내역', [
-          ['성명', applicant.name], ['거래를 확인한 일시', recognizedAt.replace('T', ' ')],
-          ...questionnaireTransactionFields.map(({ key, label }): [string, string] => [label, questionnaire[key] ?? '']),
-        ]),
-        section('사고 관련 확인 사항', [
-          ...questionnaireQuestions.flatMap(({ key, label, other }): [string, string][] => {
-            const answer = questionnaire[key]
-            const row: [string, string] = [label, answer ? questionnaireAnswers[answer] : '']
-            return answer === 'OTHER' && other ? [row, [other.label, questionnaire[other.key] ?? '']] : [row]
-          }),
-          [questionnaireNotes.label, questionnaire[questionnaireNotes.key] ?? ''],
-        ]),
-      ] },
     ],
   }
 }
 
 export function submittedEvidencePacket(form: ReliefForm | undefined, submittedAt: string | null) {
   const details = form?.compensationForm
-  if (!form || !submittedAt || !details?.unauthorizedTransferConfirmed || !details.evidenceTransfers?.length) return
+  if (!form || !submittedAt) return
   const { name = '', birthDate = '', phone = '', email = '' } = form.applicant ?? {}
   return evidencePacket({
     applicant: { name, birth: birthDate, mobile: phone, email, debitAccount: form.victimAccountTransfers?.[0]?.accountInfo ?? '' },
-    police: details.policeReport,
-    recognizedAt: details.firstRecognizedAt ?? '',
-    occurrenceDate: details.occurrenceDate ?? '',
-    narrative: details.incidentDescription ?? '',
-    compensationTransfers: details.evidenceTransfers,
-  }, { ...details.questionnaire, unauthorizedTransferConfirmed: true }, [], submittedAt)
+    police: details?.policeReport,
+    recognizedAt: details?.firstRecognizedAt ?? '',
+    occurrenceDate: details?.occurrenceDate ?? '',
+    narrative: details?.incidentDescription || form.applicationReason || '',
+    compensationTransfers: details?.evidenceTransfers ?? [],
+  }, details?.unauthorizedTransferConfirmed, [], submittedAt)
 }
 
 export function evidenceDraftRequest(draft: Draft, config: ApplicationConfig): DraftRequest {
@@ -210,19 +171,18 @@ export function evidenceDraftRequest(draft: Draft, config: ApplicationConfig): D
   const { remote, ...customerDraft } = draft
   const data = draft.extractedApplication
   const relief = data?.relief
-  const narrative = data ? evidenceNarrative(data) : ''
+  const narrative = (data ? evidenceNarrative(data) : '') || draft.story
   const includesCompensation = draft.procedures.includes('compensation')
   const rows = matchEvidenceTransactions(draft)
   const compensation = includesCompensation ? evidenceCompensationRows(rows) : []
   const scoped = !draft.procedures.includes('refund') && compensation.length ? compensation : rows
   const refund = evidenceRefundAccount(draft)
-  const questionnaire = draft.evidenceQuestionnaire
   const police = data?.police
-  const form: ReliefForm = relief ? {
-    applicant: { name: relief.name, birthDate: relief.birth, address: relief.address, phone: relief.mobile, email: relief.email },
+  const form: ReliefForm = {
+    applicant: relief ? { name: relief.name, birthDate: relief.birth, address: relief.address, phone: relief.mobile, email: relief.email } : undefined,
     victimAccountTransfers: scoped.map(({ transaction, transfer }) => ({
-      financialInstitution: relief.debitBank || '우리은행', branch: relief.branch, assetType: '원화',
-      accountInfo: transaction.account, holderName: relief.name, transferredAt: transfer.at || undefined, amount: transfer.amount,
+      financialInstitution: relief?.debitBank || '우리은행', branch: relief?.branch ?? '', assetType: '원화',
+      accountInfo: transaction.account, holderName: relief?.name ?? '', transferredAt: transfer.at || undefined, amount: transfer.amount,
     })),
     fraudAccountDeposits: scoped.map(({ transfer }) => ({
       financialInstitution: transfer.bank, accountInfo: transfer.account, holderName: transfer.holder, amount: transfer.amount,
@@ -230,24 +190,23 @@ export function evidenceDraftRequest(draft: Draft, config: ApplicationConfig): D
     refundAssetAccount: refund,
     applicationReason: narrative,
     refundAccountNumber: refund?.accountInfo,
-  } : {}
+  }
   return {
     version: remote.version,
     transactionSelectionMode: 'LEDGER',
     transactionIds: scoped.flatMap(({ transaction }) => transaction.id ?? []),
-    compensationTransactionIds: includesCompensation && data && relief ? compensation.flatMap(({ transaction }) => transaction.id ?? []) : undefined,
+    compensationTransactionIds: includesCompensation ? compensation.flatMap(({ transaction }) => transaction.id ?? []) : undefined,
     incidentDescription: narrative,
     reliefApplicationForm: form,
     customerDraft: { ...customerDraft, step: evidenceResumeStep(draft) },
-    compensationForm: includesCompensation && data && relief ? {
-      firstRecognizedAt: data.recognizedAt,
+    compensationForm: includesCompensation ? {
+      firstRecognizedAt: data?.recognizedAt ?? '',
       incidentDescription: narrative,
-      additionalNotes: '',
+      additionalNotes: draft.notes,
       schemaVersion: config.schemaVersion,
-      questionnaire: questionnairePayload((key) => questionnaire?.[key], (key) => questionnaire?.[key]),
-      unauthorizedTransferConfirmed: questionnaire?.unauthorizedTransferConfirmed === true,
+      unauthorizedTransferConfirmed: draft.evidenceTransferConfirmed,
       evidenceTransfers: compensation.map(({ transfer }) => transfer),
-      occurrenceDate: evidenceOccurrenceDate(data),
+      occurrenceDate: data ? evidenceOccurrenceDate(data) : draft.occurrenceDate,
       policeReport: police ? { agency: police.agency, reportDate: police.reportDate, reportNumber: police.reportNumber } : undefined,
     } : undefined,
   }

@@ -1,10 +1,9 @@
 import { configureStore, createSlice, type PayloadAction } from '@reduxjs/toolkit'
+import type { RefundAccountDetails, RefundAccountHistoryEntry } from './customerApi'
 import { demandAccounts, stoppedAccount } from './screens/bank/demoAccounts'
 import type { DocumentDraft, TestPackages } from './screens/relief-application/application/submissionDocuments'
-import type { RefundAccountDetails, RefundAccountHistoryEntry } from './customerApi'
 import type { CaseProgress } from './screens/relief-application/cases/caseHistory'
 import type { EvidenceApplication } from './customerApi'
-import type { EvidenceQuestionnaire } from './screens/relief-application/application/evidenceApplication'
 
 export const procedureNames = {
   refund: '피해금 환급',
@@ -38,7 +37,7 @@ type Draft = {
   evidenceIntake?: boolean
   extractedApplication?: EvidenceApplication
   evidenceSourceKey?: string
-  evidenceQuestionnaire?: EvidenceQuestionnaire
+  evidenceTransferConfirmed?: boolean
   remote?: { incidentId: number; version: number; transactions: Transaction[] }
 }
 
@@ -137,7 +136,10 @@ const transactions: Transaction[] = [
   },
 ]
 
-function restoreDraft(saved: Partial<Draft> & { files?: Record<string, string> }): Draft {
+function restoreDraft(saved: Partial<Draft> & {
+  files?: Record<string, string>
+  evidenceQuestionnaire?: { unauthorizedTransferConfirmed?: boolean }
+}): Draft {
   const legacy = saved.privacyConsent === undefined
   const savedStep = saved.debitAccount === undefined ? 2 : (saved.step ?? 2)
   const values = { ...saved.documents?.values }
@@ -151,7 +153,6 @@ function restoreDraft(saved: Partial<Draft> & { files?: Record<string, string> }
     privacyConsent: saved.privacyConsent === true,
     debitAccount: saved.debitAccount ?? transactions[saved.transactions?.[0] ?? -1]?.account ?? '',
     refundAccount: saved.refundAccount ?? '',
-    refundAccountSelection: saved.refundAccountSelection,
     transactions: saved.transactions ?? [],
     victimConfirmed: saved.victimConfirmed,
     occurrenceDate: saved.occurrenceDate ?? '',
@@ -164,7 +165,8 @@ function restoreDraft(saved: Partial<Draft> & { files?: Record<string, string> }
     evidenceIntake: saved.evidenceIntake,
     extractedApplication: saved.extractedApplication,
     evidenceSourceKey: saved.evidenceSourceKey,
-    evidenceQuestionnaire: saved.evidenceQuestionnaire,
+    refundAccountSelection: saved.refundAccountSelection,
+    evidenceTransferConfirmed: saved.evidenceTransferConfirmed ?? saved.evidenceQuestionnaire?.unauthorizedTransferConfirmed,
     documents: {
       ...emptyDocuments,
       legacyAttachmentNames: { id: saved.files?.['신분증 사본'], police: saved.files?.['사건사고사실확인원'] },
