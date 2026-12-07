@@ -51,13 +51,15 @@ function EvidenceTrigger({ time, text, evidence, incidentId, children }: {
 }
 
 // 원본 위치(서류 버전과 줄 번호)가 있는 근거가 하나라도 있는 항목만 문구를 근거 보기 트리거로 만든다.
-// 담당자가 고친 행, 근거 없는 항목, 데모 모드(incidentId 없음)는 글만 보인다.
+// 담당자가 고친 행, 근거 없는 항목, 데모 모드와 편집 화면(incidentId 없음)은 글만 보인다.
+// 타임라인은 확인이 필요한 항목에만 배지를 붙인다(12-07 결정: 확인됨 배지가 줄마다 붙으면 확인 필요 항목이 묻힌다).
 export function TimelineText({ time, text, check, incidentId }: {
   time: string; text: string; check?: Partial<EvidenceCheck> | null; incidentId?: string;
 }) {
   const evidence = check?.evidence ?? [];
   const located = evidence.some(({ evidenceVersionId, seq }) => evidenceVersionId !== null && seq !== null);
-  if (!incidentId || !located) return <CheckedText text={text} check={check} />;
-  return <CheckedText text={text} check={check}
+  const badgeCheck = check?.status === "VERIFIED" ? null : check;
+  if (!incidentId || !located) return <CheckedText text={text} check={badgeCheck} />;
+  return <CheckedText text={text} check={badgeCheck}
     renderText={(children) => <EvidenceTrigger time={time} text={text} evidence={evidence} incidentId={incidentId}>{children}</EvidenceTrigger>} />;
 }

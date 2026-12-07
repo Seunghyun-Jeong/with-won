@@ -1,6 +1,6 @@
 import type { IncidentAnalysis } from "../../employee-service";
 import { InfoCard } from "../workspace";
-import { CheckDetails, CheckedText } from "./checked-text";
+import { CheckDetails } from "./checked-text";
 import { TimelineText } from "./timeline-evidence";
 import css from "./review.module.css";
 
@@ -18,8 +18,8 @@ export function formatTime({ occurredAt, timePrecision }: Events[number]) {
 export function SummarySentences({ summary }: { summary: IncidentAnalysis["summary"] }) {
   const sentences = summary?.data.sentences ?? [];
   if (!sentences.length) return <p>등록된 사건 요약이 없습니다.</p>;
-  return <div className={css.findings}>{sentences.map((sentence, index) =>
-    <p key={index}><CheckedText text={sentence.displayText} check={sentence} /></p>)}</div>;
+  // 요약 문장은 근거 모달이 없어 상태 배지를 붙이지 않는다(12-07 결정). 확인이 필요한 문장은 NeedsCheckFindings가 이유와 원본 줄까지 보인다.
+  return <div className={css.findings}>{sentences.map((sentence, index) => <p key={index}>{sentence.displayText}</p>)}</div>;
 }
 
 export function TimelineList({ events, incidentId }: { events: Events; incidentId?: string }) {
