@@ -6,6 +6,7 @@ import type { ApplicationApplicant } from '@/customerProfile'
 import { customerApiMessage, type ApiEvidence, type CustomerApi, type Precheck } from '@/customerApi'
 import { applicationTypes } from '@/customerApplication'
 import { useNavigation } from '@/navigation'
+import { historyCard, historyCopy, historySecondary } from '../cases/HistoryLayout'
 import { ApplicationStepLayout, applicationButton } from './ApplicationStepLayout'
 import {
   AttachmentPicker,
@@ -48,14 +49,19 @@ type PdfReviewInput = { procedure: Procedure; packet: PackageSnapshot; signature
 type PdfReview = { packages: TestPackages; files: ReviewedPdfs }
 type PdfReviewState = { input: string; attempt: number } & ({ review: PdfReview } | { error: string })
 
-export function ReviewedPdfActions({ procedure, file, loadFile, previewOnly = false }: {
-  procedure: Procedure; file?: Blob; loadFile?: () => Promise<Blob>; previewOnly?: boolean
+export function ReviewedPdfActions({ procedure, file, loadFile, caseDocument }: {
+  procedure: Procedure
+  file?: Blob
+  loadFile?: () => Promise<Blob>
+  caseDocument?: { title?: string; filename: string; originalName?: string }
 }) {
-  const title = documentNames[procedure]
-  const fitCompensation = procedure === 'compensation'
+  const title = caseDocument?.title ?? documentNames[procedure]
+  const fitToApp = Boolean(caseDocument) || procedure === 'compensation'
+  const actionClass = caseDocument ? `${historySecondary} px-2! whitespace-nowrap` : secondaryButton
   const [generated, setGenerated] = useState<Blob>()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const pendingFile = useRef<Promise<Blob> | undefined>(undefined)
   const pdf = file ?? generated
   const [source, setSource] = useState<{ file: Blob; url: string }>()
   const url = source?.file === pdf ? source?.url : undefined
@@ -66,57 +72,96 @@ export function ReviewedPdfActions({ procedure, file, loadFile, previewOnly = fa
     return () => URL.revokeObjectURL(source)
   }, [pdf])
 
-  function openPreview(open: boolean) {
-    if (!open || !loadFile || pdf || loading) return
+  function requestPdf() {
+    if (pdf) return Promise.resolve(pdf)
+    if (!loadFile) return
+    if (pendingFile.current) return pendingFile.current
     setLoading(true)
     setError('')
-    void loadFile().then(setGenerated, (issue: unknown) => setError(customerApiMessage(issue)))
-      .finally(() => setLoading(false))
+    const request = Promise.resolve().then(loadFile).then((blob) => {
+      setGenerated(blob)
+      return blob
+    }).catch((issue: unknown) => {
+      setError(customerApiMessage(issue))
+      throw issue
+    }).finally(() => {
+      pendingFile.current = undefined
+      setLoading(false)
+    })
+    pendingFile.current = request
+    return request
+  }
+
+  function openPreview(open: boolean) {
+    if (open) void requestPdf()?.catch(() => undefined)
+  }
+
+  function downloadCasePdf(filename: string) {
+    void requestPdf()?.then((blob) => {
+      const downloadUrl = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = downloadUrl
+      link.download = filename
+      link.click()
+      window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000)
+    }).catch(() => undefined)
   }
 
   return (
-    <section aria-label={title} className="space-y-2 rounded-xl border border-[#e0e8ef] p-3">
-      <h4 className="text-sm font-bold text-[#203b57]">{title}</h4>
-      <div className="flex flex-wrap gap-2">
+    <section aria-label={caseDocument ? `${title} PDF` : title}
+      className={caseDocument ? `${historyCard} space-y-2` : 'space-y-2 rounded-xl border border-[#e0e8ef] p-3'}>
+      {caseDocument ? (
+        <header className="min-h-10 space-y-1">
+          <h3 className="text-sm leading-5 font-bold break-keep text-[#203b57]">{title} PDF</h3>
+          {caseDocument.originalName && <p className="truncate text-sm leading-4 text-[#545d65]">{caseDocument.originalName}</p>}
+        </header>
+      ) : <h4 className="text-sm font-bold text-[#203b57]">{title}</h4>}
+      <div className={caseDocument ? 'grid grid-cols-2 gap-2' : 'flex flex-wrap gap-2'}>
         <Dialog.Root onOpenChange={openPreview}>
           <Dialog.Trigger asChild>
-            <button type="button" className={secondaryButton} disabled={!url && !loadFile}>PDF 읽기</button>
+            <button type="button" className={actionClass} disabled={!url && !loadFile}>PDF 읽기</button>
           </Dialog.Trigger>
           {(url || loadFile) && (
             <Dialog.Portal>
               <Dialog.Overlay className="fixed inset-0 z-40 bg-black/55" />
               <Dialog.Content aria-describedby={undefined}
-                className={`fixed left-1/2 z-50 flex w-[calc(100%-24px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-2xl bg-white shadow-xl ${fitCompensation
+                className={`fixed left-1/2 z-50 flex w-[calc(100%-24px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-2xl bg-white shadow-xl ${fitToApp
                   ? 'top-[min(50dvh,420px)] h-[calc(min(100dvh,840px)-24px)] max-w-[396px] overflow-hidden p-3'
                   : 'top-1/2 max-h-[90dvh] max-w-3xl p-4'}`}>
-                <div className="flex shrink-0 items-center justify-between gap-2">
+                <div className={`flex shrink-0 items-center justify-between gap-2 ${caseDocument ? 'min-h-12' : ''}`}>
                   <Dialog.Title className="min-w-0 font-bold break-keep">{title} PDF</Dialog.Title>
                   <Dialog.Close asChild>
                     <button type="button" className={`${secondaryButton} shrink-0`}>닫기</button>
                   </Dialog.Close>
                 </div>
                 {url ? <>
-                  {fitCompensation && pdf ? <ResponsivePdfPreview file={pdf} title={title} /> : (
+                  {fitToApp && pdf ? (
+                    <ResponsivePdfPreview file={pdf} title={title} zoomable={Boolean(caseDocument) && procedure === 'compensation'} />
+                  ) : (
                     <iframe className="h-[min(70dvh,720px)] min-h-0 w-full rounded-lg border border-[#e0e8ef]"
                       title={`${title} PDF 미리보기`} src={url} />
                   )}
-                  {!previewOnly && <a className="self-start text-sm font-semibold text-[#1264ad] underline" href={url}
+                  {!caseDocument && <a className="self-start text-sm font-semibold text-[#1264ad] underline" href={url}
                     target="_blank" rel="noreferrer">새 탭에서 열기</a>}
                 </> : error ? <div className="space-y-2">
                   <p className={mutedText} role="alert">{error}</p>
-                  {!previewOnly && <button type="button" className={secondaryButton} onClick={() => openPreview(true)}>PDF 다시 만들기</button>}
+                  {!caseDocument && <button type="button" className={secondaryButton} onClick={() => openPreview(true)}>PDF 다시 만들기</button>}
                 </div> : <p className={mutedText} role="status">PDF 준비 중</p>}
               </Dialog.Content>
             </Dialog.Portal>
           )}
         </Dialog.Root>
-        {!previewOnly && (url ? (
+        {caseDocument ? (
+          <button type="button" className={actionClass} disabled={loading || (!pdf && !loadFile)}
+            onClick={() => downloadCasePdf(caseDocument.filename)}>PDF 다운로드</button>
+        ) : url ? (
           <a className={`${secondaryButton} inline-flex items-center`} href={url}
             download={`${title}.pdf`}>PDF 다운로드</a>
         ) : (
           <button type="button" className={secondaryButton} disabled>PDF 다운로드</button>
-        ))}
+        )}
       </div>
+      {caseDocument && error && <p className={historyCopy} role="alert">{error}</p>}
     </section>
   )
 }

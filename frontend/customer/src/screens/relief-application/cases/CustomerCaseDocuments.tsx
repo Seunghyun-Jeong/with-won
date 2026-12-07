@@ -3,6 +3,7 @@ import { customerApiMessage, type ApiEvidence, type ApiFormVersion, type ApiInci
 import { procedureFor } from '@/customerApplication'
 import { ReviewedPdfActions } from '../application/DocumentSubmissionFlow'
 import { isGeneratedApplication, submittedEvidencePacket } from '../application/evidenceApplication'
+import { documentNames } from '../application/submissionDocuments'
 import { caseDate, caseTimestamp, type ReliefCase } from './caseHistory'
 import { evidenceTitle, formInfo } from './customerCaseHistory'
 import { CaseFacts, HistoryButton, HistoryFacts, HistoryLayout, HistoryLink, HistoryNotice, historyCard, historyCopy, historySecondary, historySubheading } from './HistoryLayout'
@@ -34,8 +35,9 @@ export function SubmittedCompensationPdf({ api, detail, file }: { api: CustomerA
     return createApplicationPdf('compensation', packet)
   } : file ? () => api.download(detail.incidentId, file.evidenceFileId) : undefined
 
+  const filename = (packet ? undefined : file?.originalName) ?? `${documentNames.compensation}.pdf`
   return loadFile && <ReviewedPdfActions key={form?.formVersionId ?? file?.evidenceFileId}
-    procedure="compensation" previewOnly loadFile={loadFile} />
+    procedure="compensation" loadFile={loadFile} caseDocument={{ filename }} />
 }
 
 export function CustomerCaseMaterials({ item, detail, files, onFile, onForm, onBack, onRequests, upload, feedback }: {

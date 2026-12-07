@@ -6,6 +6,7 @@ import { customerApiMessage, type ApiEvidence, type ApiFormVersion, type ApiInci
 import { applicationTypes, procedureFor } from '@/customerApplication'
 import { useNavigation } from '@/navigation'
 import { NotFoundPage } from '@/screens/NotFoundPage'
+import { ReviewedPdfActions } from '../application/DocumentSubmissionFlow'
 import { CaseDetailScreen } from './CaseDetailScreen'
 import { CustomerCaseForm, CustomerCaseMaterials, CustomerEvidenceScreen, SubmittedCompensationPdf, isApplicationPdf, isCompensationPdf } from './CustomerCaseDocuments'
 import { CaseFacts, HistoryButton, HistoryFacts, HistoryLayout, HistoryLink, HistoryNotice, historyCard, historyCopy, historySecondary } from './HistoryLayout'
@@ -163,25 +164,6 @@ export default function CustomerCasesScreen({ api, initialIncident, onResume, bu
     retry()
   }
 
-  async function download(detail: ApiIncidentDetail, file: ApiEvidence) {
-    if (working) return
-    setWorking(true)
-    setError('')
-    try {
-      const blob = await api.download(detail.incidentId, file.evidenceFileId)
-      const url = URL.createObjectURL(blob)
-      const anchor = document.createElement('a')
-      anchor.href = url
-      anchor.download = file.originalName ?? evidenceTitle(file)
-      anchor.click()
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-    } catch (problem) {
-      setError(customerApiMessage(problem))
-    } finally {
-      setWorking(false)
-    }
-  }
-
   async function uploadAdditionalEvidence(detail: ApiIncidentDetail, file: File, documentType: string) {
     if (working || busy) return
     const types = detail.applications.filter(({ status }) => status !== 'DRAFT')
@@ -284,14 +266,13 @@ export default function CustomerCasesScreen({ api, initialIncident, onResume, bu
               continueLabel: pendingProcedure ? `${procedureNames[pendingProcedure]} 이어서 준비하기` : '작성 이어가기',
               documents: <>
                 {files.filter((file) => isApplicationPdf(file) && !isCompensationPdf(file) && file.mimeType === 'application/pdf').map((file) => (
-                  <section key={file.evidenceFileId} aria-label={`${evidenceTitle(file)} PDF`} className={`${historyCard} space-y-2`}>
-                    <h3 className="text-sm font-bold text-[#203b57]">{evidenceTitle(file)} PDF</h3>
-                    {file.documentType === 'RELIEF_APPLICATION' && file.originalName && <p className={historyCopy}>{file.originalName}</p>}
-                    <div className="grid grid-cols-2 gap-2">
-                      <button type="button" className={historySecondary} onClick={() => showEvidence(file)}>PDF 읽기</button>
-                      <button type="button" className={historySecondary} disabled={working} onClick={() => void download(detail, file)}>PDF 다운로드</button>
-                    </div>
-                  </section>
+                  <ReviewedPdfActions key={file.evidenceFileId} procedure="refund"
+                    loadFile={() => api.download(detail.incidentId, file.evidenceFileId)}
+                    caseDocument={{
+                      title: evidenceTitle(file),
+                      filename: file.originalName ?? `${evidenceTitle(file)}.pdf`,
+                      originalName: file.originalName ?? undefined,
+                    }} />
                 ))}
                 <SubmittedCompensationPdf key={detail.incidentId} api={api} detail={detail} file={files.find(isCompensationPdf)} />
               </>,
