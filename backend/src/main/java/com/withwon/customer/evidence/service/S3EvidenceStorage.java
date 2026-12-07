@@ -19,7 +19,6 @@ import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
-import java.util.UUID;
 
 @Component
 @ConditionalOnProperty(name = "withwon.evidence.storage", havingValue = "s3")
@@ -38,8 +37,8 @@ public class S3EvidenceStorage implements EvidenceStorage {
     }
 
     @Override
-    public StoredEvidence store(MultipartFile file) {
-        String storageKey = UUID.randomUUID().toString();
+    public StoredEvidence store(String folder, MultipartFile file) {
+        String storageKey = EvidenceStorage.newStorageKey(folder);
         try (InputStream input = file.getInputStream()) {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             DigestInputStream digestInput = new DigestInputStream(input, digest);

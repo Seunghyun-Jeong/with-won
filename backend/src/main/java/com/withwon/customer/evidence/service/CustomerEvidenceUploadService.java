@@ -137,7 +137,7 @@ public class CustomerEvidenceUploadService {
         }
         validate(normalizedDocumentType, file);
 
-        var stored = evidenceStorage.store(file);
+        var stored = evidenceStorage.store(incident.getIncidentNumber(), file);
         var evidenceFile = evidenceFileRepository.save(new EvidenceFile(
                 incident, normalizedDocumentType,
                 refundTarget, compensationTarget, amendment ? "AMENDMENT_PENDING" : "UPLOADED", "CUSTOMER"));

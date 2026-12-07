@@ -51,7 +51,7 @@ class S3EvidenceStorageTest {
     }
 
     @Test
-    void 저장하면_UUID_키로_버킷_루트에_올리고_해시와_크기를_돌려준다() throws Exception {
+    void 저장하면_사건번호_폴더_아래_UUID_키로_올리고_해시와_크기를_돌려준다() throws Exception {
         ArgumentCaptor<PutObjectRequest> request = ArgumentCaptor.forClass(PutObjectRequest.class);
         ArgumentCaptor<RequestBody> body = ArgumentCaptor.forClass(RequestBody.class);
         byte[][] uploaded = new byte[1][];
@@ -61,16 +61,24 @@ class S3EvidenceStorageTest {
             return null;
         });
 
-        var stored = storage.store(new MockMultipartFile("file", "a.pdf", "application/pdf", BODY));
+        var stored = storage.store("INC-PC34", new MockMultipartFile("file", "a.pdf", "application/pdf", BODY));
 
         assertEquals(BUCKET, request.getValue().bucket());
         assertEquals(stored.storageKey(), request.getValue().key());
-        assertTrue(stored.storageKey().matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"));
+        assertTrue(stored.storageKey().matches("INC-PC34/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"));
         assertEquals("application/pdf", request.getValue().contentType());
         assertEquals(BODY.length, body.getValue().optionalContentLength().orElseThrow());
         assertArrayEquals(BODY, uploaded[0]);
         assertEquals(BODY.length, stored.sizeBytes());
         assertEquals(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(BODY)), stored.sha256());
+    }
+
+    @Test
+    void 안전하지_않은_폴더_값이면_올리지_않고_예외를_던진다() {
+        var file = new MockMultipartFile("file", "a.pdf", "application/pdf", BODY);
+
+        assertThrows(IllegalArgumentException.class, () -> storage.store("../x", file));
+        org.mockito.Mockito.verifyNoInteractions(s3);
     }
 
     @Test
