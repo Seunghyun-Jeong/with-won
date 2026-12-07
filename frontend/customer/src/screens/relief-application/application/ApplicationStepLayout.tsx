@@ -13,6 +13,7 @@ type ApplicationStepLayoutProps = {
   title: string
   footer: ReactNode
   onBack?: () => void
+  backDisabled?: boolean
   onExit?: () => void
   children: ReactNode
 }
@@ -24,6 +25,7 @@ export function ApplicationStepLayout({
   title,
   footer,
   onBack,
+  backDisabled,
   onExit,
   children,
 }: ApplicationStepLayoutProps) {
@@ -44,6 +46,7 @@ export function ApplicationStepLayout({
       variant="menu"
       mainRef={content}
       onBack={onBack}
+      backDisabled={backDisabled}
       hideScrollbar={completed}
       backIcon={
         completed ? (

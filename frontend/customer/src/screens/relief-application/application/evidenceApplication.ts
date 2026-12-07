@@ -1,4 +1,4 @@
-import { selectedTransactions, type Draft, type Transaction } from '@/application'
+import { selectedTransactions, type Draft, type Procedure, type Transaction } from '@/application'
 import type { ApplicationConfig, CustomerApi, DraftRequest, EvidenceApplication, EvidenceTransfer, ReliefForm } from '@/customerApi'
 import { awarenessDateLabel, awarenessTimeLabel } from './applicationDates'
 import { documentNames, questionnaireAnswers, questionnaireQuestions, type SnapshotSection, type TestPackage } from './submissionDocuments'
@@ -7,6 +7,13 @@ export const isGeneratedApplication = (name: string | null) => /^(피해구제�
 export const evidenceUploadStep = 6
 export const evidenceQuestionnaireStep = 8
 export const evidenceReviewStep = 9
+
+export function evidenceApplicationSteps(procedures: readonly Procedure[]) {
+  const questionnaire = evidenceUploadStep + 1
+  const review = questionnaire + (procedures.includes('compensation') ? 1 : 0)
+  return { questionnaire, review, totalSteps: review + 1 }
+}
+
 export type EvidenceQuestion = typeof questionnaireQuestions[number][0]
 export type EvidenceAnswer = keyof typeof questionnaireAnswers
 export type EvidenceQuestionnaire = Partial<Record<EvidenceQuestion, EvidenceAnswer>>

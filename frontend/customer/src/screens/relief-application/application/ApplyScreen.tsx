@@ -16,7 +16,7 @@ import { ApplicationPrivacyConsentScreen } from './ApplicationPrivacyConsentScre
 import { ApplicationStepLayout, applicationButton } from './ApplicationStepLayout'
 import { DocumentSubmissionFlow } from './DocumentSubmissionFlow'
 import { EvidenceApplicationFlow } from './EvidenceApplicationFlow'
-import { evidenceUploadStep } from './evidenceApplication'
+import { evidenceApplicationSteps, evidenceUploadStep } from './evidenceApplication'
 import { FieldInput } from './DocumentForm'
 import { ApplicationDatePicker } from './ApplicationDatePicker'
 import {
@@ -135,6 +135,7 @@ export function ApplyScreen({
   const [historyError, setHistoryError] = useState(false)
   const [historyAttempt, setHistoryAttempt] = useState(0)
   const { step } = draft
+  const evidenceIntake = Boolean(api && (draft.evidenceIntake ?? !draft.remote))
   useEffect(() => {
     if (!api || step !== 7) return
     const controller = new AbortController()
@@ -467,6 +468,7 @@ export function ApplyScreen({
         accepted={draft.privacyConsent}
         config={config}
         procedures={draft.procedures}
+        evidenceIntake={evidenceIntake}
         busy={busy}
         locked={Boolean(draft.remote)}
         onContinue={onConsent ?? (() => update({ privacyConsent: true, step: Math.max(3, step) }))}
@@ -489,6 +491,7 @@ export function ApplyScreen({
   return (
     <ApplicationStepLayout
       step={step}
+      totalSteps={evidenceIntake ? evidenceApplicationSteps(draft.procedures).totalSteps : undefined}
       title={titles[step - 3]}
       onBack={back}
       onExit={() => setModal('exit')}

@@ -8,7 +8,7 @@ import { ScreenLayout } from './components/ScreenLayout'
 import { button } from './components/ui'
 import { customerApi, customerApiMessage, type ApiAccount, type ApiIncident, type ApplicationConfig } from './customerApi'
 import { applicationTypes, draftRequest, latestDraftForm, ledgerTransactions, procedureFor, restoreServerDraft, syncDraftEvidence } from './customerApplication'
-import { evidenceDraftRequest, uploadEvidenceApplicationPdf, waitForEvidencePrecheck } from './screens/relief-application/application/evidenceApplication'
+import { evidenceApplicationSteps, evidenceDraftRequest, uploadEvidenceApplicationPdf, waitForEvidencePrecheck } from './screens/relief-application/application/evidenceApplication'
 import { defaultCustomerContact, readCustomerContact, type CustomerContact } from './customerProfile'
 import { useCustomerSession } from './customerSession'
 import { NavigationContext, type ModalId, type ScreenId } from './navigation'
@@ -415,8 +415,7 @@ function Workspace() {
       setAccounts(ledger)
       setServerContact(details)
       update(restored)
-      if (screen !== 'applicationStart') setHistory((h) => [...h, screen])
-      setScreen('apply')
+      go('apply')
     })
   }
 
@@ -427,8 +426,7 @@ function Workspace() {
     }
     if (!savedDraft) return
     update(savedDraft)
-    if (screen === 'applicationStart') setScreen('apply')
-    else go('apply')
+    go('apply')
   }
   const exitApplication = () => {
     const startIndex = history.lastIndexOf('reliefSubmission')
@@ -554,6 +552,7 @@ function Workspace() {
 
   function renderScreen() {
     if (!session && !publicScreens.has(screen)) return null
+    const newApplicationTotal = api ? evidenceApplicationSteps(applicationProcedures).totalSteps : undefined
     switch (screen) {
       case 'login':
         return <CustomerLoginScreen checking={checking} onLogin={signIn} />
@@ -612,7 +611,7 @@ function Workspace() {
           </ScreenLayout>
         }
         if (screen === 'applicationStart' && !(api ? entry?.draft : savedDraft))
-          return <ApplicationEligibilityScreen start={start} />
+          return <ApplicationEligibilityScreen start={start} totalSteps={newApplicationTotal} />
         return (
           <ReliefApplicationStartScreen
             start={() => go('applicationStart')}
@@ -620,7 +619,7 @@ function Workspace() {
           />
         )
       case 'applicationEligibility':
-        return <ApplicationEligibilityScreen start={start} />
+        return <ApplicationEligibilityScreen start={start} totalSteps={newApplicationTotal} />
       case 'notifications':
         return api && <Suspense fallback={<div role="status" className="p-5">알림을 불러오고 있어요.</div>}>
           <CustomerNotificationsScreen api={api} onIncident={(id) => {
@@ -666,6 +665,7 @@ function Workspace() {
       case 'complete':
         return latestResult && (
           <ApplicationCompleteScreen submission={latestResult} {...submissionOptions(latestResult)} onBack={exitApplication}
+            totalSteps={draft.evidenceIntake ? evidenceApplicationSteps(draft.procedures).totalSteps : undefined}
             onViewDocuments={draft.evidenceIntake && latestResult.incidentId ? () => {
               go('submissionHistory')
               setOpenIncident(latestResult.incidentId)
@@ -711,7 +711,7 @@ function Workspace() {
         exitApplication={exitApplication}
         onLogout={signOut}
         onResumeDraft={resumeApplication}
-        onStartNew={() => setScreen('applicationEligibility')}
+        onStartNew={() => go('applicationEligibility')}
       />
     </NavigationContext.Provider>
   )
