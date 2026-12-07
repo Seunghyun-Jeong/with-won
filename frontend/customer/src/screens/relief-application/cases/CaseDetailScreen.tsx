@@ -16,7 +16,7 @@ import {
   type ReliefCase,
 } from './caseHistory'
 import { CaseFacts, HistoryNotice } from './HistoryLayout'
-import { customerProcedureNames, customerProcedureSteps, procedureStatusLabel } from './customerCaseHistory'
+import { customerProcedureNames, customerProcedureSteps, customerStepPosition, procedureStatusLabel } from './customerCaseHistory'
 
 type TrackPoint = { index: number; label: string; detail: string; attention?: boolean; endedEarly?: boolean }
 const refundSteps = [
@@ -43,6 +43,7 @@ const customerStateDetails: Record<string, string> = {
   AWAITING_SUPPLEMENT: '요청한 서류를 확인한 뒤 심사를 이어갈게요.',
   FSS_SUBMITTED: '금융감독원에 피해구제 자료를 제출했어요.',
   REFUND_CONFIRMED: '환급금이 확정됐어요. 지급이 확인되면 환급 완료로 표시돼요.',
+  BRANCH_PAID: '영업점에서 환급금을 지급했어요. 담당자가 지급 내역을 확인하면 환급 완료로 표시돼요.',
   REFUNDED: '환급금 지급이 확인되어 환급 절차가 종료됐어요.',
   APPROVED: '자율배상이 승인됐어요.',
   PAYOUT_PENDING: '배상금 입금을 기다리고 있어요.',
@@ -55,7 +56,7 @@ function customerTrackPoint(procedure: Procedure, status: string): TrackPoint {
   if (status === 'RECEIVED') return beforeReview
   const endedEarly = status === 'REJECTED' || status === 'WITHDRAWN'
   return {
-    index: customerProcedureSteps[procedure].indexOf(status === 'AWAITING_SUPPLEMENT' ? 'REVIEW' : status),
+    index: customerProcedureSteps[procedure].indexOf(customerStepPosition(status)),
     label: procedureStatusLabel(status),
     detail: customerStateDetails[status] ?? '현재 신청 상태를 확인하고 있어요.',
     attention: status === 'AWAITING_SUPPLEMENT' || endedEarly,
