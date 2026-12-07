@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  calculateCompensation, conflictMessage, decideApplication, EmployeeApiError, errorState, getCompensationCheckItems, getEmployeeIncident,
+  calculateCompensation, completeCompensationPayout, conflictMessage, decideApplication, EmployeeApiError, errorState, getCompensationCheckItems, getEmployeeIncident,
+  queueCompensationPayout,
   getTransactionReviewData, saveCompensationReview,
   type CheckItemLine, type CheckStatus, type CompensationCalculation, type ConfirmedTransaction, type DecisionResponse,
   type IncidentSummary, type TransactionReviewData,
@@ -51,7 +52,7 @@ export function CompensationConfirm({ incidentId }: { incidentId: string }) {
   const [reloadKey, setReloadKey] = useState(0);
   const [message, setMessage] = useState("");
   // 어떤 작업 중인지 구분해 그 작업의 버튼에만 진행 중 문구를 보인다.
-  const [working, setWorking] = useState<"checks" | "calculate" | "decide">();
+  const [working, setWorking] = useState<"checks" | "calculate" | "decide" | "payout">();
   const busy = working !== undefined;
 
   const [edits, setEdits] = useState<Record<string, CheckStatus>>({});
@@ -107,7 +108,7 @@ export function CompensationConfirm({ incidentId }: { incidentId: string }) {
 
   const { confirmedTransactions } = review;
   const closed = compensationClosedStatuses.includes(application.status);
-  const locked = closed || application.status === "DRAFT";
+  const locked = application.status !== "REVIEW";
   const baseOf = (line: CheckItemLine) => line.employeeStatus ?? line.suggestedStatus;
   const statusOf = (line: CheckItemLine) => edits[lineKey(line)] ?? baseOf(line);
   const dirty = Object.keys(edits).length > 0;
@@ -208,6 +209,26 @@ export function CompensationConfirm({ incidentId }: { incidentId: string }) {
       }));
       setMessage(`${decisionLabels[decisionType]} 결정을 저장했습니다.`);
       setReviewing(false);
+      reload();
+    } catch (error) {
+      fail(error);
+    } finally {
+      setWorking(undefined);
+    }
+  }
+
+  async function advancePayout() {
+    if (!incident || !application) return;
+    setWorking("payout");
+    setMessage("");
+    try {
+      if (application.status === "APPROVED") {
+        await queueCompensationPayout(application.applicationId, incident.version);
+        setMessage("배상 대기로 변경했습니다.");
+      } else if (application.status === "PAYOUT_PENDING") {
+        await completeCompensationPayout(application.applicationId, incident.version);
+        setMessage("모의 입금을 완료했습니다.");
+      }
       reload();
     } catch (error) {
       fail(error);
@@ -353,7 +374,7 @@ export function CompensationConfirm({ incidentId }: { incidentId: string }) {
         <span className={css.count}>{publicReason.length} / {maxReasonLength}</span>
       </label>
       {reviewing ? <div className={css.confirmBox}>
-        <p>{decisionType === "APPROVE" ? "결정이 기록되면 배상액이 고객 계좌로 입금되고 자율배상 절차가 종료됩니다." : "결정이 기록되면 자율배상 절차가 종료됩니다."}</p>
+        <p>{decisionType === "APPROVE" ? "승인 뒤 배상 대기와 모의 입금을 순서대로 진행합니다." : "반려 결정이 기록되면 자율배상 절차가 종료됩니다."}</p>
         <p>결정 유형: {decisionLabels[decisionType]}</p>
         {decisionType === "APPROVE" && calculation && <p>배상액: {formatWon(calculation.compensationAmount)}</p>}
         <p>판단 사유: {reason}</p>
@@ -372,9 +393,15 @@ export function CompensationConfirm({ incidentId }: { incidentId: string }) {
       <h2>결정 결과</h2>
       <div className={css.summary}>
         <InfoCard label="신청 상태" description={applicationStatusLabel(application.status) ?? application.status} />
-        {decision && <InfoCard label="사건 상태" description={decision.incidentStatus === "CLOSED" ? "종결" : "진행 중"} />}
+        <InfoCard label="사건 상태" description={incident.incident.status === "CLOSED" ? "종결" : "진행 중"} />
         {decision?.compensationAmount != null && <InfoCard label="배상액" description={formatWon(decision.compensationAmount)} />}
       </div>
+      {(application.status === "APPROVED" || application.status === "PAYOUT_PENDING") &&
+        <div className={styles.actions}>
+          <button className={styles.primary} type="button" disabled={busy} onClick={advancePayout}>
+            {working === "payout" ? "처리하는 중" : application.status === "APPROVED" ? "배상 대기 등록" : "모의 지급 실행"}
+          </button>
+        </div>}
     </section>}
 
     <div className={styles.actions}>{back}</div>

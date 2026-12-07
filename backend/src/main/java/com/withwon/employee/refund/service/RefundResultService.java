@@ -9,6 +9,7 @@ import com.withwon.domain.refund.RefundCompletionService;
 import com.withwon.domain.refund.RefundResultRecord;
 import com.withwon.domain.refund.RefundResultRecordRepository;
 import com.withwon.domain.review.ReviewRequestInvalidException;
+import com.withwon.domain.review.ReviewStateConflictException;
 import com.withwon.domain.transaction.OutgoingTransactionProjection;
 import com.withwon.domain.transaction.TransactionRepository;
 import com.withwon.employee.refund.controller.RefundResultItem;
@@ -26,13 +27,13 @@ import org.springframework.transaction.annotation.Transactional;
  * 사기 계좌별 모의 환급 결과 등록(EMP-27, 직원-37). 전달된 계좌만 upsert하고 미전달 계좌는 그대로 둔다("부분 등록").
  * "필요한 계좌"는 이 사건에서 확정된(CONFIRMED) 출금 거래들의 받는 계좌(counterparty) 집합이다 — 환급·자율배상 양쪽이 같은 집합을 본다("동시 신청에 적용").
  * 계좌별 피해액(확정 거래 합)을 넘는 환급액은 막는다. 환급 신청 절차가 반려·철회로 끝났으면 입력값과 상관없이 0으로 등록한다(직원-37).
- * compensationStatus는 지금은 COMPENSATION 신청 절차의 현재 상태를 그대로 보여주기만 한다 —
- * 전체 등록 후 상태 전이는 직원-44 상태 머신이 따로 구현될 때 이어붙인다.
+ * 금감원 결정 수신 뒤에만 기록할 수 있다. 기록은 환급 신청 상태를 바꾸지 않는다.
  */
 @Service
 public class RefundResultService {
 
     private static final String APPLICATION_TYPE_COMPENSATION = "COMPENSATION";
+    private static final String APPLICATION_TYPE_REFUND = "REFUND";
 
     private final EmployeeIncidentAccessService access;
     private final TransactionRepository transactions;
@@ -58,6 +59,25 @@ public class RefundResultService {
         em.refresh(incident, LockModeType.PESSIMISTIC_WRITE);
         if (!incident.getVersion().equals(request.version())) {
             throw new IncidentVersionConflictException();
+        }
+        if ("CLOSED".equals(incident.getStatus())) {
+            throw new ReviewStateConflictException("종결된 사건의 환급 결과는 변경할 수 없습니다.");
+        }
+        List<Application> incidentApplications = applications.findAllByIncident_IdOrderByIdAsc(incidentId);
+        Application refundApplication = incidentApplications.stream()
+                .filter(application -> APPLICATION_TYPE_REFUND.equals(application.getApplicationType()))
+                .findFirst().orElse(null);
+        if (refundApplication != null && "REFUNDED".equals(refundApplication.getStatus())) {
+            throw new ReviewStateConflictException("환급 완료 후에는 환급 결과를 변경할 수 없습니다.");
+        }
+        // 금감원 결과를 받은 뒤 외부 금액 자료를 기록할 수 있지만, 등록 행위 자체는 신청 상태를 변경하지 않는다.
+        if (refundApplication != null && !List.of("REFUND_CONFIRMED", "REJECTED", "WITHDRAWN")
+                .contains(refundApplication.getStatus())) {
+            throw new ReviewStateConflictException("금감원 환급 결정 결과를 받은 뒤에 환급 결과를 등록할 수 있습니다.");
+        }
+        if (incidentApplications.stream().anyMatch(application -> APPLICATION_TYPE_COMPENSATION.equals(application.getApplicationType())
+                && List.of("APPROVED", "PAYOUT_PENDING", "COMPLETED").contains(application.getStatus()))) {
+            throw new ReviewStateConflictException("배상 승인 이후에는 환급 결과를 변경할 수 없습니다.");
         }
 
         List<OutgoingTransactionProjection> confirmed = transactions.findConfirmed(incidentId);
@@ -96,7 +116,7 @@ public class RefundResultService {
         // completed는 개수가 아니라 계좌 자체가 다 등록됐는지로 판단한다(RefundCompletionService). 개수만 보면 같은
         // 계좌를 중복 등록했을 때 다른 계좌가 빠져도 완료로 잘못 판정할 수 있다.
         boolean completed = refundCompletion.isCompleted(incidentId);
-        String compensationStatus = applications.findAllByIncident_IdOrderByIdAsc(incidentId).stream()
+        String compensationStatus = incidentApplications.stream()
                 .filter(application -> APPLICATION_TYPE_COMPENSATION.equals(application.getApplicationType()))
                 .map(Application::getStatus)
                 .findFirst()

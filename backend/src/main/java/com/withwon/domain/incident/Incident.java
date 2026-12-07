@@ -161,4 +161,11 @@ public class Incident {
         this.status = "CLOSED";
         this.closedAt = closedAt;
     }
+
+    public void reopen() {
+        if ("CLOSED".equals(status)) {
+            this.status = "RECEIVED";
+            this.closedAt = null;
+        }
+    }
 }

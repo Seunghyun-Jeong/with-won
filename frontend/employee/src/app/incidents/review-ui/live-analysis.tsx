@@ -97,7 +97,7 @@ export function LiveAnalysis({ incidentId, screen }: { incidentId: string; scree
       </>}
       <div className={styles.actions}><ActionLink href={analysisHref(incidentId, "reanalysis")}>AI 재분석</ActionLink>
         <ActionLink href={analysisHref(incidentId, "approval")}>근거 검토·승인</ActionLink>
-        <ActionLink href={analysisHref(incidentId, "history")}>AI 분석 변경 이력</ActionLink><ActionLink href={analysisHref(incidentId, "timeline")}>사건 타임라인</ActionLink></div>
+        <ActionLink href={analysisHref(incidentId, "history")}>AI 분석 변경 이력</ActionLink><ActionLink href={`/incidents/${encodeURIComponent(incidentId)}#analysis-timeline`}>사건 타임라인</ActionLink></div>
     </> : supported ? !error && <p role="status">분석 정보를 불러오는 중입니다.</p> :
       <p>현재 사건의 이 화면에 표시할 검토 자료가 없습니다.</p>}
   </main>;

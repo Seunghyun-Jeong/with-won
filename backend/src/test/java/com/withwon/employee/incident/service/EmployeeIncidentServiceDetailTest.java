@@ -12,6 +12,7 @@ import com.withwon.domain.ai.AiAnalysisVersionRepository;
 import com.withwon.domain.amendment.AmendmentRequestRepository;
 import com.withwon.domain.application.ApplicationFormVersionRepository;
 import com.withwon.domain.application.ApplicationRepository;
+import com.withwon.domain.assignment.StatusHistoryRepository;
 import com.withwon.domain.audit.AuditLogRepository;
 import com.withwon.domain.customer.Customer;
 import com.withwon.domain.employee.Employee;
@@ -52,6 +53,8 @@ class EmployeeIncidentServiceDetailTest {
     private SupplementResponseRepository supplementResponses;
     private EvidenceVersionRepository evidenceVersions;
     private DecisionRepository decisions;
+    private ApplicationRepository applications;
+    private StatusHistoryRepository histories;
     private Incident incident;
     private Employee assignee;
     private EmployeeIncidentService service;
@@ -64,13 +67,16 @@ class EmployeeIncidentServiceDetailTest {
         supplementResponses = mock(SupplementResponseRepository.class);
         evidenceVersions = mock(EvidenceVersionRepository.class);
         decisions = mock(DecisionRepository.class);
+        applications = mock(ApplicationRepository.class);
+        histories = mock(StatusHistoryRepository.class);
         service = new EmployeeIncidentService(mock(EmployeeRepository.class), incidents,
-                mock(ApplicationRepository.class), supplementRequests,
+                applications, supplementRequests,
                 mock(AmendmentRequestRepository.class), mock(ApplicationFormVersionRepository.class),
                 mock(ApplicationReviewRepository.class), mock(AiAnalysisVersionRepository.class),
                 mock(RefundResultRecordRepository.class), mock(AuditLogRepository.class),
                 transactions, mock(AnalysisQueryService.class),
                 supplementResponses, evidenceVersions, decisions,
+                histories,
                 new com.fasterxml.jackson.databind.ObjectMapper());
         incident = mock(Incident.class);
         assignee = mock(Employee.class);
@@ -128,6 +134,19 @@ class EmployeeIncidentServiceDetailTest {
 
         verify(transactions, never()).findSelectedOutgoing(any());
         verify(transactions, never()).findConfirmed(any());
+    }
+
+    @Test
+    void 영업점_통지_이력을_환급_상세에_표시한다() {
+        when(assignee.getId()).thenReturn(ME);
+        Application refund = mock(Application.class);
+        when(refund.getId()).thenReturn(12L);
+        when(refund.getApplicationType()).thenReturn("REFUND");
+        when(refund.getStatus()).thenReturn("REFUND_CONFIRMED");
+        when(applications.findAllByIncident_IdOrderByIdAsc(INCIDENT_ID)).thenReturn(List.of(refund));
+        when(histories.existsByApplicationIdAndEventType(12L, "REFUND_BRANCH_NOTICE")).thenReturn(true);
+
+        assertThat(detail().refundBranchNotified()).isTrue();
     }
 
     private SupplementRequest supplementRequest(long id, String requiredItems) {

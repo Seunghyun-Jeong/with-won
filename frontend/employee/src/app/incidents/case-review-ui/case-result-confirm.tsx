@@ -21,8 +21,6 @@ import css from "./case-review.module.css";
 const decisionLabels: Record<string, string> = { SUBMIT_TO_FSS: "금감원 제출", APPROVE: "승인", REJECT: "반려" };
 // 모르는 값은 코드를 그대로 보여 줘 데이터 불일치가 드러나게 한다.
 const decisionLabel = (decisionType: string) => decisionLabels[decisionType] ?? decisionType;
-// 백엔드 Application.isTerminal과 같은 기준이다. 사건은 모든 신청 절차가 끝나면 종결된다.
-const finishedStatuses = ["FSS_SUBMITTED", "REJECTED", "WITHDRAWN", "COMPLETED"];
 const outcomeInclude: IncidentInclude[] = ["DECISIONS"];
 const historyInclude: IncidentInclude[] = ["NOTES", "SUPPLEMENTS", "DECISIONS"];
 
@@ -74,7 +72,7 @@ export function CaseOutcomeConfirm({ incidentId }: { incidentId: string }) {
 
   const { applications, decisions = [] } = incident;
   const closed = incident.incident.status === "CLOSED";
-  const unfinished = applications.filter(({ status }) => !finishedStatuses.includes(status));
+  const unfinished = applications.filter(({ terminal }) => !terminal);
   // 같은 신청의 결정은 versionNo 내림차순으로 오므로 처음 만나는 것이 최신이다.
   const latestOf = (applicationId: number) => decisions.find((decision) => decision.applicationId === applicationId);
 
@@ -174,8 +172,7 @@ export function CaseHistoryConfirm({ incidentId }: { incidentId: string }) {
   return <main className={`${styles.main} ${css.wide}`}>
     <WorkspaceTitle trail="처리 이력" title="사건별 업무 처리 이력"
       description="사건 접수부터 보완, 심사 결정, 종결까지 처리 결과를 확인합니다.">
-      <MoreActions><TextLink href={caseReviewHref(incidentId, "report")}>통합 사건 보고서</TextLink>
-        <TextLink href={detailHref(incidentId)}>사건 상세</TextLink>
+      <MoreActions><TextLink href={detailHref(incidentId)}>사건 상세</TextLink>
         <TextLink href={caseReviewHref(incidentId, "outcome")}>결과 통지·종결</TextLink>
         <TextLink href={supplementHref(incidentId, "history")}>보완 요청 상세 이력</TextLink>
       </MoreActions>

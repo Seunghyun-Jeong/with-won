@@ -84,7 +84,7 @@ public class CompensationCalculationService {
                 .stream().collect(Collectors.toMap(r -> r.getFraudBankCode() + "/" + r.getFraudAccountNumber(), r -> r, (a, b) -> a));
         boolean refundEnded = refundCompletion.isRefundRejectedOrWithdrawn(incident.getId());
         if (!byAccount.isEmpty() && !refundCompletion.isSatisfied(incident.getId())) {
-            throw new ReviewRequestInvalidException("환급 결과가 모두 등록되지 않아 배상액을 계산할 수 없습니다.");
+            throw new ReviewRequestInvalidException("계좌별 환급액 자료가 확인되지 않아 배상액을 계산할 수 없습니다.");
         }
 
         Map<String, CompJudgeService.Status> latest = CompensationCheckResults.latest(history, incident.getId());

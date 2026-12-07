@@ -1,6 +1,7 @@
+import { Suspense } from "react";
 import { EmployeeShell } from "./employee-shell";
-import IncidentList from "./incident-list";
+import { IncidentDashboard } from "./incidents/dashboard/incident-dashboard";
 
 export default function Home() {
-  return <EmployeeShell><IncidentList view="all" /></EmployeeShell>;
+  return <EmployeeShell><Suspense><IncidentDashboard /></Suspense></EmployeeShell>;
 }

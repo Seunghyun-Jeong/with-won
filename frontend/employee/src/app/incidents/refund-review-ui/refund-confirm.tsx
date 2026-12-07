@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { damageReviewHref } from "../../damage-review-routes";
 import {
-  conflictMessage, decideApplication, EmployeeApiError, errorState, getEmployeeIncident, getTransactionReviewData, saveRefundResults,
+  completeRefund, conflictMessage, decideApplication, EmployeeApiError, errorState, getEmployeeIncident, getTransactionReviewData, saveRefundResults,
   type ConfirmedTransaction, type IncidentSummary, type RefundDecisionType, type TransactionReviewData,
 } from "../../employee-service";
 import { applicationStatusLabel, refundAfterSubmissionStatuses, refundClosedStatuses } from "../../incident-data";
@@ -102,11 +102,15 @@ export function RefundConfirm({ incidentId }: { incidentId: string }) {
   const noConfirmed = confirmedTransactions.length === 0;
   const afterSubmission = refundAfterSubmissionStatuses.includes(application.status);
   const closed = refundClosedStatuses.includes(application.status);
-  const canDecide = !afterSubmission && !closed && application.status !== "DRAFT";
+  const canDecide = application.status === "REVIEW";
   const effectiveType = noConfirmed ? "REJECT" : decisionType;
   const publicReason = editedPublicReason ?? defaultPublicReasons[effectiveType];
   const accounts = groupAccounts(confirmedTransactions);
   const registered = incident.refund ?? [];
+  const compensationStatus = incident.applications?.find(({ applicationType }) => applicationType === "COMPENSATION")?.status;
+  // 영업점 지급 결과를 받은 뒤에도 담당자가 절차를 종료하기 전까지는 환급 결과를 확인할 수 있다.
+  const canEditResults = (application.status === "BRANCH_PAID" || application.status === "REFUND_CONFIRMED")
+    && !["APPROVED", "PAYOUT_PENDING", "COMPLETED"].includes(compensationStatus ?? "");
   const registeredOf = ({ bank, account }: Account) => registered.find((row) => row.fraudBankCode === bank && row.fraudAccountNumber === account);
   const inputOf = (item: Account): Input => {
     const saved = registeredOf(item);
@@ -181,6 +185,21 @@ export function RefundConfirm({ incidentId }: { incidentId: string }) {
     }
   }
 
+  async function finishRefund() {
+    if (!incident) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      await completeRefund(incidentId, incident.version);
+      setMessage("환급 절차를 종료했습니다.");
+      reload();
+    } catch (error) {
+      fail(error);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function setInput(item: Account, change: Partial<Input>) {
     setInputs((previous) => ({ ...previous, [item.key]: { ...inputOf(item), ...change } }));
   }
@@ -231,7 +250,7 @@ export function RefundConfirm({ incidentId }: { incidentId: string }) {
         <span className={css.count}>{publicReason.length} / {maxReasonLength}</span>
       </label>
       {reviewing ? <div className={css.confirmBox}>
-        <p>결정이 기록되면 환급 절차가 종료됩니다.</p>
+        <p>금감원 제출 뒤 계좌별 환급 결과와 실제 환급 여부를 확인합니다.</p>
         <p>결정 유형: {decisionLabels[effectiveType]}</p>
         <p>판단 사유: {reason}</p>
         <div className={styles.actions}>
@@ -263,18 +282,20 @@ export function RefundConfirm({ incidentId }: { incidentId: string }) {
             <td>{item.account}{registeredOf(item) && <b> 등록됨</b>}</td>
             <td className={css.amount}>{formatWon(item.damage)}</td>
             <td><input className={css.input} type="number" min={0} step={1} aria-label={`${label} 환급액`} value={input.amount}
-              disabled={busy} onChange={(event) => setInput(item, { amount: event.target.value })} />
+              disabled={busy || !canEditResults} onChange={(event) => setInput(item, { amount: event.target.value })} />
               {error && <p className={css.error} role="alert">{error}</p>}</td>
             <td><input className={css.input} type="date" aria-label={`${label} 통지일`} value={input.date}
-              disabled={busy} onChange={(event) => setInput(item, { date: event.target.value })} /></td>
+              disabled={busy || !canEditResults} onChange={(event) => setInput(item, { date: event.target.value })} /></td>
           </tr>;
         })}</tbody>
       </table>
       <p className={css.note}>환급액과 통지일을 모두 입력한 계좌만 저장합니다.</p>
       <div className={styles.actions}>
-        <button className={styles.primary} type="button" disabled={busy} onClick={saveResults}>
+        {canEditResults && <button className={styles.primary} type="button" disabled={busy} onClick={saveResults}>
           {busy ? "저장하는 중" : "환급 결과 저장"}
-        </button>
+        </button>}
+        {application.status === "BRANCH_PAID" &&
+          <button className={styles.primary} type="button" disabled={busy} onClick={finishRefund}>절차 종료</button>}
       </div>
     </section>}
     {closed && <p>환급이 반려·철회되어 환급금은 0원으로 봅니다.</p>}

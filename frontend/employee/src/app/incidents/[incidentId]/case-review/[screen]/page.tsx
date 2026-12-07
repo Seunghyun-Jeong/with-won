@@ -5,10 +5,7 @@ import { supplementHref } from "../../../../supplement-routes";
 import { CaseHistory, CaseOutcome, SupplementHistory } from "../../../case-review-ui/case-outcome";
 import { CaseHistoryConfirm, CaseOutcomeConfirm } from "../../../case-review-ui/case-result-confirm";
 import { completedCases } from "../../../case-review-ui/completed-cases-data";
-import { ReportEditConfirm, ReportVersionsConfirm } from "../../../case-review-ui/report-confirm";
-import { ReportEditor, ReportVersions } from "../../../case-review-ui/report-editor";
 import { WorkUnavailable } from "../../../case-review-ui/work-unavailable";
-import { IncidentDetail } from "../../incident-detail";
 
 export default async function CaseReviewPage({ params, searchParams }: PageProps<"/incidents/[incidentId]/case-review/[screen]">) {
   const [{ incidentId, screen }, { count }] = await Promise.all([params, searchParams]);
@@ -21,10 +18,6 @@ export default async function CaseReviewPage({ params, searchParams }: PageProps
         return <CaseHistoryConfirm incidentId={incidentId} />;
       case "supplements":
         redirect(supplementHref(incidentId, "history"));
-      case "report":
-        return <IncidentDetail incidentId={incidentId} reviewBackground reportVersions={<ReportVersionsConfirm incidentId={incidentId} />} />;
-      case "report-edit":
-        return <ReportEditConfirm incidentId={incidentId} />;
     }
   }
   const sample = completedCases.find(({ id }) => id === incidentId);
@@ -43,9 +36,5 @@ export default async function CaseReviewPage({ params, searchParams }: PageProps
       return <CaseHistory incidentId={incidentId} one={one} />;
     case "supplements":
       return <SupplementHistory incidentId={incidentId} one={one} />;
-    case "report":
-      return <IncidentDetail incidentId={incidentId} reviewBackground reportVersions={<ReportVersions incidentId={incidentId} />} />;
-    case "report-edit":
-      return <ReportEditor incidentId={incidentId} />;
   }
 }

@@ -78,7 +78,7 @@ export function CompletedList() {
           <td>{shortDate(row.deadline)}</td><td>{row.amount}</td>
           <td><span data-status={row.refund} className={css.outcomePill}><Pill value={row.refund} /></span></td>
           <td><span data-status={row.compensation} className={css.outcomePill}><Pill value={row.compensation} /></span></td>
-          <td>{row.canViewReport ? <Link className={styles.primary} href={caseReviewHref(row.id, "report")}>보고서 보기</Link> :
+          <td>{row.canViewReport ? <Link className={styles.primary} href={caseReviewHref(row.id, "outcome")}>처리 결과 보기</Link> :
             <Link className={styles.button} href={completedAccessRequestHref(row.id)}>열람 권한 요청</Link>}</td>
         </tr>
       ))}

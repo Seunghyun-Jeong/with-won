@@ -17,8 +17,18 @@ public record EmployeeIncidentListItemResponse(
         AnalysisStatus analysisStatus,
         LocalDateTime submittedAt,
         BigDecimal damageAmount,
-        List<ApplicationStatus> applications
+        List<ApplicationStatus> applications,
+        // 목록은 미배정 사건에도 보이므로 첫 글자만 남긴 이름만 준다(직원-14 최소 정보, 직원-46).
+        String customerMaskedName
 ) {
+    static String maskName(String name) {
+        if (name == null || name.isBlank()) return null;
+        String trimmed = name.strip();
+        int first = trimmed.offsetByCodePoints(0, 1);
+        int rest = Math.max(trimmed.codePointCount(first, trimmed.length()), 1);
+        return trimmed.substring(0, first) + "○".repeat(rest);
+    }
+
 
     public record ApplicationStatus(String applicationType, String status) {
 
@@ -41,6 +51,7 @@ public record EmployeeIncidentListItemResponse(
                 analysisStatus,
                 incident.getSubmittedAt(),
                 damageAmount,
-                applications.stream().map(ApplicationStatus::from).toList());
+                applications.stream().map(ApplicationStatus::from).toList(),
+                incident.getCustomer() == null ? null : maskName(incident.getCustomer().getName()));
     }
 }

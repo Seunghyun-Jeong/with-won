@@ -22,7 +22,7 @@ function OriginalView({ original, file }: { original: Original; file: EvidenceFi
 }
 
 // 파일 하나의 원본을 받아 보여 준다. 증빙 표의 원본 보기와 신분증 대조가 같이 쓴다.
-function OriginalPane({ incidentId, file }: { incidentId: string; file: EvidenceFile }) {
+export function OriginalPane({ incidentId, file }: { incidentId: string; file: EvidenceFile }) {
   const router = useRouter();
   const [original, setOriginal] = useState<Original>();
   const [error, setError] = useState<string>();

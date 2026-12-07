@@ -18,7 +18,6 @@ import com.withwon.domain.incident.Incident;
 import com.withwon.domain.notification.Notification;
 import com.withwon.domain.notification.NotificationRepository;
 import com.withwon.domain.refund.RefundCompletionService;
-import com.withwon.domain.transaction.BankTransaction;
 import com.withwon.domain.transaction.TransactionRepository;
 import com.withwon.domain.review.ReviewRequestInvalidException;
 import com.withwon.domain.review.ReviewTargetNotFoundException;
@@ -34,9 +33,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 절차별 심사 결정 및 자율배상 모의 입금(EMP-32, 직원-34/37/39/40/42). 환급은 SUBMIT_TO_FSS/REJECT, 자율배상은 APPROVE/REJECT이고
- * 유형별 검증이 달라 서비스 안에서 분기한다. 자율배상 승인은 결정 저장, 모의 입금, 신청 절차 종료, 알림, (마지막 절차면) 사건 종결을
- * 같은 트랜잭션에서 한다. payoutAccountId는 계좌 선택 화면이 없어 고객의 활성 계좌 중 가장 먼저 만든 것으로 서버가 정한다(임시 정책).
+ * 절차별 심사 결정(EMP-32, 직원-34/37/39/40/42). 환급은 SUBMIT_TO_FSS/REJECT, 자율배상은 APPROVE/REJECT이고
+ * 유형별 검증이 달라 서비스 안에서 분기한다. 자율배상 승인은 결정만 저장하고, 모의 입금은 별도의 지급 단계에서 처리한다.
+ * payoutAccountId는 계좌 선택 화면이 없어 고객의 활성 계좌 중 가장 먼저 만든 것으로 서버가 정한다(임시 정책).
  */
 @Service
 public class DecisionService {
@@ -98,7 +97,12 @@ public class DecisionService {
                 .orElseThrow(() -> new ReviewTargetNotFoundException("신청서를 찾을 수 없습니다: " + applicationId));
         Incident incident = access.getAssignedIncident(employeeId, application.getIncident().getId());
         em.refresh(incident, LockModeType.PESSIMISTIC_WRITE);
-        if (!incident.getVersion().equals(request.version())) {
+        // 환급 금감원 제출은 현재 신청 상태를 잠근 뒤 최신 확정 거래를 기준으로 처리한다. 사건의 다른 영역이
+        // version을 올렸다는 이유만으로 제출이 계속 409가 되지 않게 하고, 다른 결정은 기존 충돌 검사를 유지한다.
+        boolean currentRefundSubmission = "REFUND".equals(application.getApplicationType())
+                && Decision.TYPE_SUBMIT_TO_FSS.equals(request.decisionType())
+                && "REVIEW".equals(application.getStatus());
+        if (!incident.getVersion().equals(request.version()) && !currentRefundSubmission) {
             throw new IncidentVersionConflictException();
         }
 
@@ -128,7 +132,7 @@ public class DecisionService {
             String idempotencyKey, String requestHash, LocalDateTime now, Long previousDecisionId) {
         String type = request.decisionType();
         if (Decision.TYPE_SUBMIT_TO_FSS.equals(type)) {
-            application.submitToFss(now);
+            application.submitToFss();
         } else if (Decision.TYPE_REJECT.equals(type)) {
             application.reject(now);
         } else {
@@ -171,30 +175,25 @@ public class DecisionService {
         if (calculation.getCompensationAmount().signum() <= 0) {
             throw new ReviewRequestInvalidException("배상액이 0원이면 배상 승인을 할 수 없습니다. 배상 반려로 처리해 주세요.");
         }
-        // 직원-39: 환급 결과 등록 전에는 자율배상 승인을 저장할 수 없다. 배상 대상 거래가 아예 없으면(0원 승인) EMP-31 계산과
+        // 계좌별 환급액 자료가 확인되기 전에는 자율배상을 승인할 수 없다. 배상 대상 거래가 아예 없으면 EMP-31 계산과
         // 같은 이유로 이 검사를 건너뛴다 — "대상 거래 없는 사건"은 애초에 뗄 환급금도 없다.
         boolean hasTargets = !transactions.findConfirmedCompensationTargets(incident.getId()).isEmpty();
         if (hasTargets && !refundCompletion.isSatisfied(incident.getId())) {
-            throw new ReviewRequestInvalidException("환급 결과가 모두 등록되지 않아 자율배상을 승인할 수 없습니다.");
+            throw new ReviewRequestInvalidException("계좌별 환급액 자료가 확인되지 않아 자율배상을 승인할 수 없습니다.");
         }
 
         Account account = accounts.findFirstByCustomer_IdAndActiveTrueOrderByIdAsc(incident.getCustomer().getId())
                 .orElseThrow(() -> new ReviewRequestInvalidException("고객의 입금 가능한 활성 계좌가 없습니다."));
 
-        application.completeCompensation(now);
+        application.approveCompensation();
         applications.save(application);
         Decision decision = saveDecision(employeeId, application, incident, request, idempotencyKey, requestHash, now,
                 type, calculation, calculation.getCompensationAmount(), account, previousDecisionId);
 
-        BankTransaction deposit = transactions.save(
-                BankTransaction.compensationPayout(account, decision.getId(), calculation.getCompensationAmount(), now));
-        account.credit(calculation.getCompensationAmount());
-        accounts.save(account);
-
         notifications.save(new Notification(incident.getCustomer().getId(), incident, application.getId(),
                 "COMPENSATION_DECISION", "자율배상 결정 안내", request.publicReason(), "COMPENSATION_DECISION:" + decision.getId()));
 
-        return new Outcome(decision, deposit.getId());
+        return new Outcome(decision, null);
     }
 
     private Decision saveDecision(Long employeeId, Application application, Incident incident, DecisionRequest request,

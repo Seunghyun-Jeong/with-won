@@ -201,6 +201,6 @@ export function LiveReanalysis({ incidentId }: { incidentId: string }) {
       busy={busy || changeReview.busy} onReview={changeReview.review} />
 
     <div className={styles.actions}><ActionLink href={analysisHref(incidentId, "history")}>AI 분석 변경 이력</ActionLink>
-      <ActionLink href={analysisHref(incidentId, "timeline")}>사건 타임라인</ActionLink></div>
+      <ActionLink href={`/incidents/${encodeURIComponent(incidentId)}#analysis-timeline`}>사건 타임라인</ActionLink></div>
   </main>;
 }

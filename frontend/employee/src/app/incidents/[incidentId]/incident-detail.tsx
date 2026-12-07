@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { analysisHref, type AnalysisScreen } from "../../analysis-routes";
 import { compensationApplicationHref } from "../../compensation-application-routes";
@@ -74,8 +74,8 @@ function LiveSummary({ incidentId, analysis, failed, timelineHref }: { incidentI
   </>;
 }
 
-export function IncidentDetail({ incidentId, reviewBackground = false, reportVersions }: {
-  incidentId: string; reviewBackground?: boolean; reportVersions?: ReactNode;
+export function IncidentDetail({ incidentId, reviewBackground = false }: {
+  incidentId: string; reviewBackground?: boolean;
 }) {
   const href = (node: string) => {
     const screen = screens[node];
@@ -98,15 +98,13 @@ export function IncidentDetail({ incidentId, reviewBackground = false, reportVer
   return (
     <main className={`${styles.main} ${detail.detail} ${reviewBackground ? detail.reviewBackground : ""}`}>
       <WorkspaceTitle trail={reviewBackground ? undefined : <><Link href="/incidents/mine">사건 목록</Link><span> ›　{number}</span></>}
-        title={reviewBackground ? "통합 사건 보고서" : "통합 사건 상세"}
+        title="통합 사건 상세"
         description={reviewBackground ? "사건 요약, 증빙, 거래 대조와 절차별 진행 상황을 확인합니다." : undefined}>
         <div className={styles.actions}>{reviewBackground ? <>
           <TextLink href="/incidents/mine">사건 목록</TextLink>
-          <ActionLink href={caseReviewHref(incidentId, "report-edit")} primary>보고서 편집</ActionLink>
         </> : <>
           {example ? <NextCaseAction incidentId={incidentId} /> : <ActionLink href={href("62:2830")} primary>AI 분석 보기</ActionLink>}
           <MoreActions>
-            <TextLink href={caseReviewHref(incidentId, "report-edit")}>보고서 편집</TextLink>
             <TextLink href={`/incidents/${encodeURIComponent(incidentId)}/report`}>사고 보고</TextLink>
             <TextLink href={caseReviewHref(incidentId, "history")}>사건 처리 이력</TextLink>
           </MoreActions>
@@ -188,7 +186,6 @@ export function IncidentDetail({ incidentId, reviewBackground = false, reportVer
           </section>
         </div>
       </div>
-      {reportVersions}
       {!isDemo && identityOpen && <LiveIdentityCompare incidentId={incidentId} onClose={() => setIdentityOpen(false)} />}
     </main>
   );

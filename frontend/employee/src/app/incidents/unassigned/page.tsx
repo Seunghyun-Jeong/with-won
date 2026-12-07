@@ -1,5 +1,6 @@
-import IncidentList from "../../incident-list";
+import { redirect } from "next/navigation";
+import { dashboardTabHref } from "../dashboard/dashboard-tabs";
 
 export default function UnassignedPage() {
-  return <IncidentList view="unassigned" />;
+  redirect(dashboardTabHref("unassigned"));
 }

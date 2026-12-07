@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.withwon.domain.ai.AiAnalysisVersionRepository;
 import com.withwon.domain.ai.AnalysisStatus;
 import com.withwon.domain.application.Application;
+import com.withwon.domain.assignment.StatusHistoryRepository;
 import com.withwon.domain.amendment.AmendmentRequestRepository;
 import com.withwon.domain.audit.AuditLog;
 import com.withwon.domain.audit.AuditLogRepository;
@@ -31,6 +32,7 @@ import com.withwon.employee.incident.dto.AmendmentRequestSummaryResponse;
 import com.withwon.employee.incident.dto.AnalysisSummaryResponse;
 import com.withwon.employee.incident.dto.ApplicationFormVersionSummaryResponse;
 import com.withwon.employee.incident.dto.ApplicationSummaryResponse;
+import com.withwon.employee.incident.dto.AssignmentResponse;
 import com.withwon.employee.incident.dto.DamageSummaryResponse;
 import com.withwon.employee.incident.dto.DecisionSummaryResponse;
 import com.withwon.employee.incident.dto.EmployeeCustomerProfileResponse;
@@ -80,6 +82,7 @@ public class EmployeeIncidentService {
     private final SupplementResponseRepository supplementResponseRepository;
     private final EvidenceVersionRepository evidenceVersionRepository;
     private final DecisionRepository decisionRepository;
+    private final StatusHistoryRepository statusHistoryRepository;
     private final ObjectMapper objectMapper;
 
     public EmployeeIncidentService(EmployeeRepository employeeRepository,
@@ -97,6 +100,7 @@ public class EmployeeIncidentService {
                                    SupplementResponseRepository supplementResponseRepository,
                                    EvidenceVersionRepository evidenceVersionRepository,
                                    DecisionRepository decisionRepository,
+                                   StatusHistoryRepository statusHistoryRepository,
                                    ObjectMapper objectMapper) {
         this.employeeRepository = employeeRepository;
         this.incidentRepository = incidentRepository;
@@ -113,6 +117,7 @@ public class EmployeeIncidentService {
         this.supplementResponseRepository = supplementResponseRepository;
         this.evidenceVersionRepository = evidenceVersionRepository;
         this.decisionRepository = decisionRepository;
+        this.statusHistoryRepository = statusHistoryRepository;
         this.objectMapper = objectMapper;
     }
 
@@ -179,9 +184,9 @@ public class EmployeeIncidentService {
         IncidentSummaryResponse summary = IncidentSummaryResponse.from(incident);
         if (!assignedToMe) {
             return new EmployeeIncidentDetailResponse(
-                    summary, null, List.of(), null, null, PermissionsResponse.notAssigned(),
+                    summary, AssignmentResponse.from(incident), null, List.of(), null, null, PermissionsResponse.notAssigned(),
                     List.of(), List.of(), List.of(), List.of(), List.of(), null, null, List.of(),
-                    List.of(), incident.getVersion());
+                    List.of(), false, incident.getVersion());
         }
 
         EmployeeCustomerProfileResponse customerProfile =
@@ -238,9 +243,13 @@ public class EmployeeIncidentService {
                 : List.of();
 
         return new EmployeeIncidentDetailResponse(
-                summary, customerProfile, applications, deadline, damageSummary, PermissionsResponse.assigned(),
+                summary, AssignmentResponse.from(incident), customerProfile, applications, deadline, damageSummary,
+                PermissionsResponse.assigned(),
                 applicationFormVersions, supplementRequests, amendmentRequests,
-                notes, reports, reportDetail, analysisSummary, refund, decisionSummaries, incident.getVersion());
+                notes, reports, reportDetail, analysisSummary, refund, decisionSummaries,
+                applications.stream().filter(a -> "REFUND".equals(a.applicationType()))
+                        .anyMatch(a -> statusHistoryRepository.existsByApplicationIdAndEventType(a.applicationId(), "REFUND_BRANCH_NOTICE")),
+                incident.getVersion());
     }
 
     // 답변과 증빙 버전은 각각 한 번에 읽어 요청 수만큼 쿼리가 늘지 않게 한다.
