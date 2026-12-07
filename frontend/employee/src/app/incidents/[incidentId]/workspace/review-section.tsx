@@ -431,6 +431,8 @@ function CompensationPanel({ data, review, accounts }: { data: CaseData; review?
   const judged = (item: CheckItemLine) => edits[keyOf(item)] ?? item.employeeStatus ?? item.suggestedStatus;
   const exclusions = items?.filter((item) => item.kind === "EXCLUSION") ?? [];
   const faults = items?.filter((item) => item.kind !== "EXCLUSION") ?? [];
+  // 계산은 "해당"인 제외 항목만 빼므로, 확인 필요로 남은 제외 항목이 있으면 서버가 계산을 막는다. 화면에서 먼저 알린다.
+  const unresolvedExclusions = exclusions.filter((item) => judged(item) === "NEEDS_CHECK");
 
   // 별도 예비심사 단계 없이 한 번에 심사한다. 서버는 저장된 직원 판단으로만 배상 제외를 계산하므로,
   // 계산 직전에 바꾼 판단을 먼저 저장하고 그 저장이 돌려준 사건 version으로 계산한다.
@@ -620,13 +622,14 @@ function CompensationPanel({ data, review, accounts }: { data: CaseData; review?
         aria-label="배상비율" onChange={(event) => { setRate(Number(event.target.value)); setCalculation(undefined); }} />
       <div className={css.rows}><div className={css.note}><span>0%</span><span>50%</span><span>100%</span></div></div>
       {canEdit && !decided && <div className={css.actions}>
-        <button type="button" className={css.outline} disabled={busy || (accounts.length > 0 && !refundsDone)} onClick={() => void calculate()}>배상액 계산</button>
+        <button type="button" className={css.outline} disabled={busy || (accounts.length > 0 && !refundsDone) || unresolvedExclusions.length > 0} onClick={() => void calculate()}>배상액 계산</button>
       </div>}
       <div className={css.bigAmount}>
         <p>산정 배상액</p>
         <strong>{calculation ? won(calculation.compensationAmount) : "—"}</strong>
         {/* 계산 버튼이 막힌 이유라 환급액 자료가 없을 때만 알린다. */}
         {!refundsDone && <p>계좌별 환급액 자료를 기다리고 있습니다</p>}
+        {!decided && unresolvedExclusions.length > 0 && <p>적용 제외 항목 {unresolvedExclusions.length}건이 확인 필요 상태입니다. 해당 또는 비해당으로 정해야 계산할 수 있습니다</p>}
       </div>
       {calculation && calculation.accountCalculations.length > 0 && <table className={css.table}>
         <thead><tr><th>사기이용계좌</th><th className={css.right}>피해 거래 합</th><th className={css.right}>배상 대상 합</th><th className={css.right}>계좌 환급금</th><th className={css.right}>차감 환급금</th><th className={css.right}>배상 기준</th></tr></thead>
