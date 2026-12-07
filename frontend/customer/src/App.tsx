@@ -89,6 +89,7 @@ function Workspace({ addressRoute }: { addressRoute: Exclude<CustomerEntry, { sc
   activeToken.current = accessToken
   const [openIncident, setOpenIncident] = useState<number>()
   const [addressIncident, setAddressIncident] = useState<number>()
+  const [unreadNotifications, setUnreadNotifications] = useState(false)
   const addressHandled = useRef(false)
   const applicant = { ...(api ? serverContact ?? { ...defaultCustomerContact, phone: '' } : contact), name: session?.profile.name ?? '' }
   const accountView = (accounts ?? []).map(({ accountNumber, balance }) => ({
@@ -108,6 +109,19 @@ function Workspace({ addressRoute }: { addressRoute: Exclude<CustomerEntry, { sc
     })
     return () => controller.abort()
   }, [api, accountRetry])
+
+  // 홈 화면에 올 때마다 안 읽은 알림이 있는지 다시 본다. 알림 화면에서 읽고 돌아오면 표시가 사라진다.
+  // 표시만 하는 기능이라 실패해도 화면을 막지 않고 표시를 끈다.
+  useEffect(() => {
+    if (!api || screen !== 'home') return
+    const controller = new AbortController()
+    api.notifications(controller.signal).then((items) => {
+      if (!controller.signal.aborted) setUnreadNotifications(items.some((item) => !item.read))
+    }).catch(() => {
+      if (!controller.signal.aborted) setUnreadNotifications(false)
+    })
+    return () => controller.abort()
+  }, [api, screen])
 
   useEffect(() => {
     if (!api) return
@@ -651,6 +665,7 @@ function Workspace({ addressRoute }: { addressRoute: Exclude<CustomerEntry, { sc
             accountMessage={accountMessage || undefined}
             onAccountRetry={retryAccounts}
             onNotifications={api ? () => go('notifications') : undefined}
+            hasUnreadNotifications={Boolean(api) && unreadNotifications}
           />
         )
       case 'allAccounts':

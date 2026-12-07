@@ -19,10 +19,11 @@ type HomeScreenProps = {
   accountMessage?: string
   onAccountRetry?: () => void
   onNotifications?: () => void
+  hasUnreadNotifications?: boolean
 }
 
 export function HomeScreen({ easy, signedIn, checkingSession, setEasy, balanceHidden, setBalanceHidden, notify,
-  realAccount, accountMessage, onAccountRetry, onNotifications }: HomeScreenProps) {
+  realAccount, accountMessage, onAccountRetry, onNotifications, hasUnreadNotifications }: HomeScreenProps) {
   const { go } = useNavigation()
   const account = realAccount === undefined ? stoppedAccount : realAccount
   const onApply = () => go(signedIn ? 'applicationStart' : 'reliefSubmission')
@@ -147,18 +148,18 @@ export function HomeScreen({ easy, signedIn, checkingSession, setEasy, balanceHi
             </button>
             <button
               ref={noticeButton}
-              aria-label={easy ? undefined : '알림 확인'}
+              aria-label={easy ? undefined : hasUnreadNotifications ? '알림 확인, 읽지 않은 알림 있음' : '알림 확인'}
               aria-expanded={onNotifications ? undefined : notice}
               aria-controls={onNotifications ? undefined : 'home-notices'}
               className={`${control} relative`}
               onClick={onNotifications ?? (() => setNotice((n) => !n))}
             >
               {easy ? (
-                '알림'
+                hasUnreadNotifications ? '알림 •' : '알림'
               ) : (
                 <>
                   <Icon name="bell" size={25} />
-                  {!onNotifications && <span className="absolute right-1 top-2 h-1.5 w-1.5 rounded-full bg-red-500" />}
+                  {(!onNotifications || hasUnreadNotifications) && <span className="absolute right-1 top-2 h-1.5 w-1.5 rounded-full bg-red-500" />}
                 </>
               )}
             </button>
