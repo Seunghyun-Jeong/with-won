@@ -20,6 +20,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -66,6 +67,22 @@ class CustomerIncidentControllerTest {
         assertEquals(HttpStatus.OK, result.getStatusCode());
         assertEquals(1, result.getBody().page());
         assertEquals(20, result.getBody().size());
+    }
+
+    @Test
+    void includesProcedureStatusesForEachIncidentOnThePage() {
+        var incident = mock(Incident.class);
+        when(incident.getId()).thenReturn(12L);
+        var page = PageRequest.of(0, 20, org.springframework.data.domain.Sort.by(
+                org.springframework.data.domain.Sort.Direction.DESC, "createdAt"));
+        when(incidentService.findCustomerIncidents(7L, null, page)).thenReturn(new PageImpl<>(List.of(incident), page, 1));
+        when(incidentService.findCustomerApplicationStatuses(7L, List.of(12L)))
+                .thenReturn(Map.of(12L, Map.of("REFUND", "FSS_SUBMITTED", "COMPENSATION", "PAYOUT_PENDING")));
+
+        var result = controller.list(authentication, null, 0, 20);
+
+        assertEquals(Map.of("REFUND", "FSS_SUBMITTED", "COMPENSATION", "PAYOUT_PENDING"),
+                result.getBody().content().getFirst().applicationStatuses());
     }
 
     @Test

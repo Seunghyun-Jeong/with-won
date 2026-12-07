@@ -4,6 +4,7 @@ import com.withwon.integration.ai.client.ClovaOcrClient;
 import com.withwon.integration.ai.client.ClovaOcrParser;
 import com.withwon.integration.ai.dto.ReadLine;
 import com.withwon.integration.ai.dto.ReadResult;
+import com.withwon.domain.evidence.EvidenceVersion;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -16,6 +17,7 @@ import javax.imageio.ImageIO;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.multipdf.Splitter;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Service;
 
 /**
@@ -46,9 +48,13 @@ public class ReadService {
     }
 
     public ReadResult read(byte[] file) {
+        return read(file, false);
+    }
+
+    private ReadResult read(byte[] file, boolean skipEmptyPdf) {
         if (startsWith(file, PDF)) {
             return pdfText.extract(file).map(lines -> new ReadResult(lines, "PDF_TEXT", 0))
-                    .orElseGet(() -> ocrPdf(file));
+                    .orElseGet(() -> ocrPdf(file, skipEmptyPdf));
         }
         if (startsWith(file, PNG)) {
             return ocrImage(file, "png");
@@ -59,8 +65,17 @@ public class ReadService {
         throw new IllegalArgumentException("PDF, PNG, JPG만 읽을 수 있음");
     }
 
-    private ReadResult ocrPdf(byte[] file) {
+    public List<ReadLine> readLines(EvidenceVersion version, Resource resource) throws IOException {
+        String extracted = version.getExtractedChunks();
+        return extracted == null ? read(resource.getContentAsByteArray(), true).lines() : ChunkJson.extractedLines(extracted);
+    }
+
+    private ReadResult ocrPdf(byte[] file, boolean skipEmptyPdf) {
         try (var doc = Loader.loadPDF(file)) {
+            if (skipEmptyPdf && java.util.stream.StreamSupport.stream(doc.getPages().spliterator(), false)
+                    .noneMatch(org.apache.pdfbox.pdmodel.PDPage::hasContents)) {
+                return new ReadResult(List.of(), "PDF_TEXT", 0);
+            }
             var splitter = new Splitter();
             splitter.setSplitAtPage(OCR_PDF_PAGES_PER_CALL);
             var lines = new ArrayList<ReadLine>();
@@ -84,6 +99,7 @@ public class ReadService {
     private ReadResult ocrImage(byte[] file, String format) {
         try {
             BufferedImage image = ImageIO.read(new ByteArrayInputStream(file));
+            if (image == null) throw new IllegalArgumentException("이미지를 읽지 못함");
             return new ReadResult(parser.parseImage(ocr.recognize(file, format), image.getWidth(), image.getHeight()),
                     CLOVA_OCR, 1);
         } catch (IOException e) {

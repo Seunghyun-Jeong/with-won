@@ -10,6 +10,7 @@ import com.withwon.domain.supplement.SupplementRequest;
 import com.withwon.domain.supplement.SupplementRequestRepository;
 import com.withwon.domain.amendment.AmendmentRequest;
 import com.withwon.domain.amendment.AmendmentRequestRepository;
+import com.withwon.domain.refund.RefundCompletionService;
 import com.withwon.domain.refund.RefundResultRecord;
 import com.withwon.domain.refund.RefundResultRecordRepository;
 import org.springframework.data.domain.Page;
@@ -18,8 +19,11 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 @Service
 @Transactional(readOnly = true)
@@ -33,6 +37,7 @@ public class CustomerIncidentService {
     private final RefundResultRecordRepository refundResultRecordRepository;
     private final IncidentTransactionRepository incidentTransactionRepository;
     private final ApplicationFormVersionRepository applicationFormVersionRepository;
+    private final RefundCompletionService refundCompletionService;
 
     public CustomerIncidentService(IncidentRepository incidentRepository,
                                    ApplicationRepository applicationRepository,
@@ -41,7 +46,8 @@ public class CustomerIncidentService {
                                    AmendmentRequestRepository amendmentRequestRepository,
                                    RefundResultRecordRepository refundResultRecordRepository,
                                    IncidentTransactionRepository incidentTransactionRepository,
-                                   ApplicationFormVersionRepository applicationFormVersionRepository) {
+                                   ApplicationFormVersionRepository applicationFormVersionRepository,
+                                   RefundCompletionService refundCompletionService) {
         this.incidentRepository = incidentRepository;
         this.applicationRepository = applicationRepository;
         this.applicationConsentRepository = applicationConsentRepository;
@@ -50,6 +56,7 @@ public class CustomerIncidentService {
         this.refundResultRecordRepository = refundResultRecordRepository;
         this.incidentTransactionRepository = incidentTransactionRepository;
         this.applicationFormVersionRepository = applicationFormVersionRepository;
+        this.refundCompletionService = refundCompletionService;
     }
 
     public List<Incident> findCustomerIncidents(Long customerId) {
@@ -80,6 +87,28 @@ public class CustomerIncidentService {
             return List.of();
         }
         return applicationRepository.findAllByIncident_IdOrderByIdAsc(incidentId);
+    }
+
+    public Map<Long, Map<String, String>> findCustomerApplicationStatuses(Long customerId, List<Long> incidentIds) {
+        requireCustomerId(customerId);
+        if (incidentIds.isEmpty()) return Map.of();
+        return applicationRepository.findAllByIncident_Customer_IdAndIncident_IdInOrderByIdAsc(customerId, incidentIds)
+                .stream().collect(Collectors.groupingBy(application -> application.getIncident().getId()))
+                .entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey,
+                        entry -> customerApplicationStatuses(entry.getKey(), entry.getValue())));
+    }
+
+    public Map<String, String> customerApplicationStatuses(Long incidentId, List<Application> applications) {
+        Map<String, String> statuses = new LinkedHashMap<>();
+        for (Application application : applications) {
+            String status = application.getStatus();
+            if ("REFUND".equals(application.getApplicationType()) && "FSS_SUBMITTED".equals(status)
+                    && refundCompletionService.isCompleted(incidentId)) {
+                status = "REFUND_CONFIRMED";
+            }
+            statuses.put(application.getApplicationType(), status);
+        }
+        return statuses;
     }
 
     public List<ApplicationConsent> findCustomerConsents(Long customerId, Long incidentId) {

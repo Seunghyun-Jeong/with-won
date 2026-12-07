@@ -1,0 +1,28 @@
+.not-found-runner {
+  background-repeat: no-repeat;
+  background-size: 200% 200%;
+  animation: not-found-run-frames 680ms steps(1, end) infinite;
+}
+
+.not-found-runner-motion {
+  animation: not-found-run-bounce 340ms ease-in-out infinite;
+}
+
+@keyframes not-found-run-frames {
+  0%, 100% { background-position: 0 0; }
+  25% { background-position: 100% 0; }
+  50% { background-position: 0 100%; }
+  75% { background-position: 100% 100%; }
+}
+
+@keyframes not-found-run-bounce {
+  0%, 100% { transform: translate(-2px, 0); }
+  50% { transform: translate(2px, -5px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .not-found-runner,
+  .not-found-runner-motion {
+    animation: none;
+  }
+}

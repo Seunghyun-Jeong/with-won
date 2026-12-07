@@ -10,6 +10,7 @@ type ApplicationStepLayoutProps = {
   step: number
   totalSteps?: number
   screenKey?: string
+  compactHeading?: boolean
   title: string
   footer: ReactNode
   onBack?: () => void
@@ -22,6 +23,7 @@ export function ApplicationStepLayout({
   step,
   totalSteps = steps.length,
   screenKey,
+  compactHeading,
   title,
   footer,
   onBack,
@@ -32,7 +34,7 @@ export function ApplicationStepLayout({
   const content = useRef<HTMLElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const completed = step === totalSteps
-  const documentStep = step >= 8 && !completed
+  const documentStep = (compactHeading || step >= 8) && !completed
 
   useEffect(() => {
     if (step === 1) return

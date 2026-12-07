@@ -14,10 +14,6 @@ const dialogCopy = {
     title: '로그아웃하시겠어요?',
     description: '로그아웃하면 홈 화면으로 돌아가요.',
   },
-  resumeDraft: {
-    title: '임시 저장한 신청서를 불러올까요?',
-    description: '저장한 단계부터 이어서 작성할 수 있어요.',
-  },
   official: {
     title: '보이스피싱 피해 대응 안내',
     description: '피해가 진행 중이라면 즉시 112에 신고하고 송금한 은행에 지급정지를 요청하세요. 금융감독원 1332에서도 상담을 받을 수 있어요.',
@@ -42,11 +38,10 @@ type WorkspaceDialogProps = {
   busy?: boolean
   exitApplication: () => void
   onLogout: () => void
-  onResumeDraft: () => void
-  onStartNew: () => void
+  draftStage: string
 }
 
-export function WorkspaceDialog({ modal, onClose, persist, busy, exitApplication, onLogout, onResumeDraft, onStartNew }: WorkspaceDialogProps) {
+export function WorkspaceDialog({ modal, onClose, persist, busy, exitApplication, onLogout, draftStage }: WorkspaceDialogProps) {
   const opener = useRef<HTMLElement | null>(null)
   const copy = modal ? dialogCopy[modal] : undefined
   let actions = <Dialog.Close className={button}>확인하고 돌아가기</Dialog.Close>
@@ -80,14 +75,6 @@ export function WorkspaceDialog({ modal, onClose, persist, busy, exitApplication
         </div>
       )
       break
-    case 'resumeDraft':
-      actions = (
-        <>
-          <button type="button" className={button} disabled={busy} onClick={onResumeDraft}>네, 불러오기</button>
-          <button type="button" className={`${secondary} w-full`} disabled={busy} onClick={onStartNew}>새로 작성하기</button>
-        </>
-      )
-      break
   }
 
   return (
@@ -117,6 +104,7 @@ export function WorkspaceDialog({ modal, onClose, persist, busy, exitApplication
           <Dialog.Description className="mt-4 text-sm leading-7 break-keep text-[#345071]">
             {copy?.description}
           </Dialog.Description>
+          {modal === 'exit' && <p className="mt-2 text-sm font-semibold text-[#152b4d]">{draftStage}</p>}
           {modal === 'privacy' && (
             <div className="my-4 space-y-3 text-sm leading-6 text-[#345071]">
               <h3 className="font-bold">수집·이용 목적</h3>

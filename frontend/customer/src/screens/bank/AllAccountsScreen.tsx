@@ -33,10 +33,10 @@ const focus = 'focus-visible:outline-2 focus-visible:outline-inset focus-visible
 
 function AccountListCard({
   account,
-  balanceHidden,
+  balance,
   easy,
   notify,
-}: Pick<AllAccountsScreenProps, 'balanceHidden' | 'easy' | 'notify'> & { account: DemoAccount }) {
+}: Pick<AllAccountsScreenProps, 'easy' | 'notify'> & { account: Omit<DemoAccount, 'balance'>; balance?: string }) {
   const { go } = useNavigation()
 
   return (
@@ -67,8 +67,8 @@ function AccountListCard({
           </div>
         </div>
         <div className="mt-2 flex items-center justify-end gap-2">
-          <p className={`font-bold tabular-nums ${easy ? 'text-[21px]' : 'text-lg'} ${balanceHidden ? 'text-[#596979]' : 'text-[#243649]'}`}>
-            {balanceHidden ? '잔액 숨김' : won(account.balance)}
+          <p className={`font-bold tabular-nums ${easy ? 'text-[21px]' : 'text-lg'} ${balance ? 'text-[#243649]' : 'text-[#596979]'}`}>
+            {balance ?? '잔액 숨김'}
           </p>
           {account.status && (
             <button type="button" disabled className={`min-h-9 shrink-0 rounded-full bg-[#fcebef] px-3 font-bold whitespace-nowrap text-[#982336] ${easy ? 'text-base' : 'text-sm'}`}>
@@ -99,6 +99,7 @@ export function AllAccountsScreen({ easy, balanceHidden, setBalanceHidden, notif
     total: realAccounts.reduce((sum, account) => sum + account.balance, 0),
   }]
   const totalBalance = groups.reduce((sum, group) => sum + group.total, 0)
+  const visibleBalance = (amount: number) => balanceHidden ? undefined : won(amount)
 
   return (
     <ScreenLayout title="전체계좌조회" variant="menu" largeTitle={easy}>
@@ -136,21 +137,18 @@ export function AllAccountsScreen({ easy, balanceHidden, setBalanceHidden, notif
                 <h2 className={`font-semibold text-[#40576c] ${easy ? 'text-lg' : 'text-sm'}`}>총 금액</h2>
                 <button
                   type="button"
-                  role="switch"
-                  aria-checked={balanceHidden}
                   onClick={() => setBalanceHidden(!balanceHidden)}
                   className={`flex min-h-11 items-center gap-2 rounded-lg font-semibold text-[#40576c] ${easy ? 'text-base' : 'text-sm'} ${focus}`}
                 >
-                  금액 숨김
+                  {balanceHidden ? '금액 보기' : '금액 숨김'}
                   <span aria-hidden="true" className={`flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 ${balanceHidden ? 'justify-end bg-[#176cc1]' : 'bg-[#758696]'}`}>
                     <span className="size-5 rounded-full bg-white" />
                   </span>
                 </button>
               </div>
               <p className={`font-bold tabular-nums ${easy ? 'text-[28px]' : 'text-2xl'}`}>
-                {balanceHidden ? '금액 숨김' : won(totalBalance)}
+                {visibleBalance(totalBalance) ?? '금액 숨김'}
               </p>
-              <p className={`mt-1 text-[#526577] ${easy ? 'text-base' : 'text-xs'}`}>시연용 계좌 및 잔액</p>
             </section>
 
             <div role="group" aria-label="계좌 종류로 이동" className="mt-4 flex flex-wrap gap-2">
@@ -177,12 +175,12 @@ export function AllAccountsScreen({ easy, balanceHidden, setBalanceHidden, notif
                     {title} <span className="text-[#176cc1]">{accounts.length}</span>
                   </h2>
                   <span className={`font-semibold tabular-nums text-[#526577] ${easy ? 'text-base' : 'text-sm'}`}>
-                    {balanceHidden ? '금액 숨김' : won(total)}
+                    {visibleBalance(total) ?? '잔액 숨김'}
                   </span>
                 </div>
                 <ul className="space-y-2.5">
                   {accounts.map((account) => (
-                    <AccountListCard key={account.number} account={account} balanceHidden={balanceHidden} easy={easy} notify={notify} />
+                    <AccountListCard key={account.number} account={account} balance={visibleBalance(account.balance)} easy={easy} notify={notify} />
                   ))}
                 </ul>
               </section>

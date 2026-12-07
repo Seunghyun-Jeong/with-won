@@ -1,9 +1,10 @@
 import { configureStore, createSlice, type PayloadAction } from '@reduxjs/toolkit'
 import { demandAccounts, stoppedAccount } from './screens/bank/demoAccounts'
 import type { DocumentDraft, TestPackages } from './screens/relief-application/application/submissionDocuments'
-import type { ApiCheckItem, EvidenceApplication, RefundAccountDetails, RefundAccountHistoryEntry } from './customerApi'
-import type { EvidenceQuestionnaire } from './screens/relief-application/application/evidenceApplication'
+import type { RefundAccountDetails, RefundAccountHistoryEntry } from './customerApi'
 import type { CaseProgress } from './screens/relief-application/cases/caseHistory'
+import type { EvidenceApplication } from './customerApi'
+import type { EvidenceQuestionnaire } from './screens/relief-application/application/evidenceApplication'
 
 export const procedureNames = {
   refund: '피해금 환급',
@@ -27,6 +28,7 @@ type Draft = {
   refundAccount: string
   refundAccountSelection?: RefundAccountSelection
   transactions: number[]
+  victimConfirmed?: boolean
   occurrenceDate: string
   incident: string
   story: string
@@ -35,8 +37,9 @@ type Draft = {
   documents: DocumentDraft
   evidenceIntake?: boolean
   extractedApplication?: EvidenceApplication
+  evidenceSourceKey?: string
   evidenceQuestionnaire?: EvidenceQuestionnaire
-  remote?: { incidentId: number; version: number; transactions: Transaction[]; checkItems: ApiCheckItem[] }
+  remote?: { incidentId: number; version: number; transactions: Transaction[] }
 }
 
 type Submission = {
@@ -150,6 +153,7 @@ function restoreDraft(saved: Partial<Draft> & { files?: Record<string, string> }
     refundAccount: saved.refundAccount ?? '',
     refundAccountSelection: saved.refundAccountSelection,
     transactions: saved.transactions ?? [],
+    victimConfirmed: saved.victimConfirmed,
     occurrenceDate: saved.occurrenceDate ?? '',
     incident: !saved.documents && saved.incident === '2026-11-18T14:40' && !saved.story
       ? ''
@@ -158,6 +162,8 @@ function restoreDraft(saved: Partial<Draft> & { files?: Record<string, string> }
     notes: saved.notes ?? '',
     confirmed: saved.confirmed ?? false,
     evidenceIntake: saved.evidenceIntake,
+    extractedApplication: saved.extractedApplication,
+    evidenceSourceKey: saved.evidenceSourceKey,
     evidenceQuestionnaire: saved.evidenceQuestionnaire,
     documents: {
       ...emptyDocuments,
@@ -170,12 +176,12 @@ function restoreDraft(saved: Partial<Draft> & { files?: Record<string, string> }
 
 function requireTransactionSelection(draft: Draft): Draft {
   if (draft.step <= 3) return draft
-  if (!draft.debitAccount) return { ...draft, step: 3, transactions: [] }
-  if (!selectedTransactions(draft).length) return { ...draft, step: 4, transactions: [] }
+  if (!draft.debitAccount) return { ...draft, step: 3, transactions: [], victimConfirmed: false }
+  if (!selectedTransactions(draft).length) return { ...draft, step: 4, transactions: [], victimConfirmed: false }
   return draft
 }
 
-function selectedTransactions(draft: Draft) {
+function selectedTransactions(draft: Pick<Draft, 'debitAccount' | 'transactions'> & { remote?: Pick<NonNullable<Draft['remote']>, 'transactions'> }) {
   const entries = draft.remote?.transactions ?? transactions
   return draft.transactions
     .map((id) => draft.remote ? entries.find((entry) => entry.id === id) : entries[id])

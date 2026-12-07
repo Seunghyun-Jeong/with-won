@@ -26,6 +26,20 @@ public interface AiEvidenceRepository extends Repository<EvidenceVersion, Long> 
             @Param("readKeyPrefix") String readKeyPrefix,
             @Param("consentType") String consentType);
 
+    @Query("""
+            select v from EvidenceVersion v join fetch v.evidenceFile f join fetch f.incident i
+            where i.status = 'DRAFT' and f.classificationSource = 'CUSTOMER'
+              and f.documentType in :documentTypes and v.mimeType in :mimeTypes
+              and v.extractionStatus in ('PENDING', 'DONE')
+              and v.versionNo = (select max(latest.versionNo) from EvidenceVersion latest where latest.evidenceFile = f)
+              and exists (select 1 from ApplicationConsent c where c.incident = i
+                  and c.consentType = :consentType and c.policyVersion = :policyVersion)
+            order by v.id
+            """)
+    List<EvidenceVersion> findCustomerPrecheckVersions(@Param("documentTypes") Collection<String> documentTypes,
+            @Param("mimeTypes") Collection<String> mimeTypes, @Param("consentType") String consentType,
+            @Param("policyVersion") String policyVersion);
+
     /** 같은 사건에서 같은 파일(sha256)을 이미 읽은 서류 버전(READ가 끝난 것) 가운데 가장 먼저 읽은 것. 다시 읽지 않고 그 결과를 복사하는 데 쓴다. */
     Optional<EvidenceVersion> findFirstByEvidenceFile_Incident_IdAndSha256AndExtractionStatusAndIdNotOrderByIdAsc(
             Long incidentId, String sha256, String extractionStatus, Long excludedId);

@@ -12,6 +12,7 @@ import {
 export const secondaryButton =
   'min-h-11 rounded-xl border border-[#cfdeed] bg-white px-3 py-2 text-sm font-bold text-[#1264ad] hover:bg-[#eef6fe] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#126ac0] disabled:opacity-55'
 export const mutedText = 'text-sm leading-relaxed break-keep text-[#545d65]'
+export const documentRowLayout = 'flex min-h-[60px] items-center gap-2.5 px-3 py-2.5'
 export const inputStyle =
   'block min-h-11 w-full min-w-0 rounded-[10px] border border-[#cdd9e4] bg-white px-3 py-2 text-base text-[#23374c] focus:border-[#1975ce] focus:outline-2 focus:outline-[#1975ce] disabled:bg-[#edf1f5] disabled:text-[#68727b]'
 

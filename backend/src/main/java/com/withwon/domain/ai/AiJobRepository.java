@@ -47,4 +47,9 @@ public interface AiJobRepository extends JpaRepository<AiJob, Long> {
     @Query("update AiJob j set j.status = com.withwon.domain.ai.JobStatus.QUEUED, j.startedAt = null "
             + "where j.status = com.withwon.domain.ai.JobStatus.RUNNING")
     int requeueRunning();
+
+    @Modifying
+    @Query("update AiJob j set j.status = com.withwon.domain.ai.JobStatus.QUEUED, j.startedAt = null "
+            + "where j.id in :ids and j.status = com.withwon.domain.ai.JobStatus.RUNNING")
+    int requeueRunning(@Param("ids") Collection<Long> ids);
 }

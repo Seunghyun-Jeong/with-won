@@ -11,6 +11,7 @@ public interface ApplicationRepository extends JpaRepository<Application, Long> 
     List<Application> findAllByIncident_IdOrderByIdAsc(Long incidentId);
 
     List<Application> findAllByIncident_IdInOrderByIdAsc(Collection<Long> incidentIds);
+    List<Application> findAllByIncident_Customer_IdAndIncident_IdInOrderByIdAsc(Long customerId, List<Long> incidentIds);
 
     void deleteAllByIncident_Id(Long incidentId);
 

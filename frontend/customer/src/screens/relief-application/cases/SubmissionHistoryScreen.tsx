@@ -1,5 +1,5 @@
 import { memo, useId, useState } from 'react'
-import { applicationProcedureLabel, displayReceiptNumber } from '@/application'
+import { applicationProcedureLabel, applicationProcedures, displayReceiptNumber } from '@/application'
 import { ScreenLayout } from '@/components/ScreenLayout'
 import { Icon, button } from '@/components/ui'
 import {
@@ -10,6 +10,7 @@ import {
   type CaseActivity,
   type ReliefCase,
 } from './caseHistory'
+import { customerProcedureNames, procedureStatusLabel } from './customerCaseHistory'
 import {
   HistoryButton,
   HistoryLayout,
@@ -22,6 +23,7 @@ type HistoryProps = {
   activities: Record<string, CaseActivity>
   onOpen: (item: ReliefCase) => void
   onBack: () => void
+  server?: { loading: boolean; error?: string; retry: () => void }
 }
 
 export const SubmissionHistoryScreen = memo(function SubmissionHistoryScreen({
@@ -29,6 +31,7 @@ export const SubmissionHistoryScreen = memo(function SubmissionHistoryScreen({
   activities,
   onOpen,
   onBack,
+  server,
 }: HistoryProps) {
   const dateId = useId()
   const [selectedDate, setSelectedDate] = useState('')
@@ -56,7 +59,7 @@ export const SubmissionHistoryScreen = memo(function SubmissionHistoryScreen({
             총 <span className="text-[#0636a5]">{visibleRecords.length}건</span>의 신청 내역이 있어요
           </h2>
           <p className="border-t border-[#d9e6f7] pt-3 text-sm leading-relaxed break-keep text-[#45607d]">
-            이 브라우저에 저장한 신청 내역 중
+            {server ? '접수된 신청 내역 중' : '이 브라우저에 저장한 신청 내역 중'}
             <br />
             최근 6개월 이내 신청건만 조회할 수 있어요.
           </p>
@@ -87,13 +90,31 @@ export const SubmissionHistoryScreen = memo(function SubmissionHistoryScreen({
         </section>
         <section aria-labelledby="my-cases" className="space-y-3 border-t border-[#e3ebf4] pt-5">
           <h3 id="my-cases" className={historySubheading}>신청내역</h3>
+          {server?.loading && <p role="status" className="text-sm text-[#545d65]">신청 내역을 불러오고 있어요.</p>}
+          {server?.error && (
+            <div role="alert" className="space-y-2 text-sm">
+              <p>{server.error}</p>
+              <button type="button" className="min-h-11 font-bold text-[#0864ba] underline" onClick={server.retry}>다시 조회</button>
+            </div>
+          )}
+          {server && !server.loading && !server.error && visibleRecords.length === 0 && (
+            <p className="text-sm text-[#545d65]">조회할 신청 내역이 없어요.</p>
+          )}
           {visibleRecords.length > 0 && (
             <ul className="space-y-2.5">
               {visibleRecords.map((item) => (
                 <li key={item.id}>
                   <HistoryLink
                     title={displayReceiptNumber(item.id)}
-                    detail={`${caseDate(item.submittedAt)} · ${caseStatus(item, activities[item.id])}`}
+                    detail={<>
+                      <span className="block">{caseDate(item.submittedAt)} · {caseStatus(item, activities[item.id])}</span>
+                      {applicationProcedures.map((procedure) => {
+                        const status = item.procedureStatuses?.[procedure]
+                        return status && <span key={procedure} className="block">
+                          {customerProcedureNames[procedure]} · {procedureStatusLabel(status)}
+                        </span>
+                      })}
+                    </>}
                     action="상세"
                     onClick={() => onOpen(item)}
                   />

@@ -10,6 +10,7 @@ import { ApplicationStepLayout, applicationButton } from './ApplicationStepLayou
 import {
   AttachmentPicker,
   AttachmentPreview,
+  documentRowLayout,
   inputStyle,
   mutedText,
   secondaryButton,
@@ -28,21 +29,111 @@ import {
   requiredAttachmentKeys,
   requiredConsents,
   testDate,
+  withWonPdfAllowed,
   type AttachmentKey,
   type DocumentDraft,
   type DocumentKey,
+  type PackageSnapshot,
+  type ReviewedPdfs,
   type SupplementName,
-  type TestPackage,
   type TestPackages,
   type TestSignature,
 } from './submissionDocuments'
 
 const card = 'rounded-2xl border border-[#e0e8ef] bg-white p-4'
-const documentRow =
-  'flex min-h-[60px] items-center gap-2.5 rounded-2xl border border-[#e0e8ef] bg-white px-3 py-2.5'
+const documentRow = `${documentRowLayout} rounded-2xl border border-[#e0e8ef] bg-white`
 const checklist =
   'flex cursor-pointer items-start gap-2.5 rounded-xl bg-[#f4f7fa] p-3 text-sm font-semibold break-keep'
 const checkbox = 'mt-0.5 size-4 shrink-0 accent-[#1975ce]'
+const pdfTitles = { refund: documentNames.refund, compensation: `${documentNames.compensation} 및 문진표` } as const
+type PdfReviewInput = { procedure: Procedure; packet: PackageSnapshot; signature: TestSignature }
+type PdfReview = { packages: TestPackages; files: ReviewedPdfs }
+type PdfReviewState = { input: string; attempt: number } & ({ review: PdfReview } | { error: string; retryable: boolean })
+
+export function ReviewedPdfActions({ procedure, file, loadFile }: {
+  procedure: Procedure; file?: Blob; loadFile?: () => Promise<Blob>
+}) {
+  const title = pdfTitles[procedure]
+  const [generated, setGenerated] = useState<Blob>()
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const pdf = file ?? generated
+  const [source, setSource] = useState<{ file: Blob; url: string }>()
+  const url = source?.file === pdf ? source?.url : undefined
+  useEffect(() => {
+    if (!pdf) return
+    const source = URL.createObjectURL(pdf)
+    setSource({ file: pdf, url: source })
+    return () => URL.revokeObjectURL(source)
+  }, [pdf])
+
+  function openPreview(open: boolean) {
+    if (!open || !loadFile || pdf || loading) return
+    setLoading(true)
+    setError('')
+    void loadFile().then(setGenerated, (issue: unknown) => setError(customerApiMessage(issue)))
+      .finally(() => setLoading(false))
+  }
+
+  return (
+    <section aria-label={title} className="space-y-2 rounded-xl border border-[#e0e8ef] p-3">
+      <h4 className="text-sm font-bold text-[#203b57]">{title}</h4>
+      <div className="flex flex-wrap gap-2">
+        <Dialog.Root onOpenChange={openPreview}>
+          <Dialog.Trigger asChild>
+            <button type="button" className={secondaryButton} disabled={!url && !loadFile}>PDF 읽기</button>
+          </Dialog.Trigger>
+          {(url || loadFile) && (
+            <Dialog.Portal>
+              <Dialog.Overlay className="fixed inset-0 z-40 bg-black/55" />
+              <Dialog.Content aria-describedby={undefined}
+                className="fixed left-1/2 top-1/2 z-50 flex max-h-[90dvh] w-[calc(100%-24px)] max-w-3xl -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-2xl bg-white p-4 shadow-xl">
+                <div className="flex items-center justify-between gap-2">
+                  <Dialog.Title className="font-bold">{title} PDF</Dialog.Title>
+                  <Dialog.Close asChild>
+                    <button type="button" className={secondaryButton}>닫기</button>
+                  </Dialog.Close>
+                </div>
+                {url ? <>
+                  <iframe className="h-[min(70dvh,720px)] min-h-0 w-full rounded-lg border border-[#e0e8ef]"
+                    title={`${title} PDF 미리보기`} src={url} />
+                  <a className="self-start text-sm font-semibold text-[#1264ad] underline" href={url}
+                    target="_blank" rel="noreferrer">새 탭에서 열기</a>
+                </> : error ? <div className="space-y-2">
+                  <p className={mutedText} role="alert">{error}</p>
+                  <button type="button" className={secondaryButton} onClick={() => openPreview(true)}>PDF 다시 만들기</button>
+                </div> : <p className={mutedText} role="status">PDF 준비 중</p>}
+              </Dialog.Content>
+            </Dialog.Portal>
+          )}
+        </Dialog.Root>
+        {url ? (
+          <a className={`${secondaryButton} inline-flex items-center`} href={url}
+            download={`${title}.pdf`}>PDF 다운로드</a>
+        ) : (
+          <button type="button" className={secondaryButton} disabled>PDF 다운로드</button>
+        )}
+      </div>
+    </section>
+  )
+}
+
+async function createReview(input: PdfReviewInput[]): Promise<PdfReview> {
+  const { createApplicationPdf } = await import('./applicationPdf')
+  const packages: TestPackages = {}
+  const files: ReviewedPdfs = {}
+  const preparedAt = new Date().toISOString()
+  for (const { procedure, packet, signature } of input) {
+    const completed = {
+      ...packet,
+      signature: { ...signature, signedAt: signature.signedAt || preparedAt },
+      submittedAt: preparedAt,
+    }
+    packages[procedure] = completed
+    files[procedure] = await createApplicationPdf(procedure, completed)
+  }
+  return { packages, files }
+}
 const statusClass: Record<string, string> = {
   '제출 완료': 'bg-[#e0f5ee] text-[#146450]',
   '준비 완료': 'bg-[#e0f5ee] text-[#146450]',
@@ -159,7 +250,7 @@ export function DocumentSubmissionFlow({
   update: (value: Partial<Draft>) => void
   save: SaveApplicationDraft
   submitted: TestPackages
-  onSubmit: (packages: TestPackages, transactionCount: number, total: number) => void
+  onSubmit: (packages: TestPackages, transactionCount: number, total: number, pdfs?: ReviewedPdfs) => void
   busy?: boolean
   submissionConsent?: string
   api?: CustomerApi
@@ -171,6 +262,8 @@ export function DocumentSubmissionFlow({
   const [signatures, setSignatures] = useState<Partial<Record<Procedure, SavedSignature>>>({})
   const [revised, setRevised] = useState<Partial<Record<Procedure, boolean>>>({})
   const [agreement, setAgreement] = useState('')
+  const [pdfState, setPdfState] = useState<PdfReviewState>()
+  const [pdfAttempt, setPdfAttempt] = useState(0)
   const [precheck, setPrecheck] = useState<Precheck>()
   const [extraFiles, setExtraFiles] = useState<ApiEvidence[]>([])
   const [file, setFile] = useState<File>()
@@ -233,7 +326,6 @@ export function DocumentSubmissionFlow({
     missingAttachments?.includes(key) ? undefined : attachments[key]
   const readyForSign = Boolean(nextProcedure && missingAttachments?.length === 0 && model.canSubmit(nextProcedure))
   const canSign = (procedure: Procedure) => readyForSign && model.canSubmit(procedure)
-  const blockingPrecheck = precheck?.evidences.some(({ status }) => status === 'BLOCKED' || status === 'CHECKING')
   const readyForServerSubmission = Boolean(submissionConsent && unsigned.length && missingAttachments?.length === 0
     && model.ready('refund') && unsigned.every((procedure) => model.canSubmit(procedure)))
   const agreementVersion = draft.remote ? JSON.stringify(unsigned.map(model.packet)) : ''
@@ -242,6 +334,36 @@ export function DocumentSubmissionFlow({
     signatures[procedure]?.version === version(procedure) && canSign(procedure)
       ? signatures[procedure]
       : undefined
+  const canPrepare = draft.remote ? readyForServerSubmission : unsigned.length > 0 && unsigned.every(validSignature)
+  const pdfInput = canPrepare && step >= 9 && !editor
+    ? JSON.stringify(unsigned.flatMap((procedure) => {
+        const signature = draft.remote
+          ? { name: applicant.name, signedAt: '', consents: [submissionConsent ?? ''] }
+          : validSignature(procedure)
+        return signature ? [{ procedure, packet: model.packet(procedure), signature }] : []
+      }))
+    : undefined
+  const currentPdfState = pdfInput && pdfState?.input === pdfInput && pdfState.attempt === pdfAttempt ? pdfState : undefined
+  const reviewed = currentPdfState && 'review' in currentPdfState ? currentPdfState.review : undefined
+
+  useEffect(() => {
+    if (!pdfInput) return
+    const identity = { input: pdfInput, attempt: pdfAttempt }
+    const input = JSON.parse(pdfInput) as PdfReviewInput[]
+    const compensation = input.find(({ procedure }) => procedure === 'compensation')
+    if (compensation && !withWonPdfAllowed(compensation.packet)) {
+      setPdfState({ ...identity, error: '신청 확인에서 책임분담 대상 거래의 직접 실행·승인 여부를 확인해 주세요.', retryable: false })
+      return
+    }
+    let active = true
+    void createReview(input).then(
+      (review) => { if (active) setPdfState({ ...identity, review }) },
+      () => {
+        if (active) setPdfState({ ...identity, error: 'PDF를 불러오지 못했어요. 다시 시도해 주세요.', retryable: true })
+      },
+    )
+    return () => { active = false }
+  }, [pdfInput, pdfAttempt])
 
   function commitDocuments(next: DocumentDraft, destination = step) {
     const nextModel = formModel({ ...draft, documents: next }, applicant)
@@ -306,25 +428,8 @@ export function DocumentSubmissionFlow({
   }
 
   function submit() {
-    if (!unsigned.length || busy || (draft.remote && (!readyForServerSubmission || agreement !== agreementVersion))) return
-    const packages: TestPackages = {}
-    const submittedAt = new Date().toISOString()
-    for (const procedure of unsigned) {
-      const signature = draft.remote
-        ? { name: applicant.name, signedAt: submittedAt, consents: [submissionConsent ?? ''] }
-        : validSignature(procedure)
-      if (!signature || submitted[procedure]) return
-      packages[procedure] = {
-        ...model.packet(procedure),
-        submittedAt,
-        signature: {
-          name: signature.name,
-          signedAt: signature.signedAt,
-          consents: signature.consents,
-        },
-      } satisfies TestPackage
-    }
-    onSubmit(packages, model.selected.length, model.totalAmount)
+    if (busy || !reviewed || !canPrepare || (draft.remote && agreement !== agreementVersion)) return
+    onSubmit(reviewed.packages, model.selected.length, model.totalAmount, reviewed.files)
   }
 
   const documentIssue = (key: DocumentKey) => {
@@ -459,9 +564,11 @@ export function DocumentSubmissionFlow({
           })}
         </section>
         {api && remoteId !== undefined && !hasPriorSubmission && (
-          <section className="space-y-3 rounded-xl border border-[#e0e8ef] p-4">
-            <h3 className="text-sm font-bold">신청 서류 첨부</h3>
-            <p className={mutedText}>이번 신청에 필요한 서류를 첨부해 주세요.</p>
+          <section aria-labelledby="application-upload-title" className={`${card} space-y-3`}>
+            <div className="space-y-1">
+              <h3 id="application-upload-title" className="font-bold text-[#203b57]">신청 서류 첨부</h3>
+              <p className={mutedText}>이번 신청에 필요한 서류를 첨부해 주세요.</p>
+            </div>
             {extraFiles.map((item) => <div key={item.evidenceFileId} className="flex items-center justify-between gap-2 break-all text-sm">
               <span>{item.originalName}</span>
               <button type="button" className="min-h-11 shrink-0 font-semibold text-[#0864ba]"
@@ -475,7 +582,7 @@ export function DocumentSubmissionFlow({
                 <option value="CALL_RECORDING">통화 녹음</option>
               </select>
             </label>
-            <input type="file" key={filesChanged} aria-label="추가 증빙 파일" disabled={extraBusy}
+            <input type="file" key={filesChanged} aria-label="신청 서류 파일" className="block w-full text-sm" disabled={extraBusy}
               accept=".jpg,.jpeg,.png,.pdf,.mp3,.wav,.m4a" onChange={(event) => setFile(event.target.files?.[0])} />
             <button type="button" className={secondaryButton} disabled={!file || busy || extraBusy}
               onClick={() => {
@@ -493,9 +600,11 @@ export function DocumentSubmissionFlow({
             : item.status === 'UNAVAILABLE' ? '담당자가 서류를 확인해요' : '서류 확인 결과'}</p>
           {[...item.reasons, ...item.notices].map(({ message }) => <p key={message}>{message}</p>)}
         </div>)}
-        <section className="space-y-2">
-          <h3 className="font-bold text-[#203b57]">보완 요청 서류 제출</h3>
-          <p className={mutedText}>담당자에게 보완 요청을 받은 경우, 해당 신청에 요청받은 서류를 제출해 주세요.</p>
+        <section aria-labelledby="supplement-upload-title" className={`${card} space-y-3`}>
+          <div className="space-y-1">
+            <h3 id="supplement-upload-title" className="font-bold text-[#203b57]">보완 요청 서류 제출</h3>
+            <p className={mutedText}>담당자에게 보완 요청을 받은 경우, 해당 신청에 요청받은 서류를 제출해 주세요.</p>
+          </div>
           {unsigned.map((procedure) => (
             <div key={procedure} className="flex flex-wrap items-center gap-2">
               <button
@@ -690,8 +799,8 @@ export function DocumentSubmissionFlow({
     <button
       type="button"
       className={applicationButton}
-      disabled={busy || extraBusy || (draft.remote ? !readyForServerSubmission || agreement !== agreementVersion
-        : !unsigned.length || !unsigned.every((procedure) => validSignature(procedure)))}
+      disabled={busy || extraBusy || !reviewed || !canPrepare
+        || Boolean(draft.remote && agreement !== agreementVersion)}
       onClick={submit}
     >
       {busy ? '제출 확인 중' : '제출'}
@@ -704,7 +813,7 @@ export function DocumentSubmissionFlow({
       <button
         type="button"
         className={applicationButton}
-        disabled={busy || extraBusy || (draft.remote ? !readyForServerSubmission || Boolean(blockingPrecheck) : !readyForSign)}
+        disabled={busy || extraBusy || (draft.remote ? !readyForServerSubmission || (step === 9 && !reviewed) : !readyForSign)}
         onClick={() => {
           update({ step: step + 1 })
         }}
@@ -730,13 +839,7 @@ export function DocumentSubmissionFlow({
           documentList()
         ) : step === 9 ? (
           review()
-        ) : draft.remote ? (
-          <label className="flex items-start gap-3 rounded-xl border border-[#d9dee4] p-4 text-sm leading-relaxed">
-            <input type="checkbox" className={checkbox} disabled={busy}
-              checked={agreement === agreementVersion} onChange={(event) => setAgreement(event.target.checked ? agreementVersion : '')} />
-            <span>{submissionConsent}</span>
-          </label>
-        ) : (
+        ) : draft.remote ? null : (
           <>
             <button type="button" className={secondaryButton} onClick={() => update({ step: 9 })}>
               서류 다시 검토하기
@@ -771,6 +874,43 @@ export function DocumentSubmissionFlow({
               ),
             )}
           </>
+        )}
+        {!editor && (step === 10 || (step === 9 && draft.remote)) && pdfInput && !reviewed && (
+          currentPdfState && 'error' in currentPdfState ? (
+            <div className="space-y-2">
+              <p role="alert" className="text-sm text-[#a23a19]">{currentPdfState.error}</p>
+              {currentPdfState.retryable && (
+                <button type="button" className={secondaryButton} onClick={() => setPdfAttempt((attempt) => attempt + 1)}>
+                  다시 시도
+                </button>
+              )}
+            </div>
+          ) : (
+            <p role="status" className={mutedText}>제출할 PDF를 불러오는 중이에요.</p>
+          )
+        )}
+        {!editor && step === 10 && (
+          <section className={`${card} space-y-3`}>
+            <h3 className="font-bold">제출할 PDF 확인</h3>
+            {unsigned.map((procedure) => (
+              <ReviewedPdfActions key={procedure} procedure={procedure} file={reviewed?.files[procedure]} />
+            ))}
+            {draft.remote && precheck?.evidences.map((item) => (
+              item.status === 'CHECKING' || item.status === 'BLOCKED' || item.status === 'UNAVAILABLE'
+                ? <p key={item.evidenceFileId} role="status" className={mutedText}>
+                  {item.reasons[0]?.message ?? (item.status === 'CHECKING' ? '첨부 서류를 사전 점검하고 있어요.' : '담당자가 서류를 확인해요.')}
+                </p>
+                : null
+            ))}
+          </section>
+        )}
+        {!editor && step === 10 && draft.remote && (
+          <label className="flex items-start gap-3 rounded-xl border border-[#d9dee4] p-4 text-sm leading-relaxed">
+            <input type="checkbox" className={checkbox}
+              checked={agreement === agreementVersion} disabled={!reviewed || busy}
+              onChange={(event) => setAgreement(event.target.checked ? agreementVersion : '')} />
+            <span>{submissionConsent}</span>
+          </label>
         )}
       </div>
       <Dialog.Root open={editorExit} onOpenChange={setEditorExit}>

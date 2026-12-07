@@ -7,13 +7,12 @@ import { evidenceNarrative, evidenceOccurrenceDate, evidenceRefundAccount } from
 const sectionTitle = 'text-[17px] leading-[1.55] font-semibold break-keep'
 const reviewValue = 'mt-2 min-h-11 rounded-[10px] border border-[#cdd9e4] bg-[#f4f7fa] px-3 py-2.5 text-base whitespace-pre-wrap text-[#23374c] [overflow-wrap:anywhere]'
 
-export function EvidenceIncidentReview({ source, refund, requestsRefund, compensationTransfers, disabled, onChooseRefund, onEditFiles }: {
+export function EvidenceIncidentReview({ source, refund, requestsRefund, compensationTransfers, disabled, onEditFiles }: {
   source: EvidenceApplication
   refund: ReturnType<typeof evidenceRefundAccount>
   requestsRefund: boolean
   compensationTransfers: EvidenceTransfer[]
   disabled: boolean
-  onChooseRefund: () => void
   onEditFiles: () => void
 }) {
   const narrative = evidenceNarrative(source)
@@ -70,16 +69,9 @@ export function EvidenceIncidentReview({ source, refund, requestsRefund, compens
           {requestsRefund && (
             <section aria-labelledby="evidence-refund-heading" className="space-y-2 rounded-xl bg-[#f4f5f7] p-4">
               <h3 id="evidence-refund-heading" className={sectionTitle}>환급 계좌</h3>
-              {refund ? (
-                <p className={mutedText}>{refund.financialInstitution} {refund.accountInfo} {refund.holderName}</p>
-              ) : (
-                <>
-                  <p className={mutedText}>서류의 환급 계좌가 비어 있어요.</p>
-                  <button className={secondaryButton} type="button" disabled={disabled} onClick={onChooseRefund}>
-                    선택한 출금계좌로 환급받기
-                  </button>
-                </>
-              )}
+              <p className={mutedText}>{refund
+                ? `${refund.financialInstitution} ${refund.accountInfo} ${refund.holderName}`
+                : '접수 후 담당자가 환급 계좌를 확인해요.'}</p>
             </section>
           )}
         </>
