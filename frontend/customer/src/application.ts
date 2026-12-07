@@ -1,7 +1,8 @@
 import { configureStore, createSlice, type PayloadAction } from '@reduxjs/toolkit'
 import { demandAccounts, stoppedAccount } from './screens/bank/demoAccounts'
 import type { DocumentDraft, TestPackages } from './screens/relief-application/application/submissionDocuments'
-import type { ApiCheckItem, RefundAccountDetails, RefundAccountHistoryEntry } from './customerApi'
+import type { ApiCheckItem, EvidenceApplication, RefundAccountDetails, RefundAccountHistoryEntry } from './customerApi'
+import type { EvidenceQuestionnaire } from './screens/relief-application/application/evidenceApplication'
 import type { CaseProgress } from './screens/relief-application/cases/caseHistory'
 
 export const procedureNames = {
@@ -32,6 +33,9 @@ type Draft = {
   notes: string
   confirmed: boolean
   documents: DocumentDraft
+  evidenceIntake?: boolean
+  extractedApplication?: EvidenceApplication
+  evidenceQuestionnaire?: EvidenceQuestionnaire
   remote?: { incidentId: number; version: number; transactions: Transaction[]; checkItems: ApiCheckItem[] }
 }
 
@@ -153,6 +157,8 @@ function restoreDraft(saved: Partial<Draft> & { files?: Record<string, string> }
     story: saved.story ?? '',
     notes: saved.notes ?? '',
     confirmed: saved.confirmed ?? false,
+    evidenceIntake: saved.evidenceIntake,
+    evidenceQuestionnaire: saved.evidenceQuestionnaire,
     documents: {
       ...emptyDocuments,
       legacyAttachmentNames: { id: saved.files?.['신분증 사본'], police: saved.files?.['사건사고사실확인원'] },
@@ -163,7 +169,7 @@ function restoreDraft(saved: Partial<Draft> & { files?: Record<string, string> }
 }
 
 function requireTransactionSelection(draft: Draft): Draft {
-  if (draft.step <= 3) return draft
+  if (draft.evidenceIntake || draft.step <= 3) return draft
   if (!draft.debitAccount) return { ...draft, step: 3, transactions: [] }
   if (!selectedTransactions(draft).length) return { ...draft, step: 4, transactions: [] }
   return draft

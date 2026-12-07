@@ -15,6 +15,7 @@ import { demandAccounts, type DemoAccount } from '@/screens/bank/demoAccounts'
 import { ApplicationPrivacyConsentScreen } from './ApplicationPrivacyConsentScreen'
 import { ApplicationStepLayout, applicationButton } from './ApplicationStepLayout'
 import { DocumentSubmissionFlow } from './DocumentSubmissionFlow'
+import { EvidenceApplicationFlow } from './EvidenceApplicationFlow'
 import { FieldInput } from './DocumentForm'
 import { ApplicationDatePicker } from './ApplicationDatePicker'
 import {
@@ -25,13 +26,13 @@ import {
   earliestAwarenessDate,
   validApplicationDate,
 } from './applicationDates'
-import { applicantFormValues, earlierFields, type TestPackages } from './submissionDocuments'
+import { applicantFormValues, earlierFields, type ReviewedPdfs, type TestPackages } from './submissionDocuments'
 
 type ApplyScreenProps = {
   draft: Draft
   update: (value: Partial<Draft>) => void
   save: SaveApplicationDraft
-  submitApplication: (packages: TestPackages, transactionCount: number, total: number) => void
+  submitApplication: (packages: TestPackages, transactionCount: number, total: number, pdfs?: ReviewedPdfs) => void
   submitted: TestPackages
   applicant: ApplicationApplicant
   accounts?: ApiAccount[]
@@ -466,6 +467,12 @@ export function ApplyScreen({
         onContinue={onConsent ?? (() => update({ privacyConsent: true, step: Math.max(3, step) }))}
       />
     )
+  }
+
+  if (api && draft.remote && draft.evidenceIntake) {
+    return <EvidenceApplicationFlow key={draft.remote.incidentId} draft={draft} api={api} update={update} save={save}
+      onSubmit={submitApplication} busy={busy}
+      consent={config?.consentForms.find(({ consentType }) => consentType === 'SUBMISSION')?.content} />
   }
 
   if (step >= 8) {

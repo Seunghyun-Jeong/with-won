@@ -54,7 +54,7 @@ export type ApiFormVersion = {
 }
 export type ApiSupplement = {
   supplementRequestId: number; refundTarget: boolean; compensationTarget: boolean
-  message: string; requiredItems: string; status: string; dueAt: string | null
+  message: string; requiredItems: string; status: string; dueAt: string | null; sentAt: string | null; createdAt: string | null
 }
 export type ApiIncidentDetail = ApiIncident & {
   applications: ApiApplication[]
@@ -63,6 +63,7 @@ export type ApiIncidentDetail = ApiIncident & {
   consents: { consentType: string; policyVersion: string }[]
   incidentTransactions: { transactionId: number; reviewStatus: string }[]
   applicationFormVersions: ApiFormVersion[]
+  evidenceFiles: { evidenceFileId: number }[]
   confirmedFormVersionId: number | null
   supplementRequests: ApiSupplement[]
   amendmentRequests: { amendmentRequestId: number; requestType: string; status: string; reason: string }[]
@@ -88,23 +89,37 @@ export type ReliefForm = {
   applicationReason?: string
   refundAccountNumber?: string
 }
+export type EvidenceTransfer = { at: string; bank: string; account: string; holder: string; amount: number }
+export type EvidenceApplication = {
+  relief: {
+    name: string; birth: string; mobile: string; email: string; address: string
+    debitBank: string; debitAccount: string; branch: string
+    refundBank: string; refundAccount: string; refundHolder: string
+    narrative: string; transfers: EvidenceTransfer[]
+  } | null
+  police: { agency: string; reportDate: string; reportNumber: string; narrative: string } | null
+  recognizedAt: string
+  compensationTransfers: EvidenceTransfer[]
+  warnings: string[]
+}
 export type DraftRequest = {
   version: number
   applicationTypes?: ApplicationType[]
   incidentDescription: string
   reliefApplicationForm: ReliefForm
-  transactionSelectionMode: 'LEDGER'
+  transactionSelectionMode: 'LEDGER' | 'EVIDENCE_ONLY'
   transactionIds?: number[]
   refundAccountSourceVersionId?: number
   customerDraft: object
   compensationForm?: {
     firstRecognizedAt: string; incidentDescription: string; additionalNotes: string
-    schemaVersion: string; answers: { itemCode: string; answer: string }[]
+    schemaVersion: string; questionnaire?: Record<string, string>; answers?: { itemCode: string; answer: string }[]
+    evidenceTransfers?: EvidenceTransfer[]
   }
 }
 type Page<T> = { content: T[]; totalPages: number }
 export type Precheck = { canProceed: boolean; evidences: {
-  evidenceFileId: number; status: string; canProceed: boolean
+  evidenceFileId: number; documentType: string; status: string; canProceed: boolean
   reasons: { message: string }[]; notices: { message: string }[]
 }[] }
 
@@ -166,9 +181,11 @@ export function customerApi(accessToken: string, onExpired: () => void) {
       return write<ApiEvidence>('POST', incident(id) + '/evidences', form, undefined, 120_000)
     },
     deleteEvidence: (id: number, evidenceId: number) => write<void>('DELETE', incident(id) + `/evidences/${evidenceId}`),
-    download: (id: number, evidenceId: number) => http
-      .get<Blob>(incident(id) + `/evidences/${evidenceId}/content`, { responseType: 'blob' }).then(({ data }) => data),
+    download: (id: number, evidenceId: number, signal?: AbortSignal) => http
+      .get<Blob>(incident(id) + `/evidences/${evidenceId}/content`, { responseType: 'blob', signal }).then(({ data }) => data),
     prechecks: (id: number, signal?: AbortSignal) => get<Precheck>(incident(id) + '/evidences/prechecks', undefined, signal),
+    prepareFromEvidence: (id: number) =>
+      write<EvidenceApplication>('POST', incident(id) + '/evidences/application-preview', undefined, undefined, 120_000),
     submit: (id: number, ids: number[], version: number, consentVersion: string, key: string) =>
       write<{ incidentNumber: string; submittedAt: string }>('POST', incident(id) + '/submit', {
         applicationIds: ids, version, submissionConsent: { consentVersion, agreed: true },

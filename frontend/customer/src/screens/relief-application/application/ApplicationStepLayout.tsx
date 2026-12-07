@@ -8,6 +8,7 @@ export const applicationButton =
 
 type ApplicationStepLayoutProps = {
   step: number
+  totalSteps?: number
   screenKey?: string
   title: string
   footer: ReactNode
@@ -18,6 +19,7 @@ type ApplicationStepLayoutProps = {
 
 export function ApplicationStepLayout({
   step,
+  totalSteps = steps.length,
   screenKey,
   title,
   footer,
@@ -27,7 +29,7 @@ export function ApplicationStepLayout({
 }: ApplicationStepLayoutProps) {
   const content = useRef<HTMLElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
-  const completed = step === steps.length
+  const completed = step === totalSteps
   const documentStep = step >= 8 && !completed
 
   useEffect(() => {
@@ -74,13 +76,13 @@ export function ApplicationStepLayout({
             className={`shrink-0 text-sm font-bold tabular-nums text-[#424b53] ${completed ? 'min-w-14 leading-[1.5]' : ''}`}
           >
             {String(step).padStart(2, '0')}{' '}
-            <span className={completed ? undefined : 'text-[#68727b]'}>/ {steps.length}</span>
+            <span className={completed ? undefined : 'text-[#68727b]'}>/ {totalSteps}</span>
           </p>
           <progress
             aria-label="피해구제 신청 진행률"
-            aria-valuetext={`${steps.length}단계 중 ${step}단계`}
+            aria-valuetext={`${totalSteps}단계 중 ${step}단계`}
             value={step}
-            max={steps.length}
+            max={totalSteps}
             className="h-1.5 min-w-0 flex-1 appearance-none overflow-hidden rounded-full bg-[#d5e8fb] [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-[#1975ce] [&::-webkit-progress-bar]:bg-[#d5e8fb] [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-[#1975ce]"
           />
         </div>

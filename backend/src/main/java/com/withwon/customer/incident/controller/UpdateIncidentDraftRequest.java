@@ -1,5 +1,6 @@
 package com.withwon.customer.incident.controller;
 
+import com.withwon.integration.ai.service.ApplicationEvidenceExtractor.Transfer;
 import jakarta.validation.constraints.NotNull;
 
 import java.util.List;
@@ -18,7 +19,13 @@ public record UpdateIncidentDraftRequest(
 ) {
 
     public record CompensationForm(String firstRecognizedAt, String incidentDescription, String additionalNotes,
-                                   String schemaVersion, List<CheckAnswer> answers) {}
+                                   String schemaVersion, List<CheckAnswer> answers,
+                                   Map<String, String> questionnaire, List<Transfer> evidenceTransfers) {
+        public CompensationForm(String firstRecognizedAt, String incidentDescription, String additionalNotes,
+                                String schemaVersion, List<CheckAnswer> answers) {
+            this(firstRecognizedAt, incidentDescription, additionalNotes, schemaVersion, answers, null, null);
+        }
+    }
     public record CheckAnswer(String itemCode, String answer) {}
 
     public UpdateIncidentDraftRequest(List<String> applicationTypes,
