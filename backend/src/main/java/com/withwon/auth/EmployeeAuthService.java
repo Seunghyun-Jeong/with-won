@@ -4,7 +4,6 @@ import com.withwon.domain.employee.Employee;
 import com.withwon.domain.employee.EmployeeRepository;
 import jakarta.transaction.Transactional;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
@@ -20,35 +19,34 @@ public class EmployeeAuthService {
 
     private final EmployeeRepository employeeRepository;
     private final AuthSessionRepository authSessionRepository;
-    private final PasswordEncoder passwordEncoder;
+    private final LoginAttemptGuard loginAttemptGuard;
     private final JwtTokenService jwtTokenService;
     private final Clock clock;
 
     @Autowired
     public EmployeeAuthService(EmployeeRepository employeeRepository,
                                AuthSessionRepository authSessionRepository,
-                               PasswordEncoder passwordEncoder,
+                               LoginAttemptGuard loginAttemptGuard,
                                JwtTokenService jwtTokenService) {
-        this(employeeRepository, authSessionRepository, passwordEncoder, jwtTokenService, Clock.systemUTC());
+        this(employeeRepository, authSessionRepository, loginAttemptGuard, jwtTokenService, Clock.systemUTC());
     }
 
     EmployeeAuthService(EmployeeRepository employeeRepository,
                         AuthSessionRepository authSessionRepository,
-                        PasswordEncoder passwordEncoder,
+                        LoginAttemptGuard loginAttemptGuard,
                         JwtTokenService jwtTokenService,
                         Clock clock) {
         this.employeeRepository = employeeRepository;
         this.authSessionRepository = authSessionRepository;
-        this.passwordEncoder = passwordEncoder;
+        this.loginAttemptGuard = loginAttemptGuard;
         this.jwtTokenService = jwtTokenService;
         this.clock = clock;
     }
 
-    @Transactional
+    @Transactional(dontRollbackOn = {InvalidCredentialsException.class, LoginRateLimitException.class})
     public EmployeeLoginResponse login(EmployeeLoginRequest request) {
-        Employee employee = employeeRepository.findByLoginIdAndActiveTrue(request.loginId())
-                .filter(found -> passwordEncoder.matches(request.password(), found.getPasswordHash()))
-                .orElseThrow(InvalidCredentialsException::new);
+        Employee employee = loginAttemptGuard.verify(EMPLOYEE_ROLE, request.loginId(), request.password(),
+                () -> employeeRepository.findByLoginIdAndActiveTrue(request.loginId()), Employee::getPasswordHash);
 
         LocalDateTime now = LocalDateTime.now(clock);
         String accessToken = jwtTokenService.issue(employee.getId(), EMPLOYEE_ROLE);

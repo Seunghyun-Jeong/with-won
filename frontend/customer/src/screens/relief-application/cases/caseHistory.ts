@@ -47,7 +47,7 @@ export type CaseProgress = {
   compensation: CompensationStage
   reviewStarted?: boolean
   request?: RequestStage
-  supplementRequest?: { id: string; title: string }
+  supplementRequest?: { id: string; title: string; dueAt?: string | null; targets?: Procedure[] }
 }
 
 export type ReliefCase = CaseProgress & {
@@ -58,6 +58,9 @@ export type ReliefCase = CaseProgress & {
   summary?: Submission['summary']
   form?: Submission['form']
   submission?: Submission
+  statusText?: string
+  procedures?: Procedure[]
+  procedureStatuses?: Partial<Record<Procedure, string>>
 }
 
 export const incidentDocument = '사건사고사실확인원'
@@ -158,11 +161,13 @@ export function getRecentCases(submissions: Submission[]): ReliefCase[] {
 }
 
 export function hasSubmittedProcedure(item: ReliefCase, procedure: Procedure) {
+  if (item.procedures) return item.procedures.includes(procedure)
   if (item.submission?.testPackages) return Boolean(item.submission.testPackages[procedure])
   return !item.submission?.summary || item.submission.summary.procedures.includes(procedure)
 }
 
 export function caseStatus(item: ReliefCase, activity?: CaseActivity): string {
+  if (item.statusText) return item.statusText
   if (activity?.additional && item.offer === activity.additional.procedure) return '추가 신청 접수'
   if (canSubmitSupplement(item, activity)) return '보완 필요'
   if (activity?.supplement || item.request === 'review') return '보완 서류 확인 중'
@@ -249,9 +254,13 @@ const timeFormatter = new Intl.DateTimeFormat('ko-KR', {
 })
 
 export function caseDate(value: string | null, includeTime = false): string {
-  const date = new Date(value ?? '')
+  const date = new Date(caseTimestamp(value) ?? '')
   if (Number.isNaN(date.getTime())) return '날짜 미기록'
   return includeTime
     ? timeFormatter.format(date)
     : dateFormatter.format(date).replace(/\.\s*/g, '.').slice(0, 10)
+}
+
+export function caseTimestamp(value: string | null): string | null {
+  return value && /^\d{4}-\d{2}-\d{2}T[\d:.]+$/.test(value) ? `${value}+09:00` : value
 }

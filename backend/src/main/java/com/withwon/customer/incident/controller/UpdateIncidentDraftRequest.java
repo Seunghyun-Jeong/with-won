@@ -22,18 +22,24 @@ public record UpdateIncidentDraftRequest(
     public record CompensationForm(String firstRecognizedAt, String incidentDescription, String additionalNotes,
                                    String schemaVersion, List<CheckAnswer> answers,
                                    Map<String, String> questionnaire, List<Transfer> evidenceTransfers,
-                                   Boolean unauthorizedTransferConfirmed) {
+                                   Boolean unauthorizedTransferConfirmed, String occurrenceDate, PoliceReport policeReport) {
         public CompensationForm(String firstRecognizedAt, String incidentDescription, String additionalNotes,
                                 String schemaVersion, List<CheckAnswer> answers, Map<String, String> questionnaire,
                                 List<Transfer> evidenceTransfers) {
-            this(firstRecognizedAt, incidentDescription, additionalNotes, schemaVersion, answers, questionnaire, evidenceTransfers, null);
+            this(firstRecognizedAt, incidentDescription, additionalNotes, schemaVersion, answers, questionnaire, evidenceTransfers, null, null, null);
         }
 
         public CompensationForm(String firstRecognizedAt, String incidentDescription, String additionalNotes,
                                 String schemaVersion, List<CheckAnswer> answers) {
-            this(firstRecognizedAt, incidentDescription, additionalNotes, schemaVersion, answers, null, null, null);
+            this(firstRecognizedAt, incidentDescription, additionalNotes, schemaVersion, answers, null, null, null, null, null);
+        }
+
+        public CompensationForm(String firstRecognizedAt, String incidentDescription, String additionalNotes,
+                                String schemaVersion, List<CheckAnswer> answers, Map<String, String> questionnaire) {
+            this(firstRecognizedAt, incidentDescription, additionalNotes, schemaVersion, answers, questionnaire, null, null, null, null);
         }
     }
+    public record PoliceReport(String agency, String reportDate, String reportNumber) {}
     public record CheckAnswer(String itemCode, String answer) {}
 
     public UpdateIncidentDraftRequest(List<String> applicationTypes,

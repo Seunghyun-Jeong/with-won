@@ -104,7 +104,7 @@ public class CustomerEvidenceUploadService {
                                    Long supplementRequestId, String purpose, MultipartFile file) {
         boolean amendment = "AMENDMENT".equals(purpose);
         boolean additional = "ADDITIONAL_EVIDENCE".equals(purpose);
-        var incident = (additional
+        var incident = (additional || consents != null
                 ? incidentRepository.findCustomerIncidentForUpdate(incidentId, customerId)
                 : incidentRepository.findByIdAndCustomer_Id(incidentId, customerId))
                 .orElseThrow(IncidentNotFoundException::new);

@@ -1,30 +1,36 @@
+import * as Dialog from '@radix-ui/react-dialog'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { won, type Draft, type SaveApplicationDraft } from '@/application'
-import { customerApiMessage, type ApiEvidence, type CustomerApi } from '@/customerApi'
+import type { Draft, SaveApplicationDraft } from '@/application'
+import { Icon } from '@/components/ui'
+import { customerApiMessage, evidenceDocumentIssues, type ApiEvidence, type CustomerApi, type EvidenceDocumentIssue } from '@/customerApi'
 import { applicationTypes } from '@/customerApplication'
 import { useNavigation } from '@/navigation'
-import { CustomerEvidenceScreen } from '../cases/CustomerEvidenceScreen'
-import { compensationDateIssue } from './applicationDates'
+import { CustomerEvidencePreview } from '../cases/CustomerCaseDocuments'
 import { ApplicationStepLayout, applicationButton } from './ApplicationStepLayout'
-import { secondaryButton } from './DocumentAttachments'
+import { documentRowLayout, secondaryButton } from './DocumentAttachments'
 import { DocumentFormSection, FieldInput } from './DocumentForm'
-import { ReviewedPdfActions } from './ReviewedPdfActions'
+import { ReviewedPdfActions } from './DocumentSubmissionFlow'
 import { EvidenceIncidentReview } from './EvidenceIncidentReview'
-import { evidenceApplicationSteps, evidenceDetailsStep, evidenceNarrative, evidencePacket, evidenceQuestionnaireComplete,
-  evidenceQuestionnaireStep, evidenceRefundAccount, evidenceReviewStep, evidenceUploadStep, isGeneratedApplication,
+import { evidenceCompensationRows, evidenceDetailsStep, evidenceNarrative, evidenceOccurrenceDate, evidencePacket, evidenceProgress,
+  evidenceQuestionnaireComplete, evidenceQuestionnaireStep, evidenceRefundAccount,
+  evidenceRequiredDocuments, evidenceResumeStep, evidenceReviewStep, evidenceSourceKey, evidenceUploadStep, isGeneratedApplication,
   matchEvidenceTransactions, type EvidenceQuestionnaire } from './evidenceApplication'
-import { questionnaireAnswers, questionnaireNotes, questionnaireQuestions, unauthorizedTransferDeclaration,
-  type ReviewedPdfs, type TestPackage, type TestPackages } from './submissionDocuments'
+import { questionnaireAnswers, questionnaireNotes, questionnaireQuestions,
+  type SubmitApplication } from './submissionDocuments'
 
-const groups = [
-  { type: 'RELIEF_APPLICATION', label: '피해구제신청서', formats: 'PDF, JPG, PNG', accept: '.pdf,.jpg,.jpeg,.png', required: true },
-  { type: 'INCIDENT_CONFIRMATION', label: '사건사고사실확인원', formats: 'PDF, JPG, PNG', accept: '.pdf,.jpg,.jpeg,.png', required: true },
-  { type: 'ID_CARD', label: '신분증 사본', formats: 'PDF, JPG, PNG', accept: '.pdf,.jpg,.jpeg,.png', required: true },
-  { type: 'TRANSFER_HISTORY', label: '이체내역 캡처', formats: 'PDF, JPG, PNG', accept: '.pdf,.jpg,.jpeg,.png' },
-  { type: 'PHOTO', label: '문자·메신저 캡처', formats: 'JPG, PNG', accept: '.jpg,.jpeg,.png' },
-  { type: 'CALL_RECORDING', label: '통화 녹음', formats: 'M4A, MP3, WAV', accept: '.m4a,.mp3,.wav' },
-  { type: 'TRANSCRIPT', label: '카카오톡 대화 내보내기', formats: 'TXT', accept: '.txt' },
-] as const
+const requiredFormats = { formats: 'PDF, JPG, PNG', accept: '.pdf,.jpg,.jpeg,.png', required: true } as const
+const requiredLabels = { RELIEF_APPLICATION: '피해구제신청서', INCIDENT_CONFIRMATION: '사건사고사실확인원', ID_CARD: '신분증 사본' }
+const requiredGroups = evidenceRequiredDocuments.map((type) => ({ type, label: requiredLabels[type], ...requiredFormats }))
+const otherGroup = {
+  type: 'EVIDENCE',
+  label: '기타 서류',
+  formats: 'PDF, JPG, PNG, M4A, MP3, WAV, TXT',
+  accept: '.pdf,.jpg,.jpeg,.png,.m4a,.mp3,.wav,.txt',
+  required: false,
+} as const
+const groups = [...requiredGroups, otherGroup] as const
+type UploadGroup = typeof groups[number]
+const otherTypes = new Set(['TRANSFER_HISTORY', 'PHOTO', 'CALL_RECORDING', 'TRANSCRIPT', 'EVIDENCE'])
 const card = 'space-y-3 rounded-2xl border border-[#e0e8ef] bg-white p-4'
 const copy = 'text-sm leading-relaxed break-keep text-[#545d65]'
 const mimeTypes: Record<string, string> = {
@@ -32,56 +38,54 @@ const mimeTypes: Record<string, string> = {
   m4a: 'audio/mp4', mp3: 'audio/mpeg', wav: 'audio/wav', txt: 'text/plain',
 }
 const emptyAnswers: EvidenceQuestionnaire = {}
-type Review = { packet: TestPackage; pdf: Blob }
+
+function belongsToGroup(file: ApiEvidence, group: UploadGroup) {
+  return group.required ? file.documentType === group.type : otherTypes.has(file.documentType)
+}
+
+function otherDocumentType(filename: string, mimeType: string) {
+  if (mimeType.startsWith('audio/')) return 'CALL_RECORDING'
+  if (mimeType === 'text/plain') return 'TRANSCRIPT'
+  if (/(?:이체|송금|입출금|거래)[\s_-]*(?:내역|확인)/.test(filename.normalize('NFC'))) return 'TRANSFER_HISTORY'
+  return mimeType.startsWith('image/') ? 'PHOTO' : 'EVIDENCE'
+}
 
 export function EvidenceApplicationFlow({ draft, api, update, save, onSubmit, consent, busy }: {
   draft: Draft
   api: CustomerApi
   update: (value: Partial<Draft>) => void
   save: SaveApplicationDraft
-  onSubmit: (packages: TestPackages, transactionCount: number, total: number, pdfs?: ReviewedPdfs) => void
+  onSubmit: SubmitApplication
   consent?: string
   busy?: boolean
 }) {
   const { setModal } = useNavigation()
   const incidentId = draft.remote!.incidentId
   const [files, setFiles] = useState<ApiEvidence[]>()
-  const [review, setReview] = useState<Review>()
-  const [pdfError, setPdfError] = useState('')
-  const [pdfRetry, setPdfRetry] = useState(0)
-  const [previewFile, setPreviewFile] = useState<ApiEvidence>()
   const [working, setWorking] = useState('')
   const [error, setError] = useState('')
+  const [documentIssues, setDocumentIssues] = useState<EvidenceDocumentIssue[]>([])
   const [reload, setReload] = useState(0)
   const action = useRef(false)
+  const documentFeedback = useRef<HTMLDivElement>(null)
   const disabled = Boolean(working || busy)
   const source = draft.extractedApplication
   const answers = draft.evidenceQuestionnaire ?? emptyAnswers
   const requestsCompensation = draft.procedures.includes('compensation')
   const requestsRefund = draft.procedures.includes('refund')
-  const steps = evidenceApplicationSteps(draft.procedures)
-  const questionnaireReady = evidenceQuestionnaireComplete(answers)
-  const stage = !source ? evidenceUploadStep : requestsCompensation && draft.step === evidenceReviewStep && !questionnaireReady
-    ? evidenceQuestionnaireStep : draft.step
+  const stage = evidenceResumeStep(draft)
+  const progress = evidenceProgress(draft.procedures, stage)
   const reviewing = stage === evidenceReviewStep
   const answering = stage === evidenceQuestionnaireStep
   const confirming = stage === evidenceDetailsStep
-  const rows = useMemo(() => matchEvidenceTransactions(draft), [draft])
-  const compensationTransfers = useMemo(() => rows.filter(({ compensation }) => compensation).map(({ transfer }) => transfer), [rows])
-  const packet = useMemo(() => reviewing && requestsCompensation && questionnaireReady && answers.unauthorizedTransferConfirmed === true
-    && compensationTransfers.length && source && consent ? evidencePacket({ ...source, compensationTransfers }, answers, consent) : undefined,
-  [reviewing, requestsCompensation, questionnaireReady, answers, compensationTransfers, source, consent])
-  const prepared = packet && review?.packet === packet ? review : undefined
-
-  useEffect(() => {
-    if (!packet) return
-    let active = true
-    setPdfError('')
-    void import('./applicationPdf').then(({ createApplicationPdf }) => createApplicationPdf('compensation', packet, true))
-      .then((pdf) => { if (active) setReview({ packet, pdf }) })
-      .catch((issue: unknown) => { if (active) setPdfError(customerApiMessage(issue)) })
-    return () => { active = false }
-  }, [packet, pdfRetry])
+  const uploading = stage === evidenceUploadStep
+  const { debitAccount, transactions } = draft
+  const ledger = draft.remote!.transactions
+  const rows = useMemo(() => matchEvidenceTransactions({ debitAccount, transactions, remote: { transactions: ledger }, extractedApplication: source }),
+    [debitAccount, transactions, ledger, source])
+  const compensationTransfers = evidenceCompensationRows(rows).map(({ transfer }) => transfer)
+  const questionnaireReady = evidenceQuestionnaireComplete(answers)
+  const needsTransferConfirmation = confirming && requestsCompensation && answers.unauthorizedTransferConfirmed !== true
 
   useEffect(() => {
     const controller = new AbortController()
@@ -93,6 +97,10 @@ export function EvidenceApplicationFlow({ draft, api, update, save, onSubmit, co
     return () => controller.abort()
   }, [api, incidentId, reload])
 
+  useEffect(() => {
+    if (documentIssues.length) documentFeedback.current?.focus()
+  }, [documentIssues, uploading])
+
   async function run(label: string, work: () => Promise<void>) {
     if (action.current || busy) return
     action.current = true
@@ -101,50 +109,80 @@ export function EvidenceApplicationFlow({ draft, api, update, save, onSubmit, co
     try {
       await work()
     } catch (issue) {
-      setError(customerApiMessage(issue))
+      const problems = evidenceDocumentIssues(issue)
+      if (problems.length) setDocumentIssues(problems)
+      else setError(customerApiMessage(issue))
     } finally {
       action.current = false
       setWorking('')
     }
   }
 
-  function upload(group: typeof groups[number], selected: File[]) {
+  function upload(group: UploadGroup, selected: File[]) {
     if (!selected.length || !files) return
     void run('원본 파일을 올리고 있어요.', async () => {
-      const existing = new Set(files.filter((file) => file.documentType === group.type)
+      const existing = new Set(files.filter((file) => belongsToGroup(file, group))
         .map((file) => `${file.originalName}:${file.sizeBytes}`))
+      const extensions = group.accept.split(',')
+      const failures: string[] = []
+      const procedures = draft.procedures.map((procedure) => applicationTypes[procedure])
       for (const file of selected) {
-        if (!group.accept.split(',').some((extension) => file.name.toLowerCase().endsWith(extension))) {
-          throw new Error(`${group.label}에 사용할 수 있는 형식은 ${group.formats}이에요.`)
+        try {
+          if (file.size === 0) throw new Error('내용이 없는 파일이에요. 서류가 담긴 파일을 올려 주세요.')
+          const extension = file.name.toLowerCase().match(/\.([^.]+)$/)?.[1] ?? ''
+          if (!extensions.includes(`.${extension}`)) {
+            throw new Error(`${group.formats} 파일을 선택해 주세요.`)
+          }
+          if (isGeneratedApplication(file.name)) throw new Error('작성된 신청서 PDF는 제출할 때 함께 저장돼요.')
+          const key = `${file.name}:${file.size}`
+          if (existing.has(key)) continue
+          const mimeType = mimeTypes[extension]
+          const documentType = group.required ? group.type : otherDocumentType(file.name, mimeType)
+          const uploaded = await api.upload(incidentId, file.slice(0, file.size, mimeType), file.name, documentType, procedures)
+          setFiles((current) => [...(current ?? []), uploaded])
+          setDocumentIssues((current) => current.filter((issue) => issue.documentType !== group.type || issue.code !== 'MISSING_DOCUMENT'))
+          if (group.required) update({ extractedApplication: undefined, evidenceQuestionnaire: undefined, evidenceSourceKey: undefined })
+          existing.add(key)
+        } catch (issue) {
+          failures.push(`${file.name} · ${customerApiMessage(issue)}`)
         }
-        if (isGeneratedApplication(file.name)) throw new Error('처음 작성한 피해구제신청서를 올려 주세요.')
-        const key = `${file.name}:${file.size}`
-        if (existing.has(key)) continue
-        const mimeType = mimeTypes[file.name.toLowerCase().split('.').at(-1) ?? '']
-        const uploaded = await api.upload(incidentId, file.slice(0, file.size, mimeType), file.name, group.type, draft.procedures.map((procedure) => applicationTypes[procedure]))
-        setFiles((current) => [...(current ?? []), uploaded])
-        update({ evidenceQuestionnaire: undefined })
-        existing.add(key)
       }
+      if (failures.length) throw new Error(failures.join('\n'))
     })
   }
 
   function readFiles() {
-    void run('서류에서 신청 정보를 읽고 있어요.', async () => {
+    if (!attachmentKey) return
+    if (source && attachmentKey === draft.evidenceSourceKey && !documentIssues.length) {
+      update({ step: evidenceDetailsStep })
+      return
+    }
+    void run('첨부 서류의 종류와 내용을 확인하고 있어요.', async () => {
       const extractedApplication = await api.prepareFromEvidence(incidentId)
-      if (!extractedApplication.relief) throw new Error(extractedApplication.warnings.at(-1) ?? '피해구제신청서를 확인해 주세요.')
-      if (!evidenceNarrative(extractedApplication)) throw new Error('피해 경위가 보이는 신청서나 사건사고사실확인원을 올려 주세요.')
-      const matched = matchEvidenceTransactions(draft, extractedApplication)
-      if (!matched.some(({ matched }) => matched)) throw new Error('앞에서 고른 피해 거래가 첨부 서류에 있는지 확인해 주세요.')
-      if (requestsCompensation && !matched.some(({ compensation }) => compensation)) {
-        throw new Error('선택한 거래 중 무단 이체로 확인된 거래가 없어요. 피해 거래와 증빙을 확인해 주세요.')
-      }
-      update({ step: evidenceDetailsStep, extractedApplication })
+      setDocumentIssues([])
+      update({ step: evidenceDetailsStep, extractedApplication, evidenceSourceKey: attachmentKey,
+        evidenceQuestionnaire: !draft.evidenceSourceKey || draft.evidenceSourceKey === attachmentKey ? draft.evidenceQuestionnaire : undefined })
     })
   }
 
-  function recordAnswers(changes: EvidenceQuestionnaire) {
-    update({ step: stage, evidenceQuestionnaire: { ...answers, ...changes } })
+  function confirmDetails() {
+    if (!canConfirm) return
+    if (requestsCompensation) {
+      update({ step: evidenceQuestionnaireStep, evidenceQuestionnaire: { ...answers, unauthorizedTransferConfirmed: true } })
+    } else {
+      update({ step: evidenceReviewStep })
+    }
+  }
+
+  function editFiles() {
+    setError('')
+    setReload((count) => count + 1)
+    update({ step: evidenceUploadStep })
+  }
+
+  function editAnswers() {
+    setError('')
+    update({ step: evidenceQuestionnaireStep })
   }
 
   function editDetails() {
@@ -152,119 +190,156 @@ export function EvidenceApplicationFlow({ draft, api, update, save, onSubmit, co
     update({ step: evidenceDetailsStep })
   }
 
-  function editFiles() {
-    setReview(undefined)
-    setError('')
-    update({ step: evidenceUploadStep, extractedApplication: undefined })
-  }
-
-  function editAnswers() {
-    setReview(undefined)
-    setError('')
-    update({ step: evidenceQuestionnaireStep })
-  }
-
-  if (previewFile) {
-    return <CustomerEvidenceScreen api={api} incidentId={incidentId} file={previewFile} onBack={() => setPreviewFile(undefined)} />
-  }
-
-  const missing = groups.filter((group) => 'required' in group && !files?.some((file) => file.documentType === group.type))
+  const attachmentKey = files && evidenceSourceKey(files)
   const transfers = requestsRefund ? rows.map(({ transfer }) => transfer) : compensationTransfers
   const total = transfers.reduce((sum, item) => sum + item.amount, 0)
-  const dateIssue = source && requestsCompensation ? compensationDateIssue(
-    compensationTransfers.map(({ at }) => at.slice(0, 10)).filter(Boolean).sort()[0] ?? '',
-    source.recognizedAt.slice(0, 10),
-  ) : ''
   const refund = evidenceRefundAccount(draft)
-  const canContinue = (!requestsRefund || Boolean(refund)) && !dateIssue
-  const canSubmit = reviewing && Boolean(consent) && canContinue && (!requestsCompensation || Boolean(prepared))
+  const filesChanged = Boolean(files && draft.evidenceSourceKey && attachmentKey !== draft.evidenceSourceKey)
+  const detailIssue = filesChanged ? '첨부 서류가 바뀌었어요. 서류를 다시 확인해 주세요.'
+    : !rows.length ? '신청할 피해 거래를 선택해 주세요.' : ''
+  const canConfirm = Boolean(source?.relief) && !detailIssue
+  const canSubmit = reviewing && Boolean(consent && attachmentKey) && canConfirm
+  const title = reviewing ? '제출할 신청서와 서류를 확인해 주세요'
+    : answering ? '비대면 금융사고 문진표'
+      : confirming ? '피해 경위를 확인해 주세요'
+        : '제출할 서류를 첨부해 주세요'
+  const previous = reviewing ? (requestsCompensation ? editAnswers : editDetails)
+    : answering ? editDetails : confirming ? editFiles : () => update({ step: evidenceUploadStep - 1 })
+  const next = answering ? () => update({ step: evidenceReviewStep }) : confirming ? confirmDetails : readFiles
+  const nextEnabled = answering ? canConfirm && questionnaireReady : confirming ? canConfirm : Boolean(attachmentKey)
+
+  function recordAnswers(changes: EvidenceQuestionnaire) {
+    update({ step: stage, evidenceQuestionnaire: { ...answers, ...changes } })
+  }
+
+  async function reviewPdf() {
+    if (!source?.relief || !consent) throw new Error('신청 내용을 불러오지 못했어요.')
+    const { createApplicationPdf } = await import('./applicationPdf')
+    const packet = evidencePacket({ applicant: { ...source.relief, debitAccount }, police: source.police ?? undefined,
+      recognizedAt: source.recognizedAt, occurrenceDate: evidenceOccurrenceDate(source),
+      narrative: evidenceNarrative(source), compensationTransfers,
+    }, answers, [consent], new Date().toISOString())
+    return createApplicationPdf('compensation', packet, true)
+  }
+
+  function submitDocuments() {
+    void run('신청을 접수하고 있어요.', async () => {
+      const issues = await onSubmit({}, transfers.length, total)
+      if (issues?.length) setDocumentIssues(issues)
+    })
+  }
+
+  function issueList(issues: EvidenceDocumentIssue[]) {
+    return <ul className="space-y-2 text-sm leading-relaxed text-[#8d321d]">
+      {issues.map((issue) => {
+        const group = groups.find(({ type }) => type === issue.documentType)
+        const filename = issue.fileName ?? files?.find(({ evidenceFileId }) => evidenceFileId === issue.evidenceFileId)?.originalName
+        return <li key={`${issue.documentType}-${issue.evidenceFileId}-${issue.code}`} className="[overflow-wrap:anywhere]">
+          <p className="font-semibold">{[!uploading && group?.label, filename].filter(Boolean).join(' · ')}</p>
+          <p>{issue.message}</p>
+        </li>
+      })}
+    </ul>
+  }
 
   function originals(items: ApiEvidence[], remove = false) {
     return (
       <ul className="space-y-2">
-        {items.map((file) => (
-          <li key={file.evidenceFileId} className="flex items-center gap-2 border-t border-[#e0e8ef] pt-2 text-sm">
-            <button type="button" className="min-h-10 flex-1 text-left font-semibold text-[#1264ad] [overflow-wrap:anywhere] underline"
-              disabled={disabled} onClick={() => setPreviewFile(file)}>{file.originalName ?? '첨부 파일'}</button>
-            {remove && <button type="button" className={secondaryButton} disabled={disabled}
-              aria-label={`${file.originalName ?? '첨부 파일'} 삭제`}
-              onClick={() => void run('파일을 삭제하고 있어요.', async () => {
-                await api.deleteEvidence(incidentId, file.evidenceFileId)
-                setFiles((current) => current?.filter((item) => item.evidenceFileId !== file.evidenceFileId))
-                update({ evidenceQuestionnaire: undefined })
-              })}>삭제</button>}
-          </li>
-        ))}
+        {items.map((file) => {
+          const name = file.originalName ?? '첨부 파일'
+          return (
+            <li key={file.evidenceFileId} className="flex flex-wrap items-center gap-2 border-t border-[#e0e8ef] pt-2 text-sm">
+              <span className="min-w-24 flex-1 font-semibold text-[#203b57] [overflow-wrap:anywhere]">{name}</span>
+              <div className="flex shrink-0 gap-2">
+                <Dialog.Root>
+                  <Dialog.Trigger asChild>
+                    <button type="button" className={secondaryButton} disabled={disabled}
+                      aria-label={`${name} 미리보기`}>미리보기</button>
+                  </Dialog.Trigger>
+                  <Dialog.Portal>
+                    <Dialog.Overlay className="fixed inset-0 z-40 bg-black/55" />
+                    <Dialog.Content
+                      className="fixed top-1/2 left-1/2 z-50 max-h-[90dvh] w-[calc(100%-24px)] max-w-3xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl bg-white p-4 shadow-xl">
+                      <div className="mb-3 flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <Dialog.Title className="font-bold text-[#203b57]">첨부 서류 미리보기</Dialog.Title>
+                          <Dialog.Description className={`mt-1 ${copy} [overflow-wrap:anywhere]`}>{name}</Dialog.Description>
+                        </div>
+                        <Dialog.Close asChild>
+                          <button type="button" className={`${secondaryButton} shrink-0`}>닫기</button>
+                        </Dialog.Close>
+                      </div>
+                      <CustomerEvidencePreview api={api} incidentId={incidentId} file={file} title={name} />
+                    </Dialog.Content>
+                  </Dialog.Portal>
+                </Dialog.Root>
+                {remove && <button type="button" className={secondaryButton} disabled={disabled}
+                  aria-label={`${name} 삭제`}
+                  onClick={() => void run('파일을 삭제하고 있어요.', async () => {
+                    await api.deleteEvidence(incidentId, file.evidenceFileId)
+                    setFiles((current) => current?.filter((item) => item.evidenceFileId !== file.evidenceFileId))
+                    setDocumentIssues((current) => current.filter((issue) => issue.evidenceFileId !== file.evidenceFileId))
+                    if (evidenceRequiredDocuments.some((type) => type === file.documentType)) {
+                      update({ extractedApplication: undefined, evidenceQuestionnaire: undefined, evidenceSourceKey: undefined })
+                    }
+                  })}>삭제</button>}
+              </div>
+            </li>
+          )
+        })}
       </ul>
     )
   }
 
   return (
-    <ApplicationStepLayout step={reviewing ? steps.review : stage}
-      totalSteps={steps.totalSteps}
-      title={reviewing ? '제출할 신청서와 서류를 확인해 주세요' : answering ? '비대면 금융사고 문진표'
-        : confirming ? '피해 경위를 확인해 주세요' : '신청에 필요한 서류를 올려 주세요'}
-      onBack={reviewing ? (requestsCompensation ? editAnswers : editDetails) : answering ? editDetails : confirming ? editFiles
-        : () => update({ step: evidenceUploadStep - 1 })}
+    <ApplicationStepLayout {...progress} compactHeading={uploading} title={title}
+      onBack={previous}
       backDisabled={disabled}
       onExit={disabled ? undefined : () => setModal('exit')}
-      footer={reviewing ? (
-        <button className={applicationButton} type="button" disabled={disabled || !canSubmit}
-          onClick={() => {
-            if (canSubmit) onSubmit(prepared ? { compensation: prepared.packet } : {}, transfers.length, total,
-              prepared ? { compensation: prepared.pdf } : undefined)
-          }}>동의하고 제출</button>
-      ) : (
-        <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2.5">
-          <button className={secondaryButton} type="button" disabled={disabled} onClick={() => void save()}>임시 저장</button>
-          <button className={applicationButton} type="button"
-            disabled={disabled || !consent || (answering ? !questionnaireReady : confirming ? !canContinue : !files || Boolean(missing.length))}
-            onClick={answering ? () => update({ step: evidenceReviewStep })
-              : confirming ? () => update({ step: requestsCompensation ? evidenceQuestionnaireStep : evidenceReviewStep }) : readFiles}>
-            {answering || (confirming && !requestsCompensation) ? '제출 서류 확인' : confirming ? '문진표 답변하기' : '첨부 서류 확인하기'}
-          </button>
+      footer={
+        <div className="space-y-2.5">
+          {needsTransferConfirmation && nextEnabled && <p id="transfer-confirmation" className={copy}>
+            다음 버튼을 누르면 표시된 책임분담 대상 거래를 직접 실행하거나 승인한 사실이 없음을 확인해요.
+          </p>}
+          <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2.5">
+            <button className={secondaryButton} type="button" disabled={disabled} onClick={() => void save()}>임시 저장</button>
+            <button className={applicationButton} type="button" disabled={disabled || (reviewing ? !canSubmit : !nextEnabled)}
+              aria-describedby={needsTransferConfirmation && nextEnabled ? 'transfer-confirmation' : undefined}
+              onClick={reviewing ? submitDocuments : next}>
+              {reviewing ? '동의하고 제출' : answering || (confirming && !requestsCompensation) ? '제출 서류 확인'
+                : needsTransferConfirmation ? '확인하고 문진표 답변하기' : confirming ? '문진표 답변하기' : '첨부 내용 확인'}
+            </button>
+          </div>
         </div>
-      )}>
+      }>
       <div className="space-y-4">
         {working && <p className={copy} role="status">{working}</p>}
         {error && <div className={card} role="alert">
-          <p className={copy}>{error}</p>
+          <p className={`${copy} whitespace-pre-line [overflow-wrap:anywhere]`}>{error}</p>
           {!files && <button type="button" className={secondaryButton} onClick={() => { setError(''); setReload((value) => value + 1) }}>다시 불러오기</button>}
         </div>}
-        {reviewing && source ? (
+        {Boolean(documentIssues.length) && (
+          <div ref={documentFeedback} tabIndex={-1} role="alert" className="space-y-3 rounded-xl border border-[#f2d0c4] bg-[#fff4ef] p-4">
+            <p className="text-sm font-bold text-[#8d321d]">확인이 필요한 첨부 서류가 있어요.</p>
+            {uploading ? <p className={copy}>아래 항목에서 파일별 안내를 확인해 주세요.</p> : <>
+              {issueList(documentIssues)}
+              <button type="button" className={secondaryButton} disabled={disabled} onClick={editFiles}>첨부 서류 수정</button>
+            </>}
+          </div>
+        )}
+        {reviewing ? (
           <>
             <section className={card}>
-              <h3 className="font-bold">신청할 절차</h3>
-              {requestsRefund && <p className={copy}>피해구제 거래 {transfers.length}건 · {won(total)}</p>}
-              {requestsCompensation && <p className={copy}>책임분담 대상 거래 {compensationTransfers.length}건 · {won(compensationTransfers.reduce((sum, item) => sum + item.amount, 0))}</p>}
+              <h3 className="font-bold">제출할 원본 파일</h3>
+              {files ? originals(files) : !error && <p className={copy} role="status">첨부 파일을 불러오고 있어요.</p>}
             </section>
-            {requestsCompensation && (
-              <label className={`${card} flex min-h-12 items-center gap-3 text-sm font-semibold break-keep`}>
-                <input type="checkbox" className="size-5 shrink-0 accent-[#1975ce]" disabled={disabled}
-                  checked={answers.unauthorizedTransferConfirmed === true}
-                  onChange={(event) => recordAnswers({ unauthorizedTransferConfirmed: event.target.checked })} />
-                {unauthorizedTransferDeclaration}
-              </label>
-            )}
-            {requestsCompensation && (prepared ? <ReviewedPdfActions file={prepared.pdf} /> : packet && (pdfError
-              ? <div role="alert" className={card}>
-                <p className={copy}>{pdfError}</p>
-                <button type="button" className={secondaryButton} disabled={disabled} onClick={() => setPdfRetry((retry) => retry + 1)}>PDF 다시 만들기</button>
-              </div>
-              : <p className={copy} role="status">답변을 반영한 PDF를 만들고 있어요.</p>))}
-            <section className={card}>
-              <h3 className="font-bold">올린 원본 파일</h3>
-              {originals(files ?? [])}
-              <div className="flex flex-wrap gap-2">
-                {requestsCompensation && <button type="button" className={secondaryButton} disabled={disabled} onClick={editAnswers}>문진표 답변 수정</button>}
-                <button type="button" className={secondaryButton} disabled={disabled} onClick={editDetails}>피해 경위 확인</button>
-                <button type="button" className={secondaryButton} disabled={disabled} onClick={editFiles}>서류 다시 올리기</button>
-              </div>
-            </section>
-            {canSubmit && <p className={`${card} ${copy}`}>{consent}</p>}
+            {requestsCompensation && <ReviewedPdfActions procedure="compensation" loadFile={reviewPdf} />}
+            {detailIssue && <p className={copy} role="alert">{detailIssue}</p>}
+            {consent && <p className={copy}>{consent}</p>}
           </>
-        ) : answering && source ? (
+        ) : answering ? (
           <>
+            {detailIssue && <p className={copy} role="alert">{detailIssue}</p>}
             <DocumentFormSection title="사고 관련 확인 사항">
               {questionnaireQuestions.map(({ key, field, options, other }, index) => {
                 const selected = options.find((option) => option === answers[key])
@@ -288,39 +363,45 @@ export function EvidenceApplicationFlow({ draft, api, update, save, onSubmit, co
           </>
         ) : confirming && source ? (
           <>
+            {detailIssue && <p role="alert" className={`${card} ${copy} text-[#a23a19]`}>{detailIssue}</p>}
+            {source.relief && !source.police && (
+              <p className={copy}>사건사고사실확인원에서 읽지 못한 신고 정보는 비워 두었어요.</p>
+            )}
             <EvidenceIncidentReview source={source} refund={refund} requestsRefund={requestsRefund}
               compensationTransfers={requestsCompensation ? compensationTransfers : []} disabled={disabled}
-              onChooseRefund={() => update({ refundAccount: draft.debitAccount })} onEditFiles={editFiles} />
-            {(!source.police || (requestsCompensation && (source.warnings.length > 0 || dateIssue))) && (
-              <section className={card} aria-label="서류 확인 안내">
-                {requestsCompensation ? source.warnings.map((warning) => <p key={warning} className={copy}>{warning}</p>) :
-                  <p className={copy}>사건사고사실확인원에서 읽지 못한 항목은 비워 두었어요.</p>}
-                {dateIssue && <p className={copy}>{dateIssue}</p>}
-              </section>
+              onEditFiles={editFiles} />
+            {!rows.length && (
+              <button type="button" className={secondaryButton} disabled={disabled} onClick={() => update({ step: 4 })}>피해 거래 다시 선택</button>
             )}
           </>
         ) : files ? (
-          <>
-            <p className={copy}>첨부 서류와 앞에서 선택한 거래로 신청서를 채워요. {requestsCompensation && '문진표 답변만 화면에서 선택해 주세요.'}</p>
+          <section aria-label="제출 서류 목록" className="space-y-2">
             {groups.map((group) => {
-              const uploaded = files.filter((file) => file.documentType === group.type)
+              const uploaded = files.filter((file) => belongsToGroup(file, group))
+              const issues = documentIssues.filter(({ documentType }) => documentType === group.type)
+              const status = issues.length ? '확인 필요' : uploaded.length ? `첨부 ${uploaded.length}개` : group.required ? '첨부 필요' : '선택'
+              const statusClass = issues.length ? 'bg-[#fff1d2] text-[#8d321d]' : uploaded.length ? 'bg-[#e0f5ee] text-[#146450]'
+                : group.required ? 'bg-[#fff1d2] text-[#7d5005]' : 'bg-[#f4f7fa] text-[#586572]'
               return (
-                <section key={group.type} className={card}>
-                  <h3 className="font-bold">{group.label} <span className={copy}>{'required' in group ? '필수' : '선택'}</span></h3>
-                  <p className={copy}>{group.formats}</p>
-                  <label className={`${secondaryButton} inline-flex cursor-pointer items-center focus-within:ring-2 focus-within:ring-[#1975ce] has-disabled:opacity-50`}>
-                    파일 선택
+                <div key={group.type} className="rounded-2xl border border-[#e0e8ef] bg-white">
+                  <label className={`${documentRowLayout} cursor-pointer rounded-2xl hover:bg-[#f4f7fa] focus-within:outline-2 focus-within:outline-[#1975ce] has-disabled:opacity-50`}>
+                    <span aria-hidden="true" className="shrink-0 text-[#1975ce]"><Icon name="file" size={20} /></span>
+                    <span className="min-w-0 flex-1 text-sm leading-snug font-bold break-keep">{group.label}</span>
+                    <span id={`evidence-status-${group.type}`} className={`shrink-0 rounded-md px-2 py-1 text-xs font-bold ${statusClass}`}>{status}</span>
+                    <span aria-hidden="true" className="shrink-0 text-[#68727b]"><Icon name="arrow" size={14} /></span>
                     <input type="file" multiple className="sr-only" aria-label={`${group.label} 파일 선택`}
+                      aria-describedby={`evidence-status-${group.type}${issues.length ? ` evidence-issues-${group.type}` : ''}`}
                       accept={group.accept} disabled={disabled} onChange={(event) => {
                         upload(group, Array.from(event.target.files ?? []))
                         event.target.value = ''
                       }} />
                   </label>
-                  {uploaded.length > 0 && originals(uploaded, true)}
-                </section>
+                  {uploaded.length > 0 && <div className="px-3 pb-3">{originals(uploaded, true)}</div>}
+                  {issues.length > 0 && <div id={`evidence-issues-${group.type}`} className="px-3 pb-3">{issueList(issues)}</div>}
+                </div>
               )
             })}
-          </>
+          </section>
         ) : !error && <p className={copy} role="status">첨부 파일을 불러오고 있어요.</p>}
       </div>
     </ApplicationStepLayout>

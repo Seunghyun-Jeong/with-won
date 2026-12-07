@@ -49,12 +49,12 @@ public class CustomerEvidenceAccessService {
 
     @Transactional
     public void delete(Long customerId, Long incidentId, Long evidenceFileId) {
-        EvidenceFile evidenceFile = findEvidence(customerId, incidentId, evidenceFileId);
-        var incident = incidentRepository.findByIdAndCustomer_Id(incidentId, customerId)
+        var incident = incidentRepository.findCustomerIncidentForUpdate(incidentId, customerId)
                 .orElseThrow(EvidenceNotFoundException::new);
         if (!incident.isDraft()) {
             throw new EvidenceDeletionNotAllowedException();
         }
+        EvidenceFile evidenceFile = findEvidence(customerId, incidentId, evidenceFileId);
         List<EvidenceVersion> versions = evidenceVersionRepository
                 .findAllByEvidenceFile_IdAndEvidenceFile_Incident_Customer_IdOrderByVersionNoDesc(
                         evidenceFileId, customerId);

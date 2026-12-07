@@ -39,7 +39,6 @@ export type ModalId =
   | ''
   | 'exit'
   | 'logout'
-  | 'resumeDraft'
   | 'official'
   | 'prepare'
   | 'privacy'

@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { employeeRequest, isDemo, login, logout } from "./employee-service";
+import { EmployeeApiError, employeeRequest, isDemo, login, logout } from "./employee-service";
 import styles from "./page.module.css";
 import { supportContactsHref, supportHref } from "./support-routes";
 
@@ -35,18 +35,20 @@ export function EmployeeName() {
 export function LoginForm() {
   const router = useRouter();
   const [pending, setPending] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [error, setError] = useState("");
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
     setPending(true);
-    setFailed(false);
+    setError("");
     try {
       await login(String(fields.get("loginId")).trim(), String(fields.get("password")));
       router.replace("/");
-    } catch {
-      setFailed(true);
+    } catch (issue: unknown) {
+      setError(issue instanceof EmployeeApiError && issue.status === 429
+        ? "로그인 시도가 많아요. 잠시 후 다시 시도해 주세요."
+        : "직원 ID와 비밀번호를 확인해 주세요.");
       setPending(false);
     }
   }
@@ -57,10 +59,10 @@ export function LoginForm() {
         <h1>직원 로그인</h1>
         <p>업무 시스템 이용을 위해 로그인해 주세요.</p>
       </div>
-      <label>직원 ID<input name="loginId" autoComplete="username" placeholder="직원 ID를 입력하세요" required /></label>
+      <label>직원 ID<input name="loginId" autoComplete="username" placeholder="직원 ID를 입력하세요" maxLength={80} required /></label>
       <label>비밀번호<input name="password" type="password" autoComplete="current-password" placeholder="비밀번호를 입력하세요" required /></label>
       <button type="submit" disabled={pending}>로그인</button>
-      {failed && <p role="alert">직원 ID와 비밀번호를 확인해 주세요.</p>}
+      {error && <p role="alert">{error}</p>}
       <div className={styles.loginHelp}>
         <a href={`${supportContactsHref}&from=login`}>계정·비밀번호 문의</a>
         <a href={`${supportHref("faq")}?from=login`}>헬프데스크</a>

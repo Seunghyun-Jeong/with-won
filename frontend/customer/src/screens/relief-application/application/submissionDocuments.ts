@@ -1,6 +1,6 @@
 import { type Draft, type Procedure, selectedTransactions } from '@/application'
+import type { EvidenceDocumentIssue } from '@/customerApi'
 import { validContactEmail, type ApplicationApplicant } from '@/customerProfile'
-import type { ApiCheckItem } from '@/customerApi'
 import { demandAccounts } from '@/screens/bank/demoAccounts'
 import {
   awarenessDateHelp,
@@ -77,6 +77,8 @@ export type TestPackage = PackageSnapshot & {
 }
 export type TestPackages = Partial<Record<Procedure, TestPackage>>
 export type ReviewedPdfs = Partial<Record<Procedure, Blob>>
+export type SubmitApplication = (packages: TestPackages, transactionCount: number, total: number, pdfs?: ReviewedPdfs) =>
+  void | Promise<EvidenceDocumentIssue[] | undefined>
 
 export function withWonPdfAllowed(packet: PackageSnapshot) {
   if (packet.unauthorizedTransferConfirmed !== undefined) return packet.unauthorizedTransferConfirmed
@@ -250,18 +252,6 @@ export const applicantFormValues = ({ birthDate, phone, email, telephone, addres
   address,
 })
 
-export const checkAnswers = { YES: '예', NO: '아니오', UNKNOWN: '모름', NA: '잃어버린 적 없음' } as const
-
-export function checkAnswerChoices(item: ApiCheckItem) {
-  let options = item.answerOptions
-  if (typeof options === 'string') {
-    try { options = JSON.parse(options) as string[] } catch { options = null }
-  }
-  const codes = Array.isArray(options) ? options : ['YES', 'NO', 'UNKNOWN']
-  return codes.filter((code): code is keyof typeof checkAnswers =>
-    Object.prototype.hasOwnProperty.call(checkAnswers, code)).map((code) => checkAnswers[code])
-}
-
 export function formModel(draft: Draft, applicant: ApplicationApplicant) {
   const doc = draft.documents
   const today = koreaToday()
@@ -294,9 +284,6 @@ export function formModel(draft: Draft, applicant: ApplicationApplicant) {
     ...applicantFormValues(applicant, !draft.remote),
     incident: awarenessDate,
     incidentTime: legacyTime,
-  }
-  for (const item of draft.remote?.checkItems ?? []) {
-    if (item.answerType === 'CHECKBOX') defaults[item.itemCode] = '아니오'
   }
   const isOwnAccount = (number: string, bank: string) => bank.trim() === '우리은행' &&
     (draft.remote ? [draft.debitAccount, draft.refundAccount].includes(number) && Boolean(number)
@@ -490,7 +477,7 @@ export function formModel(draft: Draft, applicant: ApplicationApplicant) {
         title: `피해 거래 ${count}`,
         fields: [sentAt, amount, bank, account, owner],
       })),
-      ...(!draft.remote ? [{
+      {
         title: '신고 및 피해구제 접수',
         fields: [
           agency,
@@ -501,19 +488,11 @@ export function formModel(draft: Draft, applicant: ApplicationApplicant) {
           field('reliefAppliedAt', '기존 피해구제 신청일', { type: 'date', optional: true }),
           field('priorReceipt', '기존 신청에서 안내받은 접수번호', { optional: true }),
         ],
-      }] : []),
+      },
       { title: '사고 경위', fields: [story, notes] },
       { title: '신청 확인', fields: [authorizationConfirmation] },
     ],
     questionnaire: [
-      ...(draft.remote ? [
-        { title: '사고 관련 질문', fields: draft.remote.checkItems.filter((item) => item.answerType !== 'CHECKBOX')
-          .map((item) => field(item.itemCode, item.question, { choices: checkAnswerChoices(item), optional: !item.required })) },
-        { title: '해당하는 상황을 모두 선택해 주세요', fields: draft.remote.checkItems.filter((item) => item.answerType === 'CHECKBOX' && item.itemCode.startsWith('EX_'))
-          .map((item) => field(item.itemCode, item.question, { checkbox: true, optional: true })) },
-        { title: '상대에게 제공한 정보를 모두 선택해 주세요', fields: draft.remote.checkItems.filter((item) => item.answerType === 'CHECKBOX' && item.itemCode.startsWith('FT_'))
-          .map((item) => field(item.itemCode, item.question, { checkbox: true, optional: true })) },
-      ] : [
       {
         title: '거래 확인 내역',
         fields: [
@@ -536,8 +515,6 @@ export function formModel(draft: Draft, applicant: ApplicationApplicant) {
           other && value(item) === questionnaireAnswers.OTHER ? [item, other] : [item]),
         questionnaireNotes,
       ] },
-
-      ]),
     ],
   }
 

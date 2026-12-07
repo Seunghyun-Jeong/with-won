@@ -3,6 +3,8 @@ package com.withwon.customer.incident.controller;
 import com.withwon.customer.evidence.controller.AdditionalEvidenceNotAllowedException;
 import com.withwon.customer.evidence.controller.EvidenceDeletionNotAllowedException;
 import com.withwon.customer.evidence.controller.EvidenceNotFoundException;
+import com.withwon.customer.evidence.service.InvalidApplicationDocumentsException;
+import java.util.List;
 import com.withwon.domain.notification.NotificationNotFoundException;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -11,6 +13,12 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 @RestControllerAdvice(basePackages = "com.withwon.customer")
 public class CustomerApiErrors {
+    @ExceptionHandler(InvalidApplicationDocumentsException.class)
+    @ResponseStatus(HttpStatus.UNPROCESSABLE_ENTITY)
+    DocumentError invalidDocuments(InvalidApplicationDocumentsException exception) {
+        return new DocumentError("INVALID_APPLICATION_DOCUMENTS", exception.issues());
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     ErrorBody invalidRequest() {
@@ -36,4 +44,5 @@ public class CustomerApiErrors {
     }
 
     record ErrorBody(String code) {}
+    record DocumentError(String code, List<InvalidApplicationDocumentsException.Issue> issues) {}
 }

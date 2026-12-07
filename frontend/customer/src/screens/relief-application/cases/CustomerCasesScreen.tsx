@@ -1,211 +1,419 @@
+import { isAxiosError } from 'axios'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { applicationProcedures, procedureNames, won, type Procedure } from '@/application'
+import { procedureNames, recentSubmissions, won, type Procedure } from '@/application'
 import { customerApiMessage, type ApiEvidence, type ApiFormVersion, type ApiIncident, type ApiIncidentDetail,
-  type ApiOutcome, type ApiSupplement, type ApplicationType, type CustomerApi, type ReliefForm } from '@/customerApi'
+  type ApiOutcome, type ApiSupplement, type ApplicationType, type CustomerApi } from '@/customerApi'
 import { applicationTypes, procedureFor } from '@/customerApplication'
 import { useNavigation } from '@/navigation'
-import { HistoryButton, HistoryFacts, HistoryLayout, HistoryLink, historyCard, historyCopy, historySecondary } from './HistoryLayout'
-import { caseDate } from './caseHistory'
-import { CustomerEvidenceScreen } from './CustomerEvidenceScreen'
+import { NotFoundPage } from '@/screens/NotFoundPage'
+import { CaseDetailScreen } from './CaseDetailScreen'
+import { CustomerCaseForm, CustomerCaseMaterials, CustomerEvidenceScreen, isApplicationPdf } from './CustomerCaseDocuments'
+import { CaseFacts, HistoryButton, HistoryFacts, HistoryLayout, HistoryLink, HistoryNotice, historyCard, historyCopy, historySecondary } from './HistoryLayout'
+import { SubmissionHistoryScreen } from './SubmissionHistoryScreen'
+import { caseDate, type ReliefCase } from './caseHistory'
+import { caseProgress, evidenceTitle, historyRecord, isAwaitingEmployeeReview, procedureStatusLabel, statusLabel, supplementTargets } from './customerCaseHistory'
 
-const statuses: Record<string, string> = {
-  RECEIVED: '접수 완료', SUBMITTED: '접수 완료', IN_REVIEW: '심사 중',
-  REVIEW: '심사 중', AWAITING_SUPPLEMENT: '보완 대기',
-  SUPPLEMENT_REQUIRED: '보완 필요', SUPPLEMENT_PENDING: '보완 대기', FSS_SUBMITTED: '금융감독원 제출',
-  REJECTED: '반려', WITHDRAWN: '철회', COMPLETED: '완료', CLOSED: '종료',
-  REQUESTED: '검토 대기', SENT: '보완 요청', RESPONDED: '보완 제출 완료', APPROVED: '승인', PENDING: '처리 대기',
-}
-const evidenceNames: Record<string, string> = {
-  ID_CARD: '신분증 사본', INCIDENT_CONFIRMATION: '사건사고사실확인원', RELIEF_APPLICATION: '피해구제신청서',
-  PRIVACY_CONSENT: '개인정보 수집 동의서', TRANSFER_HISTORY: '이체 내역', EVIDENCE: '기타 증빙',
-  PHOTO: '사진', CALL_RECORDING: '통화 녹음', TRANSCRIPT: '녹취록',
-}
 const additionalEvidenceTypes = ['EVIDENCE', 'TRANSFER_HISTORY', 'PHOTO', 'CALL_RECORDING', 'TRANSCRIPT']
 const amendmentNames = { CORRECT: '신청 내용 정정', ADD_TRANSACTION: '피해 거래 추가', REPLACE: '첨부 파일 교체', WITHDRAW: '절차 철회' }
 type CaseAction = { type: 'supplement'; request: ApiSupplement } | { type: 'amendment' }
+type CaseView = { page: 'materials' | 'requests' }
+  | { page: 'request' | 'submittedSupplement'; request: ApiSupplement }
+  | { page: 'action'; action: CaseAction }
+  | { page: 'result'; procedure: Procedure }
+  | { page: 'evidence'; file: ApiEvidence }
+  | { page: 'form'; form: ApiFormVersion }
+
 const field = 'min-h-11 w-full rounded-xl border border-[#cfdfed] bg-white px-3 py-2 text-base focus:outline-2 focus:outline-[#126ac0]'
-const statusLabel = (status: string) => statuses[status] ?? '처리 중'
+const emptyActivities = {}
 
-function evidenceTitle(file: ApiEvidence) {
-  return /^책임분담신청서와문진표-[0-9a-f]{16}\.pdf$/.test(file.originalName ?? '')
-    ? '비대면 금융사고 책임분담 신청서 및 문진표' : evidenceNames[file.documentType] ?? '제출 자료'
-}
-
-function formInfo(version: ApiFormVersion): ReliefForm | undefined {
-  try { return JSON.parse(version.formData) as ReliefForm } catch { return undefined }
-}
-
-export default function CustomerCasesScreen({ api, initialIncident, onResume, busy }: {
+export default function CustomerCasesScreen({ api, initialIncident, initialMaterials, onResume, busy }: {
   api: CustomerApi
   initialIncident?: number
+  initialMaterials?: boolean
   onResume: (id: number, followUp?: Procedure) => Promise<boolean>
   busy?: boolean
 }) {
-  const { back } = useNavigation()
+  const { back: exitHistory } = useNavigation()
   const [incidents, setIncidents] = useState<ApiIncident[]>()
-  const [detail, setDetail] = useState<ApiIncidentDetail>()
-  const [evidences, setEvidences] = useState<ApiEvidence[]>([])
-  const [outcomes, setOutcomes] = useState<ApiOutcome[]>([])
+  const [listError, setListError] = useState('')
   const [selected, setSelected] = useState(initialIncident)
-  const [action, setAction] = useState<CaseAction>()
-  const [version, setVersion] = useState<ApiFormVersion>()
-  const [preview, setPreview] = useState<ApiEvidence>()
+  const [loaded, setLoaded] = useState<{ detail: ApiIncidentDetail; files: ApiEvidence[]; results: ApiOutcome[] }>()
+  const [path, setPath] = useState<CaseView[]>(initialMaterials && initialIncident ? [{ page: 'materials' }] : [])
   const [error, setError] = useState('')
+  const [missingIncident, setMissingIncident] = useState<number>()
   const [message, setMessage] = useState('')
   const [working, setWorking] = useState(false)
   const [revision, setRevision] = useState(0)
+  const listFocus = useRef<HTMLElement | null>(null)
+  const selectedCase = selected === loaded?.detail.incidentId ? loaded : undefined
+  const view = path.at(-1)
+  const waitingIncident = !view && selected !== missingIncident && selectedCase && isAwaitingEmployeeReview(selectedCase.detail.incidentStatus)
+    ? selectedCase.detail.incidentId : undefined
 
   useEffect(() => {
     const controller = new AbortController()
+    setListError('')
+    void api.incidents(controller.signal).then((items) => {
+      if (!controller.signal.aborted) setIncidents(items)
+    }).catch((problem: unknown) => {
+      if (!controller.signal.aborted) setListError(customerApiMessage(problem))
+    })
+    return () => controller.abort()
+  }, [api, revision])
+
+  useEffect(() => {
+    if (selected === undefined) return
+    const controller = new AbortController()
+    setLoaded(undefined)
     setError('')
-    setDetail(undefined)
-    if (selected === undefined) {
-      api.incidents(controller.signal).then((items) => {
-        if (!controller.signal.aborted) setIncidents(items.filter(({ incidentStatus }) => incidentStatus !== 'DRAFT'))
-      }).catch(handleError)
-    } else {
-      Promise.all([api.detail(selected, controller.signal), api.evidence(selected, controller.signal),
-        api.results(selected, controller.signal)]).then(([data, files, results]) => {
-        if (controller.signal.aborted) return
-        if (data.incidentStatus === 'DRAFT') {
-          setSelected(undefined)
-          return
-        }
-        setDetail(data)
-        setEvidences(files)
-        setOutcomes(results)
-      }).catch(handleError)
-    }
-    function handleError(error: unknown) {
-      if (!controller.signal.aborted) setError(customerApiMessage(error))
-    }
+    setMissingIncident(undefined)
+    const attachmentsAndResults = Promise.allSettled([
+      api.evidence(selected, controller.signal), api.results(selected, controller.signal),
+    ])
+    void api.detail(selected, controller.signal).then(async (detail) => {
+      if (controller.signal.aborted) return
+      if (detail.incidentStatus === 'DRAFT') {
+        setPath([])
+        setSelected(undefined)
+        return
+      }
+      const [files, results] = await attachmentsAndResults
+      if (controller.signal.aborted) return
+      setLoaded({
+        detail,
+        files: files.status === 'fulfilled' ? files.value : [],
+        results: results.status === 'fulfilled' ? results.value : [],
+      })
+      if (files.status === 'rejected' || results.status === 'rejected') {
+        setError('일부 서류나 결과를 불러오지 못했어요.')
+      }
+    }).catch((problem: unknown) => {
+      if (controller.signal.aborted) return
+      if (isAxiosError(problem) && problem.response?.status === 404) {
+        setMissingIncident(selected)
+        controller.abort()
+      } else {
+        setError(customerApiMessage(problem))
+      }
+    })
     return () => controller.abort()
   }, [api, selected, revision])
 
-  const retry = () => setRevision((value) => value + 1)
-  const backToList = () => {
-    if (working || busy) return
-    if (action) setAction(undefined)
-    else if (version) setVersion(undefined)
-    else if (selected !== undefined) {
-      setSelected(undefined)
-      setMessage('')
-    } else back()
+  useEffect(() => {
+    if (selected === undefined) listFocus.current?.focus({ preventScroll: true })
+  }, [selected])
+
+  useEffect(() => {
+    if (waitingIncident === undefined) return
+    const controller = new AbortController()
+    let checking = false
+
+    async function checkReviewStart(incidentId: number) {
+      if (checking || document.hidden || controller.signal.aborted) return
+      checking = true
+      try {
+        const detail = await api.detail(incidentId, controller.signal)
+        if (!controller.signal.aborted && !isAwaitingEmployeeReview(detail.incidentStatus)) {
+          setRevision((value) => value + 1)
+        }
+      } catch (problem: unknown) {
+        if (!controller.signal.aborted && isAxiosError(problem) && problem.response?.status === 404) {
+          setMissingIncident(incidentId)
+        }
+      } finally {
+        checking = false
+      }
+    }
+
+    const check = () => void checkReviewStart(waitingIncident)
+    const timer = window.setInterval(check, 10_000)
+    window.addEventListener('focus', check)
+    return () => {
+      controller.abort()
+      window.clearInterval(timer)
+      window.removeEventListener('focus', check)
+    }
+  }, [api, waitingIncident, revision])
+
+  function retry() {
+    setRevision((value) => value + 1)
   }
 
-  async function uploadEvidence(file: File, documentType: string) {
-    if (!detail || working || busy) return
+  function open(item: ReliefCase) {
+    const target = incidents?.find(({ incidentNumber }) => incidentNumber === item.id)
+    if (!target) return
+    listFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    setPath([])
+    setMessage('')
+    setSelected(target.incidentId)
+  }
+
+  function push(next: CaseView) {
+    setPath((previous) => [...previous, next])
+  }
+
+  function back() {
+    if (working || busy) return
+    if (view) setPath((previous) => previous.slice(0, -1))
+    else setSelected(undefined)
+  }
+
+  function completeRequest() {
+    setPath([])
+    setMessage('요청을 제출했어요.')
+    retry()
+  }
+
+  async function download(detail: ApiIncidentDetail, file: ApiEvidence) {
+    if (working) return
+    setWorking(true)
+    setError('')
+    try {
+      const blob = await api.download(detail.incidentId, file.evidenceFileId)
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = file.originalName ?? evidenceTitle(file)
+      anchor.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (problem) {
+      setError(customerApiMessage(problem))
+    } finally {
+      setWorking(false)
+    }
+  }
+
+  async function uploadAdditionalEvidence(detail: ApiIncidentDetail, file: File, documentType: string) {
+    if (working || busy) return
+    const types = detail.applications.filter(({ status }) => status !== 'DRAFT')
+      .flatMap(({ applicationType }) => procedureFor(applicationType) ?? [])
+      .map((procedure) => applicationTypes[procedure])
     setWorking(true)
     setMessage('')
     try {
-      const uploaded = await api.upload(detail.incidentId, file, file.name, documentType, submittedTypes,
-        { purpose: 'ADDITIONAL_EVIDENCE' })
-      setEvidences((items) => [uploaded, ...items])
+      const uploaded = await api.upload(detail.incidentId, file, file.name, documentType, types, { purpose: 'ADDITIONAL_EVIDENCE' })
+      setLoaded((previous) => previous?.detail.incidentId === detail.incidentId
+        ? { ...previous, files: [uploaded, ...previous.files] } : previous)
       setMessage('추가 증빙 서류를 첨부했어요.')
     } finally {
       setWorking(false)
     }
   }
 
-  const submittedApplications = detail?.applications.filter(({ status }) => status !== 'DRAFT') ?? []
-  const submittedProcedures = submittedApplications.flatMap(({ applicationType }) => procedureFor(applicationType) ?? [])
-  const submittedTypes = [...new Set(submittedProcedures.map((procedure) => applicationTypes[procedure]))]
-  const isOpen = detail && detail.incidentStatus !== 'CLOSED'
-  const offered = isOpen ? applicationProcedures.filter((procedure) => !submittedProcedures.includes(procedure))
-    : []
-  const shownForm = version && formInfo(version)
-  if (detail && preview) {
-    return <CustomerEvidenceScreen api={api} incidentId={detail.incidentId} file={preview}
-      title={evidenceTitle(preview)} onBack={() => setPreview(undefined)} />
-  }
-  return <HistoryLayout title="신청내역 조회" onBack={backToList}
-    heading={action ? (action.type === 'supplement' ? '보완 자료 제출' : '접수 후 변경 요청')
-      : version ? (version.versionType === 'CONFIRMED' ? '확정 신청서' : '제출 신청서')
-      : selected === undefined ? '신청 내역' : '신청 상세'}>
+  const feedback = <>
     {error && <div role="alert" className="space-y-2 text-sm">
       <p>{error}</p>
-      <button className={historySecondary} onClick={retry}>다시 조회</button>
+      <button type="button" className={historySecondary} onClick={retry}>다시 조회</button>
     </div>}
     {message && <p role="status" className="text-sm font-semibold text-[#0b60ad]">{message}</p>}
-    {action && detail ? <CaseRequestForm api={api} detail={detail} evidence={evidences} action={action}
-      onComplete={() => { setAction(undefined); setMessage('요청을 제출했어요.'); retry() }} />
-      : version ? (shownForm ? <div className={historyCard}>
-        <HistoryFacts rows={[
-          ['신청인', shownForm.applicant?.name || '미등록'],
-          ['생년월일', shownForm.applicant?.birthDate || '미등록'],
-          ['주소', shownForm.applicant?.address || '미등록'],
-          ['휴대폰번호', shownForm.applicant?.phone || '미등록'],
-          ['집전화번호', shownForm.applicant?.telephone || '미등록'],
-          ['이메일', shownForm.applicant?.email || '미등록'],
-          ['신청 사유', shownForm.applicationReason || '미등록'],
-          ['문서 버전', version.versionNo],
-        ]} />
-      </div> : <p>신청서 데이터를 읽을 수 없어요.</p>)
-      : selected === undefined ? <>
-        {!incidents && !error && <p role="status">신청 내역을 불러오고 있어요.</p>}
-        {incidents?.length === 0 && <p>신청 내역이 없어요.</p>}
-        {incidents?.map((item) => <HistoryLink key={item.incidentId} title={item.incidentNumber}
-          detail={`${statusLabel(item.incidentStatus)} · ${caseDate(item.submittedAt ?? item.createdAt)}`}
-          onClick={() => { setSelected(item.incidentId); setMessage('') }} />)}
-      </> : detail ? <>
-        <div className={historyCard}><HistoryFacts rows={[
-          ['사건번호', detail.incidentNumber],
-          ['사건 상태', statusLabel(detail.incidentStatus)],
-          ['접수일', caseDate(detail.submittedAt)],
-          ['피해 거래', `${detail.incidentTransactions.length}건`],
-          ...submittedApplications.map((item) => {
-            const procedure = procedureFor(item.applicationType)
-            return [procedure ? procedureNames[procedure] : '신청 절차', statusLabel(item.status)] as const
-          }),
-        ]} /></div>
-        {offered.map((procedure) => <HistoryButton key={procedure} disabled={busy || working}
-          onClick={() => void onResume(detail.incidentId, procedure)}>{procedureNames[procedure]} 추가 신청</HistoryButton>)}
-        {detail.supplementRequests.filter(({ status }) => status !== 'DRAFT').map((request) => (
-          <section key={request.supplementRequestId} className={`${historyCard} space-y-3`}>
-            <h3 className="font-bold">{statusLabel(request.status)}</h3>
-            <HistoryFacts rows={[
-              ['대상', [request.refundTarget && '환급', request.compensationTarget && '자율배상'].filter(Boolean).join(' · ')],
-              ['제출 기한', caseDate(request.dueAt)],
-              ['요청 내용', request.message],
-              ['필요 자료', request.requiredItems],
-            ]} />
-            {request.status === 'SENT' && <HistoryButton disabled={working} onClick={() => setAction({ type: 'supplement', request })}>보완하기</HistoryButton>}
-          </section>
-        ))}
-        {detail.applicationFormVersions.filter((item) => ['CONFIRMED', 'SUBMITTED'].includes(item.versionType)).map((item) =>
-          <HistoryLink key={item.formVersionId} title={item.versionType === 'CONFIRMED' ? '확정 신청서' : '제출 신청서'}
-            detail={`버전 ${item.versionNo}`} onClick={() => setVersion(item)} />)}
-        {isOpen && detail.submittedAt && <CaseEvidenceUpload busy={Boolean(busy || working)} onUpload={uploadEvidence} />}
-        {evidences.map((file) => <HistoryLink key={file.evidenceFileId}
-          title={evidenceTitle(file)} detail={file.originalName}
-          action="확인" onClick={() => setPreview(file)} />)}
-        {detail.refundResults.map((result) => <div key={result.refundResultId} className={historyCard}>
-          <HistoryFacts rows={[
-            ['환급 결과 통지', caseDate(result.noticeDate)],
-            ['환급 결과 금액', won(Number(result.refundAmount))],
-            ['관련 계좌', result.maskedAccountNumber],
-          ]} />
-        </div>)}
-        {outcomes.map((result) => <section key={result.applicationId} className={`${historyCard} space-y-2`}>
-          <h3 className="font-bold">{result.applicationType === 'COMPENSATION' ? '자율배상 결과' : '환급 절차 결과'}</h3>
-          <HistoryFacts rows={[
-            ['결과', statusLabel(result.status)],
-            ...(result.amount !== null ? [['모의 배상액', won(Number(result.amount))] as const] : []),
-            ...(result.message ? [['안내', result.message] as const] : []),
-          ]} />
-        </section>)}
-        {isOpen && <button className={historySecondary} disabled={working}
-          onClick={() => setAction({ type: 'amendment' })}>접수 후 변경 요청</button>}
-        {detail.amendmentRequests.map((request) => <div key={request.amendmentRequestId} className={historyCard}>
-          <HistoryFacts rows={[
-            ['변경 요청', amendmentNames[request.requestType as keyof typeof amendmentNames] ?? '변경 요청'],
-            ['상태', statusLabel(request.status)],
-            ['사유', request.reason],
-          ]} />
-        </div>)}
-      </> : !error && <p role="status">신청 정보를 불러오고 있어요.</p>}
-  </HistoryLayout>
+  </>
+
+  function renderCase() {
+    if (!selectedCase) return (
+      <HistoryLayout title="신청 진행 현황" heading="신청 진행 현황" onBack={back}>
+        {feedback}
+        {!error && <p role="status">신청 정보를 불러오고 있어요.</p>}
+      </HistoryLayout>
+    )
+    const { detail, files, results } = selectedCase
+    const requests = detail.supplementRequests.filter(({ status }) => status !== 'DRAFT')
+    const activeRequest = requests.find(({ status }) => status === 'SENT')
+    const submittedRequest = requests.find(({ status }) => status === 'RESPONDED')
+    const item = caseProgress(detail, activeRequest ?? submittedRequest)
+    const showMaterials = () => push({ page: 'materials' })
+    const showRequests = () => push({ page: 'requests' })
+    const showEvidence = (file: ApiEvidence) => push({ page: 'evidence', file })
+    const showForm = (form: ApiFormVersion) => push({ page: 'form', form })
+    const showRequest = (request: ApiSupplement) => push({
+      page: request.status === 'RESPONDED' ? 'submittedSupplement' : 'request', request,
+    })
+    const showSupplement = (request: ApiSupplement) => push({ page: 'action', action: { type: 'supplement', request } })
+
+    switch (view?.page) {
+      case 'materials':
+        return <CustomerCaseMaterials item={item} detail={detail} files={files} onBack={back} onFile={showEvidence}
+          onForm={showForm} onRequests={showRequests}
+          upload={detail.submittedAt && detail.incidentStatus !== 'CLOSED' ? <CaseEvidenceUpload busy={Boolean(busy || working)}
+            onUpload={(file, documentType) => uploadAdditionalEvidence(detail, file, documentType)} /> : undefined}
+          feedback={feedback} />
+      case 'evidence':
+        return <CustomerEvidenceScreen key={view.file.evidenceFileId} api={api} incidentId={detail.incidentId} file={view.file} onBack={back} />
+      case 'form':
+        return <CustomerCaseForm detail={detail} form={view.form} onBack={back} />
+      case 'requests':
+        return <CustomerSupplementHistory item={item} requests={requests} onBack={back} onOpen={showRequest} />
+      case 'request':
+      case 'submittedSupplement':
+        return <CustomerSupplementDetails item={item} request={view.request} onBack={back}
+          onApply={() => showSupplement(view.request)} onHistory={showRequests} onMaterials={showMaterials} />
+      case 'action':
+        return (
+          <HistoryLayout title={view.action.type === 'supplement' ? '보완 서류 제출' : '접수 후 변경 요청'}
+            heading={view.action.type === 'supplement' ? '요청받은 서류를 첨부해 주세요' : '접수 후 변경 요청'}
+            description={view.action.type === 'supplement' ? '제출 전에 파일을 확인해 주세요.' : undefined} onBack={back}>
+            {view.action.type === 'supplement' && <div className={historyCard}><HistoryFacts rows={[
+              ['대상 절차', supplementTargets(view.action.request).map((procedure) => procedureNames[procedure]).join(' · ') || '미기록'],
+              ['제출 기한', caseDate(view.action.request.dueAt)],
+              ['요청된 서류', view.action.request.requiredItems || '미기록'],
+            ]} /></div>}
+            <CaseRequestForm key={view.action.type === 'supplement' ? view.action.request.supplementRequestId : 'amend'}
+              api={api} detail={detail} evidence={files} action={view.action} onComplete={completeRequest} />
+          </HistoryLayout>
+        )
+      case 'result':
+        return <CustomerOutcome item={item} detail={detail} procedure={view.procedure} results={results} onBack={back}
+          onMaterials={showMaterials} onForm={showForm} />
+      default: {
+        const outcomeProcedures = results.flatMap(({ applicationType }) => procedureFor(applicationType) ?? [])
+        const refundStatus = item.procedureStatuses?.refund
+        if (detail.refundResults.length && refundStatus && refundStatus !== 'REJECTED' && refundStatus !== 'WITHDRAWN'
+          && !outcomeProcedures.includes('refund')) outcomeProcedures.push('refund')
+        const pending = detail.applications.filter(({ status }) => status === 'DRAFT')
+        const pendingProcedure = pending.length === 1 ? procedureFor(pending[0].applicationType) : undefined
+        return (
+          <CaseDetailScreen item={item}
+            onBack={back} onExit={exitHistory}
+            onRequest={() => activeRequest && showRequest(activeRequest)}
+            onSupplement={() => activeRequest && showSupplement(activeRequest)}
+            onSubmittedSupplement={() => submittedRequest && showRequest(submittedRequest)}
+            onMaterials={showMaterials} onResult={(procedure) => push({ page: 'result', procedure })}
+            onAdditional={() => item.offer && void onResume(detail.incidentId, item.offer)}
+            onContinue={pending.length ? () => void onResume(detail.incidentId) : undefined}
+            server={{
+              results: outcomeProcedures,
+              supplementSubmitted: Boolean(submittedRequest && item.request === 'review'),
+              continueLabel: pendingProcedure ? `${procedureNames[pendingProcedure]} 이어서 준비하기` : '작성 이어가기',
+              documents: files.filter((file) => isApplicationPdf(file) && file.mimeType === 'application/pdf').map((file) => (
+                <section key={file.evidenceFileId} aria-label={`${evidenceTitle(file)} PDF`} className={`${historyCard} space-y-2`}>
+                  <h3 className="text-sm font-bold text-[#203b57]">{evidenceTitle(file)} PDF</h3>
+                  {file.documentType === 'RELIEF_APPLICATION' && file.originalName && <p className={historyCopy}>{file.originalName}</p>}
+                  <div className="grid grid-cols-2 gap-2">
+                    <button type="button" className={historySecondary} onClick={() => showEvidence(file)}>PDF 읽기</button>
+                    <button type="button" className={historySecondary} disabled={working} onClick={() => void download(detail, file)}>PDF 다운로드</button>
+                  </div>
+                </section>
+              )),
+            }}
+            supplementSection={<>
+              {feedback}
+              {Boolean(requests.length) && (
+                <HistoryLink title="보완 요청 및 제출 이력" detail="이전 요청과 제출 상태" onClick={showRequests} />
+              )}
+              {detail.incidentStatus !== 'CLOSED' && (
+                <button type="button" className={historySecondary}
+                  onClick={() => push({ page: 'action', action: { type: 'amendment' } })}>접수 후 변경 요청</button>
+              )}
+              {detail.amendmentRequests.map((request) => (
+                <div key={request.amendmentRequestId} className={historyCard}>
+                  <HistoryFacts rows={[
+                    ['변경 요청', amendmentNames[request.requestType as keyof typeof amendmentNames] ?? '변경 요청'],
+                    ['상태', statusLabel(request.status)],
+                    ['사유', request.reason],
+                  ]} />
+                </div>
+              ))}
+            </>} />
+        )
+      }
+    }
+  }
+
+  if (selected !== undefined && missingIncident === selected) return <NotFoundPage />
+
+  const records = (incidents ?? []).filter(({ incidentStatus }) => incidentStatus !== 'DRAFT').map(historyRecord)
+  const recent = new Set(recentSubmissions(records.map(({ id, submittedAt }) => ({ receiptNumber: id, submittedAt })))
+    .map(({ receiptNumber }) => receiptNumber))
+  return <>
+    <div className="h-full" hidden={selected !== undefined}>
+      <SubmissionHistoryScreen records={records.filter(({ id }) => recent.has(id))} activities={emptyActivities}
+        onOpen={open} onBack={exitHistory} server={{
+          loading: incidents === undefined && !listError, error: listError || undefined, retry,
+        }} />
+    </div>
+    {selected !== undefined && renderCase()}
+  </>
 }
+
+function CustomerSupplementDetails({ item, request, onBack, onApply, onHistory, onMaterials }: {
+  item: ReliefCase; request: ApiSupplement; onBack: () => void; onApply: () => void; onHistory: () => void; onMaterials: () => void
+}) {
+  const open = request.status === 'SENT'
+  const submitted = request.status === 'RESPONDED'
+  return (
+    <HistoryLayout title={submitted ? '보완 서류 제출 내역' : '보완 요청'}
+      heading={open ? '추가 서류를 제출해 주세요' : submitted ? '보완 서류가 제출되었어요' : statusLabel(request.status)}
+      onBack={onBack} footer={<HistoryButton onClick={open ? onApply : onBack}>{open ? '보완 서류 제출하기' : '확인'}</HistoryButton>}>
+      <CaseFacts item={item} />
+      <HistoryNotice title={open ? '제출 기한을 확인해 주세요' : '요청 정보'} tone={open ? 'warning' : 'info'}>
+        <HistoryFacts rows={[
+          ['대상 절차', supplementTargets(request).map((procedure) => procedureNames[procedure]).join(' · ') || '미기록'],
+          ['요청일', caseDate(request.sentAt ?? request.createdAt)],
+          ['제출 기한', caseDate(request.dueAt)],
+          ['상태', statusLabel(request.status)],
+        ]} />
+      </HistoryNotice>
+      <section className={`${historyCard} space-y-2`}>
+        <h3 className="font-bold">요청된 서류</h3>
+        <p className={historyCopy}>{request.requiredItems || '요청된 서류 정보가 없어요.'}</p>
+        <h4 className="text-sm font-semibold">요청 사유</h4>
+        <p className={historyCopy}>{request.message || '요청 사유가 기록되지 않았어요.'}</p>
+      </section>
+      {submitted && <HistoryLink title="제출한 신청서 및 서류" onClick={onMaterials} />}
+      <HistoryLink title="보완 요청 및 제출 이력" detail="이전 요청과 제출 자료" onClick={onHistory} />
+    </HistoryLayout>
+  )
+}
+
+function CustomerSupplementHistory({ item, requests, onBack, onOpen }: {
+  item: ReliefCase; requests: ApiSupplement[]; onBack: () => void; onOpen: (request: ApiSupplement) => void
+}) {
+  return (
+    <HistoryLayout title="보완 요청 및 제출 이력" heading="보완 요청 및 제출 이력"
+      onBack={onBack} footer={<HistoryButton onClick={onBack}>확인</HistoryButton>}>
+      <CaseFacts item={item} />
+      {requests.map((request) => (
+        <HistoryLink key={request.supplementRequestId} title={request.requiredItems || '보완 요청'}
+          detail={`${caseDate(request.sentAt ?? request.createdAt)} · ${statusLabel(request.status)}`}
+          onClick={() => onOpen(request)} />
+      ))}
+    </HistoryLayout>
+  )
+}
+
+function CustomerOutcome({ item, detail, procedure, results, onBack, onMaterials, onForm }: {
+  item: ReliefCase; detail: ApiIncidentDetail; procedure: Procedure; results: ApiOutcome[]
+  onBack: () => void; onMaterials: () => void; onForm: (form: ApiFormVersion) => void
+}) {
+  const refund = procedure === 'refund'
+  const outcome = results.find(({ applicationType }) => procedureFor(applicationType) === procedure)
+  const confirmed = detail.applicationFormVersions.find(({ formVersionId }) => formVersionId === detail.confirmedFormVersionId)
+  const title = refund ? '환급금 내역' : '자율배상 결과'
+  const status = item.procedureStatuses?.[procedure]
+  const refundRecords = refund && status !== 'REJECTED' && status !== 'WITHDRAWN' ? detail.refundResults : []
+  return (
+    <HistoryLayout title={title}
+      heading={status ? procedureStatusLabel(status) : title}
+      onBack={onBack} footer={<HistoryButton onClick={onBack}>신청 진행 현황 보기</HistoryButton>}>
+      {outcome && <div className={historyCard}><HistoryFacts rows={[
+        ['처리 상태', status ? procedureStatusLabel(status) : statusLabel(outcome.status)],
+        ...(outcome.amount !== null && !refundRecords.length
+          ? [['결정 금액', won(Number(outcome.amount))] as const] : []),
+      ]} /></div>}
+      {refundRecords.map((record) => (
+        <section key={record.refundResultId} className={`${historyCard} space-y-2`} aria-label="결과 요약">
+          <p className={historyCopy}>확정 피해환급금</p>
+          <p className="text-[29px] font-extrabold">{won(Number(record.refundAmount))}</p>
+          <HistoryFacts rows={[['결정 통지일', caseDate(record.noticeDate)], ['관련 계좌', record.maskedAccountNumber]]} />
+        </section>
+      ))}
+      {outcome?.message && <HistoryNotice title="은행이 안내한 처리 사유">{outcome.message}</HistoryNotice>}
+      <CaseFacts item={item} />
+      {confirmed && <HistoryLink title="확정 신청서" detail="은행이 확정한 신청서" onClick={() => onForm(confirmed)} />}
+      <HistoryLink title="제출한 신청서 및 서류" detail="신청서와 증빙 자료 확인" onClick={onMaterials} />
+    </HistoryLayout>
+  )
+}
+
 
 function CaseEvidenceUpload({ busy, onUpload }: {
   busy: boolean; onUpload: (file: File, documentType: string) => Promise<void>
@@ -233,7 +441,7 @@ function CaseEvidenceUpload({ busy, onUpload }: {
     <p className={historyCopy}>접수한 신청에 추가로 제출할 증빙 서류를 첨부해 주세요.</p>
     <label className="block space-y-1 text-sm font-semibold">서류 종류
       <select name="documentType" className={field} disabled={busy}>
-        {additionalEvidenceTypes.map((type) => <option key={type} value={type}>{evidenceNames[type]}</option>)}
+        {additionalEvidenceTypes.map((type) => <option key={type} value={type}>{evidenceTitle({ documentType: type, originalName: null })}</option>)}
       </select>
     </label>
     <label className="block space-y-1 text-sm font-semibold">추가 증빙 파일

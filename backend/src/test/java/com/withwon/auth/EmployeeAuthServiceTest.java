@@ -7,16 +7,15 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -31,7 +30,7 @@ class EmployeeAuthServiceTest {
     private AuthSessionRepository authSessionRepository;
 
     @Mock
-    private PasswordEncoder passwordEncoder;
+    private LoginAttemptGuard loginAttemptGuard;
 
     @Mock
     private JwtTokenService jwtTokenService;
@@ -44,15 +43,13 @@ class EmployeeAuthServiceTest {
         EmployeeAuthService service = new EmployeeAuthService(
                 employeeRepository,
                 authSessionRepository,
-                passwordEncoder,
+                loginAttemptGuard,
                 jwtTokenService,
                 Clock.fixed(Instant.parse("2026-11-25T00:00:00Z"), ZoneOffset.UTC));
 
-        when(employeeRepository.findByLoginIdAndActiveTrue("employee01"))
-                .thenReturn(Optional.of(employee));
-        when(employee.getPasswordHash()).thenReturn("$2a$hashed-password");
         when(employee.getId()).thenReturn(11L);
-        when(passwordEncoder.matches("password", "$2a$hashed-password")).thenReturn(true);
+        when(loginAttemptGuard.<Employee>verify(eq("EMPLOYEE"), eq("employee01"), eq("password"), any(), any()))
+                .thenReturn(employee);
         when(jwtTokenService.issue(11L, "EMPLOYEE")).thenReturn("employee-jwt-token");
         when(jwtTokenService.getExpirationSeconds()).thenReturn(3600L);
 
@@ -75,14 +72,12 @@ class EmployeeAuthServiceTest {
         EmployeeAuthService service = new EmployeeAuthService(
                 employeeRepository,
                 authSessionRepository,
-                passwordEncoder,
+                loginAttemptGuard,
                 jwtTokenService,
                 Clock.systemUTC());
 
-        when(employeeRepository.findByLoginIdAndActiveTrue("employee01"))
-                .thenReturn(Optional.of(employee));
-        when(employee.getPasswordHash()).thenReturn("$2a$hashed-password");
-        when(passwordEncoder.matches("wrong", "$2a$hashed-password")).thenReturn(false);
+        when(loginAttemptGuard.<Employee>verify(eq("EMPLOYEE"), eq("employee01"), eq("wrong"), any(), any()))
+                .thenThrow(new InvalidCredentialsException());
 
         assertThatThrownBy(() -> service.login(
                 new EmployeeLoginRequest("employee01", "wrong")))

@@ -12,9 +12,9 @@ public record CustomerIncidentListResponse(
         int totalPages
 ) {
 
-    public static CustomerIncidentListResponse from(Page<com.withwon.domain.incident.Incident> incidents) {
+    public static CustomerIncidentListResponse from(Page<CustomerIncidentListItemResponse> incidents) {
         return new CustomerIncidentListResponse(
-                incidents.map(CustomerIncidentListItemResponse::from).getContent(),
+                incidents.getContent(),
                 incidents.getNumber(),
                 incidents.getSize(),
                 incidents.getTotalElements(),

@@ -1,5 +1,6 @@
 package com.withwon.integration.ai.service;
 
+import com.withwon.integration.ai.dto.Bbox;
 import com.withwon.integration.ai.dto.Found;
 import com.withwon.integration.ai.dto.PoliceReportFields;
 import com.withwon.integration.ai.dto.PoliceReportFields.PoliceTransfer;
@@ -32,26 +33,31 @@ import java.util.regex.Pattern;
  */
 public final class FormFieldExtractor {
 
-    static final Pattern ACCOUNT = Pattern.compile("\\d{2,6}(-\\d{1,8}){1,3}");
+    static final Pattern ACCOUNT = Pattern.compile("\\d{2,6}(?:\\s*[-–]\\s*\\d{1,8}){1,3}");
     private static final Pattern BANK = Pattern.compile("^[가-힣A-Za-z]*(은행|뱅크|금고|농협|우체국|증권)$");
     static final Pattern NAME = Pattern.compile("^[가-힣]{2,5}$");
     // 촬영본은 "2026."과 "11. 18. 15:10"처럼 두 줄로 나뉘므로 줄을 이은 글에서 찾는다.
-    private static final Pattern DATE_TIME = Pattern.compile("(\\d{4}\\.\\s*\\d{1,2}\\.\\s*\\d{1,2}\\.)\\s*(\\d{2}:\\d{2})");
+    private static final Pattern DATE_TIME = Pattern.compile("(\\d{4}\\s*[.년/-]\\s*\\d{1,2}\\s*[.월/-]\\s*\\d{1,2}[.일]?)\\s*(\\d{1,2}\\s*:\\s*\\d{2})");
     private static final Pattern ISSUE_NUMBER = Pattern.compile("제\\d{4}-\\d+호");
-    private static final Pattern ISSUER = Pattern.compile("\\S+경찰서장");
+    private static final Pattern ISSUER = Pattern.compile("[가-힣]+(?:\\s+[가-힣]+){0,4}\\s*경찰서\\s*장");
     // "사건"이 "접수번호"와 다른 줄로 나뉘는 서류가 있어 "사건"은 요구하지 않는다.
     static final Pattern CASE_NUMBER_VALUE = Pattern.compile("\\d{4}-\\d{4,6}");
-    private static final Pattern CASE_NUMBER = Pattern.compile("접수번호\\s*(\\S+경찰서)\\s*(" + CASE_NUMBER_VALUE + ")");
+    private static final Pattern CASE_NUMBER = Pattern.compile("(?:접\\s*수|사\\s*건)\\s*번\\s*호\\s*[:：]?\\s*"
+            + "(?:[가-힣]+(?:\\s+[가-힣]+){0,4}\\s*경찰서\\s*)?(" + CASE_NUMBER_VALUE + ")");
+    private static final Pattern RELIEF_CELL_LABEL = Pattern.compile("성\\s*명|명\\s*의\\s*인|금융\\s*회사\\s*등|개설\\s*점포"
+            + "|생년\\s*월일|휴대\\s*전화\\s*번호|전자\\s*우편\\s*주소|주소|계좌\\s*번호");
+    private static final Pattern BANK_ACCOUNT_ROW = Pattern.compile("(?:([가-힣A-Za-z]*(?:은행|뱅크|금고|농협|우체국|증권))\\s*)?(" + ACCOUNT + ")");
     // 김우리 신청서와 확인원 서식의 칸 이름 중 이름 모양(한글 2~5자)에 걸리는 것. 값 칸이 비면 오른쪽의 이 줄이 값으로 잘못 읽히므로 값 후보에서 뺀다.
     // "예금주"는 사기이용계좌 쪽 OCR에서 라벨처럼 쓰여 같이 둔다.
     private static final Set<String> LABELS = Set.of("성명", "생년월일", "주소", "전화번호", "명의인", "신청인", "피해자", "접수번호", "접수일자",
             "개설점포", "금융회사등", "자산종류", "계정정보", "수량", "일시", "신청내용", "첨부서류", "피해일시", "피해장소", "피해상황",
             "사고개요", "용도", "담당자", "처리기간", "수수료", "안내사항", "예금주");
     private static final Pattern DAMAGE = Pattern.compile("금\\s*([\\d,]+원)");
+    static final Pattern POLICE_NARRATIVE = Pattern.compile("^\\s*\\(?\\s*(?:신\\s*고\\s*내\\s*용|사\\s*고\\s*개\\s*요)\\s*\\)?\\s*[:：]?\\s*");
     private static final Pattern VICTIM_ACCOUNT = Pattern.compile("계좌\\((\\d[\\d-]+\\d)\\)");
     // OCR이 "예금주" 앞 "(" 를 빠뜨리기도 해서 선택으로 둔다.
     private static final Pattern TRANSFER = Pattern.compile(
-            "(?:(?<=에서)|(?<=원,))\\s*([A-Za-z가-힣]+?)\\s*(\\d[\\d-]+\\d)\\(?예금주\\s*([가-힣]+)\\)로\\s*(?:(\\d+)회\\s*합계\\s*)?([\\d,]+원)");
+            "(?:(?<=에서)|(?<=원[,.，。]))\\s*([A-Za-z가-힣]+?)\\s*(\\d[\\d-]+\\d)\\(?예금주\\s*([가-힣]+)\\)로\\s*(?:(\\d+)회\\s*합계\\s*)?([\\d,]+원)");
 
     private FormFieldExtractor() {
     }
@@ -63,7 +69,8 @@ public final class FormFieldExtractor {
         Found<String> victimAccount = null;
         Found<String> victimBank = null;
         List<ReliefFormTransfer> transfers = new ArrayList<>();
-        List<Indexed> all = indexed(lines);
+        List<Indexed> all = indexed(lines).stream().flatMap(source -> reliefCells(source.line()).stream()
+                .map(cell -> new Indexed(source.seq(), cell))).toList();
         for (int page : lines.stream().map(ReadLine::page).distinct().sorted().toList()) {
             List<Indexed> pageLines = all.stream().filter(l -> l.page() == page).toList();
             List<Indexed> holders = pageLines.stream().filter(l -> compact(l).equals("명의인"))
@@ -86,6 +93,40 @@ public final class FormFieldExtractor {
             }
         }
         return new ReliefFormFields(name, victimAccount, victimBank, List.copyOf(transfers));
+    }
+
+    static List<ReadLine> reliefCells(ReadLine line) {
+        String text = line.text();
+        Matcher label = RELIEF_CELL_LABEL.matcher(text);
+        if (!label.find()) return List.of(line);
+
+        var cells = new ArrayList<ReadLine>();
+        if (!text.substring(0, label.start()).isBlank()) {
+            Matcher account = BANK_ACCOUNT_ROW.matcher(text).region(0, label.start());
+            if (!account.find() || !text.substring(0, account.start()).isBlank()
+                    || !text.substring(account.end(), label.start()).isBlank()) return List.of(line);
+            if (account.group(1) != null) addCell(cells, line, account.start(1), account.end(1));
+            addCell(cells, line, account.start(2), account.end(2));
+        }
+
+        int valueStart;
+        do {
+            addCell(cells, line, label.start(), label.end());
+            valueStart = label.end();
+            boolean nextLabel = label.find();
+            addCell(cells, line, valueStart, nextLabel ? label.start() : text.length());
+            if (!nextLabel) break;
+        } while (true);
+        return cells.size() > 1 ? cells : List.of(line);
+    }
+
+    private static void addCell(List<ReadLine> cells, ReadLine line, int start, int end) {
+        String text = line.text().substring(start, end).replaceFirst("^\\s*[:：]?\\s*", "").stripTrailing();
+        if (text.isBlank()) return;
+        Bbox box = line.bbox();
+        double widthPerCharacter = box.w() / line.text().length();
+        cells.add(new ReadLine(line.page(), new Bbox(box.x() + start * widthPerCharacter, box.y(),
+                (end - start) * widthPerCharacter, box.h()), text));
     }
 
     private static ReliefFormTransfer transfer(int page, List<Indexed> pageLines, Indexed victimHolder, Indexed fraudHolder) {
@@ -114,7 +155,7 @@ public final class FormFieldExtractor {
             return null;
         }
         LocalDate date = TimeNormalizer.date(m.group(1), 0);
-        LocalTime time = TimeNormalizer.time(m.group(2));
+        LocalTime time = TimeNormalizer.time(m.group(2).replaceAll("\\s+", ""));
         return date == null || time == null ? null : new Found<>(LocalDateTime.of(date, time), joined.seqAt(m.start()));
     }
 
@@ -145,29 +186,28 @@ public final class FormFieldExtractor {
                     transfer.group(4) == null ? 1 : Integer.parseInt(transfer.group(4)), won(transfer.group(5))));
         }
         return new PoliceReportFields(issueNumber, issuer, name,
-                caseNumber.find() ? new Found<>(caseNumber.group(2), flat.seqAt(caseNumber.start(2))) : null,
+                caseNumber.find() ? new Found<>(caseNumber.group(1), flat.seqAt(caseNumber.start(1))) : null,
                 damage.find() ? new Found<>(won(damage.group(1)), flat.seqAt(damage.start(1))) : null,
                 victimAccount.find() ? new Found<>(victimAccount.group(1), body.seqAt(victimAccount.start(1))) : null,
                 List.copyOf(transfers));
     }
 
-    /** "(신고내용)" 다음 줄부터 "신고임."으로 끝나는 줄까지. 라벨 줄이 없으면 사고개요를 못 찾은 것이라 빈 목록이다. */
     private static List<Indexed> overview(List<Indexed> all) {
-        int start = -1;
-        for (int i = 0; i < all.size(); i++) {
-            if (all.get(i).text().equals("(신고내용)")) {
-                start = i + 1;
-                break;
+        List<Indexed> contents = new ArrayList<>();
+        boolean foundHeading = false;
+        for (Indexed line : all) {
+            String text = line.text();
+            if (!foundHeading) {
+                Matcher heading = POLICE_NARRATIVE.matcher(text);
+                if (!heading.find()) continue;
+                foundHeading = true;
+                text = text.substring(heading.end());
+                if (text.isBlank()) continue;
             }
+            contents.add(new Indexed(line.seq(), new ReadLine(line.page(), line.line().bbox(), text)));
+            if (text.endsWith("신고임.")) break;
         }
-        if (start < 0) {
-            return List.of();
-        }
-        int end = start;
-        while (end < all.size() && !all.get(end).text().endsWith("신고임.")) {
-            end++;
-        }
-        return all.subList(start, Math.min(end + 1, all.size()));
+        return contents;
     }
 
     private static long won(String amount) {
