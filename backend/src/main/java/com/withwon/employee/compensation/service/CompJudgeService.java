@@ -29,8 +29,10 @@ import org.springframework.stereotype.Service;
  *
  * <p>판정 방식별 규칙
  * <ul>
- *   <li>DOC: 근거 검증을 통과한(VERIFIED) 태그가 있으면 해당, 없으면 NEEDS_CHECK. 서류에 없다는 것은 하지 않았다는 증거가 아니라 비해당은 나오지 않는다.
+ *   <li>DOC: 근거 검증을 통과한(VERIFIED) 태그가 있으면 해당, 없으면 NEEDS_CHECK. 서류에 없다는 것은 하지 않았다는 증거가 아니라 DOC는 비해당이 나오지 않는다.
  *       NEEDS_CHECK, NO_EVIDENCE 태그는 근거를 믿을 수 없어 근거로 치지 않는다.</li>
+ *   <li>DOC_ONLY(FT_ID_LOST_UNREPORTED, FT_ID_COPY_STORED, FT_PW_MEMO, FT_NO_LOCK): 근거는 DOC와 같고, 없으면 NEEDS_CHECK가 아니라 비해당이다.
+ *       피해자가 숨기기 쉬워 서류 말고는 알 길이 없는 과실이고, 입증은 은행 몫이라 근거 없이 과실로 보지 않는다.</li>
  *   <li>DOC_RECORD(EX_SELF_ORDER, 거래마다): 직접 이체한 서류 근거가 있고 그 거래에 새 기기나 원격 접속 기록이 없으면(NONE) 해당,
  *       기록이 있는데(REMOTE_OR_NEW_DEVICE) 근거가 없으면 비해당, 나머지는 NEEDS_CHECK.
  *       기록 UNKNOWN은 "기록 없음"으로 치지 않는다. 기록이 없는 것과 아직 모르는 것을 같게 두면 950만원 같은 원격 이체도 근거만 있으면 해당이 된다.</li>
@@ -170,6 +172,7 @@ public class CompJudgeService {
     private static Status status(JudgeBy judgeBy, boolean docEvidence, AccessRecord access) {
         return switch (judgeBy) {
             case DOC -> docEvidence ? Status.APPLIES : Status.NEEDS_CHECK;
+            case DOC_ONLY -> docEvidence ? Status.APPLIES : Status.NOT_APPLIES;
             case DOC_RECORD -> switch (access) {
                 case NONE -> docEvidence ? Status.APPLIES : Status.NEEDS_CHECK;
                 case REMOTE_OR_NEW_DEVICE -> docEvidence ? Status.NEEDS_CHECK : Status.NOT_APPLIES;

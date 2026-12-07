@@ -2,6 +2,7 @@ package com.withwon.integration.ai.dto;
 
 import static com.withwon.integration.ai.dto.CheckItem.JudgeBy.DATA;
 import static com.withwon.integration.ai.dto.CheckItem.JudgeBy.DOC;
+import static com.withwon.integration.ai.dto.CheckItem.JudgeBy.DOC_ONLY;
 import static com.withwon.integration.ai.dto.CheckItem.JudgeBy.DOC_RECORD;
 import static com.withwon.integration.ai.dto.CheckItem.JudgeBy.MANUAL;
 import static com.withwon.integration.ai.dto.CheckItem.Kind.EXCLUSION;
@@ -26,10 +27,10 @@ public final class CheckItems {
 
     public static final List<CheckItem> ALL = List.of(
             item("EX_PRIOR_RELIEF", EXCLUSION, INCIDENT, DATA, "이번 사고 전에 우리 은행에서 피해구제(환급 포함)나 배상 신청을 받은 적 있음"),
-            item("FT_ID_LOST_UNREPORTED", FAULT, INCIDENT, DOC, "신분증을 잃어버리고 바로 분실신고를 하지 않음", "NO"),
-            item("FT_ID_COPY_STORED", FAULT, INCIDENT, DOC, "신분증 사본을 휴대폰, PC, 클라우드에 저장", "YES"),
-            item("FT_PW_MEMO", FAULT, INCIDENT, DOC, "계좌번호와 계좌 비밀번호를 저장(메모)", "YES"),
-            item("FT_NO_LOCK", FAULT, INCIDENT, DOC, "휴대폰 잠금 없음", "NO"),
+            item("FT_ID_LOST_UNREPORTED", FAULT, INCIDENT, DOC_ONLY, "신분증을 잃어버리고 바로 분실신고를 하지 않음", "NO"),
+            item("FT_ID_COPY_STORED", FAULT, INCIDENT, DOC_ONLY, "신분증 사본을 휴대폰, PC, 클라우드에 저장", "YES"),
+            item("FT_PW_MEMO", FAULT, INCIDENT, DOC_ONLY, "계좌번호와 계좌 비밀번호를 저장(메모)", "YES"),
+            item("FT_NO_LOCK", FAULT, INCIDENT, DOC_ONLY, "휴대폰 잠금 없음", "NO"),
             item("EX_FAMILY", EXCLUSION, INCIDENT, DOC, "가족이나 지인이 한 거래", "YES"),
             item("EX_GOODS", EXCLUSION, INCIDENT, DOC, "물건 거래를 가장한 사기(물품대금, 중고거래, 쇼핑몰)", "YES"),
             item("EX_SERVICE", EXCLUSION, INCIDENT, DOC, "용역을 가장한 사기(중개 수수료, 게임아이템, 취업)", "YES"),
@@ -56,7 +57,7 @@ public final class CheckItems {
 
     /** 태깅 대상: 판정이 서류나 기록+서류인 항목. 데이터와 담당자가 판정하는 항목은 태깅하지 않는다(CheckItem 주석). */
     public static final List<CheckItem> TAG_TARGETS = ALL.stream()
-            .filter(i -> i.judgeBy() == DOC || i.judgeBy() == DOC_RECORD).toList();
+            .filter(i -> i.judgeBy() == DOC || i.judgeBy() == DOC_ONLY || i.judgeBy() == DOC_RECORD).toList();
 
     /** 점검 항목 코드의 한국어 이름. 목록에 없는 코드는 저장된 결과와 목록이 어긋난 것이라 숨기지 않고 예외를 던진다. */
     public static String nameOf(String code) {

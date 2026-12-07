@@ -88,6 +88,42 @@ class CompJudgeServiceTest {
         return only(judge(List.of(code), tags, answers), code);
     }
 
+    private static final List<String> DOC_ONLY_CODES = List.of("FT_ID_LOST_UNREPORTED", "FT_ID_COPY_STORED", "FT_PW_MEMO", "FT_NO_LOCK");
+
+    @Test
+    void 숨기기_쉬운_과실_4개는_태그가_없으면_비해당이다() {
+        for (String code : DOC_ONLY_CODES) {
+            assertThat(judgeOne(code, List.of(), Map.of()).status()).as(code).isEqualTo(NOT_APPLIES);
+        }
+    }
+
+    @Test
+    void 숨기기_쉬운_과실_4개는_검증된_태그가_있으면_해당이다() {
+        for (String code : DOC_ONLY_CODES) {
+            Line line = judgeOne(code, List.of(verified(code)), Map.of());
+
+            assertThat(line.status()).as(code).isEqualTo(APPLIES);
+            assertThat(line.tags()).as(code).hasSize(1);
+        }
+    }
+
+    @Test
+    void 숨기기_쉬운_과실_4개는_근거_확인이_안_된_태그만_있으면_비해당이다() {
+        for (String code : DOC_ONLY_CODES) {
+            for (EvidenceStatus status : List.of(EvidenceStatus.NEEDS_CHECK, EvidenceStatus.NO_EVIDENCE)) {
+                Line line = judgeOne(code, List.of(tag(code, status, "피해자가 했다", "했다")), Map.of());
+
+                assertThat(line.status()).as(code + " " + status).isEqualTo(NOT_APPLIES);
+                assertThat(line.tags()).as(code + " " + status).isEmpty();
+            }
+        }
+    }
+
+    @Test
+    void 일반_서류_항목은_태그가_없으면_여전히_NEEDS_CHECK다() {
+        assertThat(judgeOne("FT_SMISHING_LINK", List.of(), Map.of()).status()).isEqualTo(NEEDS_CHECK);
+    }
+
     @Test
     void 김우리_링크_앱_개인정보_보안매체_태그는_신청서_응답과_같아_해당이고_응답_불일치가_아니다() throws IOException {
         KimWooriCase kim = new KimWooriCase();
@@ -100,7 +136,7 @@ class CompJudgeServiceTest {
             assertThat(line.answerMismatch()).as(code).isFalse();
             assertThat(line.txId()).isNull();
         }
-        assertThat(only(result, "FT_NO_LOCK").status()).isEqualTo(NEEDS_CHECK);
+        assertThat(only(result, "FT_NO_LOCK").status()).isEqualTo(NOT_APPLIES);
         assertThat(only(result, "FT_NO_LOCK").answerMismatch()).isFalse();
         assertThat(only(result, "FT_GAVE_ID").status()).isEqualTo(NEEDS_CHECK);
     }
@@ -138,13 +174,13 @@ class CompJudgeServiceTest {
     }
 
     @Test
-    void 잠금_있음_응답은_비해당_응답이라_태그가_없으면_NEEDS_CHECK이고_태그가_있으면_해당과_응답_불일치다() {
+    void 잠금_있음_응답은_비해당_응답이라_태그가_없으면_비해당이고_태그가_있으면_해당과_응답_불일치다() {
         Map<String, String> answers = Map.of("FT_NO_LOCK", "YES");
 
         Line none = judgeOne("FT_NO_LOCK", List.of(), answers);
         Line tagged = judgeOne("FT_NO_LOCK", List.of(verified("FT_NO_LOCK")), answers);
 
-        assertThat(none.status()).isEqualTo(NEEDS_CHECK);
+        assertThat(none.status()).isEqualTo(NOT_APPLIES);
         assertThat(none.answerMismatch()).isFalse();
         assertThat(tagged.status()).isEqualTo(APPLIES);
         assertThat(tagged.answerMismatch()).isTrue();
