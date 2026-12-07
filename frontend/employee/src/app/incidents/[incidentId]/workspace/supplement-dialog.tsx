@@ -8,6 +8,12 @@ import css from "./case-workspace.module.css";
 const DEFAULT_DAYS = 14;
 const typeLabels: Record<string, string> = { REFUND: "환급", COMPENSATION: "자율배상" };
 
+// 백엔드는 심사 중(REVIEW)인 신청 절차에만 보완 요청을 받는다(Application.markAwaitingSupplement).
+// 금감원 제출 · 결정 이후이거나 이미 보완 대기인 절차는 고를 수 없게 막아 발송 실패를 미리 막는다.
+type ApplicationRow = NonNullable<CaseData["summary"]["applications"]>[number];
+const isRequestable = (app: ApplicationRow) => app.status === "REVIEW";
+const blockedReason = (app: ApplicationRow) => app.status === "AWAITING_SUPPLEMENT" ? "이미 보완 대기 중" : "심사 단계가 지나 요청 불가";
+
 function dateAfter(days: number) {
   const date = new Date();
   date.setDate(date.getDate() + days);
@@ -25,7 +31,8 @@ export function SupplementDialog({ data, onClose, onSent }: { data: CaseData; on
   const ref = useRef<HTMLDialogElement>(null);
   const idempotencyKey = useRef<string>(undefined);
   const applications = summary.applications ?? [];
-  const [targets, setTargets] = useState(() => new Set(applications.map((app) => app.applicationId)));
+  const requestable = applications.filter(isRequestable);
+  const [targets, setTargets] = useState(() => new Set(requestable.map((app) => app.applicationId)));
   const [title, setTitle] = useState("");
   const [items, setItems] = useState("");
   const [message, setMessageText] = useState("");
@@ -79,10 +86,13 @@ export function SupplementDialog({ data, onClose, onSent }: { data: CaseData; on
       <div className={css.field}>대상 신청 절차
         <div className={css.checkRow}>
           {applications.map((app) => <label key={app.applicationId}>
-            <input type="checkbox" checked={targets.has(app.applicationId)} onChange={() => toggle(app.applicationId)} />
+            <input type="checkbox" checked={targets.has(app.applicationId)} disabled={!isRequestable(app)}
+              onChange={() => toggle(app.applicationId)} />
             {typeLabels[app.applicationType] ?? app.applicationType}
+            {!isRequestable(app) && <small> ({blockedReason(app)})</small>}
           </label>)}
         </div>
+        {requestable.length === 0 && <p className={css.note}>지금 보완 요청을 보낼 수 있는 신청 절차가 없습니다. 심사 중인 절차에만 요청할 수 있습니다.</p>}
       </div>
       {suggestions.length > 0 && <div className={css.suggestBox}>
         <h3>✦ AI 추천 보완 항목</h3>
