@@ -91,4 +91,30 @@ class AnalysisInputOrderTest {
         assertThatThrownBy(() -> AiJobService.select(unknown)).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("NOT_A_TYPE");
     }
+
+    @Test
+    void 분석_입력에서_신분증은_빠지고_documentKeys에도_없다() {
+        List<EvidenceVersion> withIdCard = List.of(
+                version(1, "ID_CARD", "aaa", "신분증 1"),
+                version(2, "EVIDENCE", "bbb", "문자 캡처 1"),
+                version(3, "INCIDENT_CONFIRMATION", "ccc", "확인원 1"));
+
+        AiJobService.EvidenceSelection selection = AiJobService.analysisSelection(withIdCard);
+
+        assertThat(selection.evidenceVersionIds()).containsExactly(3L, 2L);
+        assertThat(selection.documentKeys()).containsExactly("INCIDENT_CONFIRMATION:ccc", "EVIDENCE:bbb");
+        assertThat(selection.table()).extracting(r -> r.evidenceVersionId()).doesNotContain(1L);
+        // 사전 점검과 분류가 쓰는 select는 신분증을 그대로 고른다
+        assertThat(AiJobService.select(withIdCard).evidenceVersionIds()).contains(1L);
+    }
+
+    @Test
+    void 신분증만_있으면_분석_입력은_비어_있다() {
+        AiJobService.EvidenceSelection selection = AiJobService.analysisSelection(
+                List.of(version(1, "ID_CARD", "aaa", "신분증 1")));
+
+        assertThat(selection.evidenceVersionIds()).isEmpty();
+        assertThat(selection.documentKeys()).isEmpty();
+        assertThat(selection.table()).isEmpty();
+    }
 }
