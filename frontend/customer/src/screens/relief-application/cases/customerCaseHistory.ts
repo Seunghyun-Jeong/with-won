@@ -20,7 +20,7 @@ const evidenceNames: Record<string, string> = {
 export const statusLabel = (status: string) => statuses[status] ?? '처리 중'
 
 const procedureLabels: Record<string, string> = {
-  ...statuses, REFUND_CONFIRMED: '환급금 확정', REFUNDED: '환급 완료',
+  ...statuses, REFUND_CONFIRMED: '환급금 확정', BRANCH_PAID: '지급 확인 중', REFUNDED: '환급 완료',
   APPROVED: '배상 승인', PAYOUT_PENDING: '배상 대기', COMPLETED: '배상 완료',
 }
 const endedStatuses = new Set(['REFUNDED', 'COMPLETED', 'REJECTED', 'WITHDRAWN'])
@@ -30,6 +30,13 @@ export const customerProcedureSteps: Record<Procedure, readonly string[]> = {
   refund: ['REVIEW', 'FSS_SUBMITTED', 'REFUND_CONFIRMED', 'REFUNDED'],
   compensation: ['REVIEW', 'APPROVED', 'PAYOUT_PENDING', 'COMPLETED'],
 }
+// 진행 막대에 따로 칸이 없는 상태는 가까운 단계 위치에 표시한다.
+// BRANCH_PAID: 영업점 지급 결과를 받았고 담당자가 확인하면 REFUNDED 로 끝난다 (백엔드 V10 이후 환급 흐름)
+const customerStepPositions: Record<string, string> = {
+  AWAITING_SUPPLEMENT: 'REVIEW',
+  BRANCH_PAID: 'REFUND_CONFIRMED',
+}
+export const customerStepPosition = (status: string) => customerStepPositions[status] ?? status
 
 export const procedureStatusLabel = (status: string) => procedureLabels[status] ?? '처리 중'
 const isEndedProcedure = (status: string) => endedStatuses.has(status)
@@ -45,7 +52,7 @@ function readProcedureStatuses(incidentStatus: string, values?: ApiIncident['app
     }
     if (['SUPPLEMENT_REQUIRED', 'SUPPLEMENT_PENDING'].includes(status)) return [[procedure, 'AWAITING_SUPPLEMENT']]
     if (status === 'PAID') return [[procedure, procedure === 'refund' ? 'REFUNDED' : 'COMPLETED']]
-    return [[procedure, customerProcedureSteps[procedure].includes(status) || branchingStatuses.includes(status) ? status : 'UNKNOWN']]
+    return [[procedure, customerProcedureSteps[procedure].includes(customerStepPosition(status)) || branchingStatuses.includes(status) ? status : 'UNKNOWN']]
   }))
 }
 
