@@ -4,7 +4,6 @@ import Image from "next/image";
 import Link from "next/link";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { compensationApplicationHref } from "../../compensation-application-routes";
-import { caseReviewHref } from "../../case-review-routes";
 import { compensationReviewHref } from "../../compensation-review-routes";
 import styles from "../../page.module.css";
 import { refundReviewHref } from "../../refund-review-routes";
@@ -117,7 +116,6 @@ export function DamageOverview({ incidentId, confirmed, refunds }: {
         <Link className={`${linkClass} ${css.refundReviewLink}`} href={refundReviewHref(incidentId)}>
           피해구제 심사<Image src="/figma/damage-review/refund-arrow.svg" alt="" width={18} height={18} />
         </Link>
-        <Link className={linkClass} href={caseReviewHref(incidentId, "report")}>통합 보고서</Link>
         <Link className={linkClass} href={supplementHref(incidentId)}>보완 요청</Link>
       </div>
     </WorkspaceTitle>

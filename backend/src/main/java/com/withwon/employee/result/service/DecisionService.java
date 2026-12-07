@@ -97,7 +97,12 @@ public class DecisionService {
                 .orElseThrow(() -> new ReviewTargetNotFoundException("신청서를 찾을 수 없습니다: " + applicationId));
         Incident incident = access.getAssignedIncident(employeeId, application.getIncident().getId());
         em.refresh(incident, LockModeType.PESSIMISTIC_WRITE);
-        if (!incident.getVersion().equals(request.version())) {
+        // 환급 금감원 제출은 현재 신청 상태를 잠근 뒤 최신 확정 거래를 기준으로 처리한다. 사건의 다른 영역이
+        // version을 올렸다는 이유만으로 제출이 계속 409가 되지 않게 하고, 다른 결정은 기존 충돌 검사를 유지한다.
+        boolean currentRefundSubmission = "REFUND".equals(application.getApplicationType())
+                && Decision.TYPE_SUBMIT_TO_FSS.equals(request.decisionType())
+                && "REVIEW".equals(application.getStatus());
+        if (!incident.getVersion().equals(request.version()) && !currentRefundSubmission) {
             throw new IncidentVersionConflictException();
         }
 
@@ -170,11 +175,11 @@ public class DecisionService {
         if (calculation.getCompensationAmount().signum() <= 0) {
             throw new ReviewRequestInvalidException("배상액이 0원이면 배상 승인을 할 수 없습니다. 배상 반려로 처리해 주세요.");
         }
-        // 직원-39: 환급 결과 등록 전에는 자율배상 승인을 저장할 수 없다. 배상 대상 거래가 아예 없으면(0원 승인) EMP-31 계산과
+        // 계좌별 환급액 자료가 확인되기 전에는 자율배상을 승인할 수 없다. 배상 대상 거래가 아예 없으면 EMP-31 계산과
         // 같은 이유로 이 검사를 건너뛴다 — "대상 거래 없는 사건"은 애초에 뗄 환급금도 없다.
         boolean hasTargets = !transactions.findConfirmedCompensationTargets(incident.getId()).isEmpty();
         if (hasTargets && !refundCompletion.isSatisfied(incident.getId())) {
-            throw new ReviewRequestInvalidException("환급 결과가 모두 등록되지 않아 자율배상을 승인할 수 없습니다.");
+            throw new ReviewRequestInvalidException("계좌별 환급액 자료가 확인되지 않아 자율배상을 승인할 수 없습니다.");
         }
 
         Account account = accounts.findFirstByCustomer_IdAndActiveTrueOrderByIdAsc(incident.getCustomer().getId())

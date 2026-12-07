@@ -15,8 +15,8 @@ import jakarta.persistence.Table;
 import java.time.LocalDateTime;
 
 // status_history 테이블. 사건 상태/배정 변경 이력을 남긴다(직원-45 감사 로그와는 별개 테이블).
-// application_id/customer_id는 다른 이벤트(신청 절차 상태 변경 등)에서 쓰는 칼럼이라
-// 지금(배정)은 incident/employee만 채운다.
+// 배정 이벤트는 incident/employee만, 신청 절차 상태 변경(환급 외부 응답 등)은 application_id까지 채운다.
+// customer_id는 아직 쓰는 이벤트가 없다.
 @Entity
 @Table(name = "status_history")
 public class StatusHistory {
@@ -28,6 +28,10 @@ public class StatusHistory {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "incident_id", nullable = false)
     private Incident incident;
+
+    // 신청 절차 엔티티와 묶지 않고 id만 둔다. 이력은 남기기만 하고, 조회는 시각 비교용 native query에서만 한다.
+    @Column(name = "application_id")
+    private Long applicationId;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "employee_id")
@@ -57,6 +61,30 @@ public class StatusHistory {
         history.fromStatus = fromStatus;
         history.toStatus = toStatus;
         return history;
+    }
+
+    // 외부 기관(모의) 응답으로 바뀐 경우 employee는 null이다. created_at은 DB가 찍으므로 경과 시간도 DB 시각으로 비교해야 한다.
+    public static StatusHistory forApplication(Incident incident, Long applicationId, Employee employee,
+                                               String fromStatus, String toStatus) {
+        StatusHistory history = new StatusHistory();
+        history.incident = incident;
+        history.applicationId = applicationId;
+        history.employee = employee;
+        history.eventType = "APPLICATION_STATUS";
+        history.fromStatus = fromStatus;
+        history.toStatus = toStatus;
+        return history;
+    }
+
+    public static StatusHistory forRefundBranchNotice(Incident incident, Long applicationId, Employee employee) {
+        StatusHistory history = forApplication(incident, applicationId, employee,
+                "REFUND_CONFIRMED", "REFUND_CONFIRMED");
+        history.eventType = "REFUND_BRANCH_NOTICE";
+        return history;
+    }
+
+    public Long getApplicationId() {
+        return applicationId;
     }
 
     public Long getId() {

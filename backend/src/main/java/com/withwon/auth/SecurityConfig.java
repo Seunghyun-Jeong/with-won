@@ -1,5 +1,6 @@
 package com.withwon.auth;
 
+import jakarta.servlet.DispatcherType;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -38,6 +39,11 @@ public class SecurityConfig {
                         .authenticationEntryPoint(authenticationEntryPoint)
                         .accessDeniedHandler(accessDeniedHandler))
                 .authorizeHttpRequests(auth -> auth
+                        // 컨트롤러에서 처리 안 된 예외(S3 오류, 파일 없음 등)는 Tomcat이 /error로 다시 디스패치한다.
+                        // JwtAuthenticationFilter는 OncePerRequestFilter라 이 디스패치에서 다시 돌지 않아 익명으로 보이므로,
+                        // 막아 두면 원래 500/404가 401로 바뀌고 프론트는 로그인 만료로 처리해 사용자를 로그아웃시킨다.
+                        // 경로(/error)가 아니라 디스패치 종류로 열어서, 외부에서 /error를 직접 부르는 요청은 계속 인증을 거친다.
+                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(
                                 AUTH_LOGIN_PATHS.toArray(String[]::new))
                         .permitAll()

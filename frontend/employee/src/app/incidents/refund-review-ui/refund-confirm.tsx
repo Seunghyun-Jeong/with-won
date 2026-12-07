@@ -108,9 +108,9 @@ export function RefundConfirm({ incidentId }: { incidentId: string }) {
   const accounts = groupAccounts(confirmedTransactions);
   const registered = incident.refund ?? [];
   const compensationStatus = incident.applications?.find(({ applicationType }) => applicationType === "COMPENSATION")?.status;
-  const canEditResults = (application.status === "FSS_SUBMITTED" || application.status === "REFUND_CONFIRMED")
+  // 영업점 지급 결과를 받은 뒤에도 담당자가 절차를 종료하기 전까지는 환급 결과를 확인할 수 있다.
+  const canEditResults = (application.status === "BRANCH_PAID" || application.status === "REFUND_CONFIRMED")
     && !["APPROVED", "PAYOUT_PENDING", "COMPLETED"].includes(compensationStatus ?? "");
-  const hasConfirmedRefund = registered.some((row) => row.refundAmount > 0);
   const registeredOf = ({ bank, account }: Account) => registered.find((row) => row.fraudBankCode === bank && row.fraudAccountNumber === account);
   const inputOf = (item: Account): Input => {
     const saved = registeredOf(item);
@@ -191,7 +191,7 @@ export function RefundConfirm({ incidentId }: { incidentId: string }) {
     setMessage("");
     try {
       await completeRefund(incidentId, incident.version);
-      setMessage("실제 환급 확인을 기록했습니다.");
+      setMessage("환급 절차를 종료했습니다.");
       reload();
     } catch (error) {
       fail(error);
@@ -294,8 +294,8 @@ export function RefundConfirm({ incidentId }: { incidentId: string }) {
         {canEditResults && <button className={styles.primary} type="button" disabled={busy} onClick={saveResults}>
           {busy ? "저장하는 중" : "환급 결과 저장"}
         </button>}
-        {application.status === "REFUND_CONFIRMED" && hasConfirmedRefund &&
-          <button className={styles.primary} type="button" disabled={busy} onClick={finishRefund}>실제 환급 확인</button>}
+        {application.status === "BRANCH_PAID" &&
+          <button className={styles.primary} type="button" disabled={busy} onClick={finishRefund}>절차 종료</button>}
       </div>
     </section>}
     {closed && <p>환급이 반려·철회되어 환급금은 0원으로 봅니다.</p>}

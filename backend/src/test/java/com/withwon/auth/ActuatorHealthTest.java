@@ -161,8 +161,8 @@ class ActuatorHealthTest {
 
     @Test
     void web으로_노출된_엔드포인트는_health뿐이다() {
-        // 실제 Tomcat에서는 없는 경로의 404도 /error로 넘어가 401로 보인다(이미 알려진 문제, 이 작업 범위 밖).
-        // 그래서 상태 코드 대신 노출 목록으로 확인하고, 아래 요청으로 내용이 안 나가는 것도 본다.
+        // 노출 여부는 상태 코드가 아니라 노출 목록으로 확인하고, 아래 요청으로 내용이 안 나가는 것도 본다.
+        // (/error 재디스패치가 401로 바뀌던 문제는 SecurityConfig에서 고쳤고 ErrorDispatchTest가 본다.)
         assertThat(webEndpoints.getEndpoints()).extracting(endpoint -> endpoint.getEndpointId().toLowerCaseString())
                 .containsExactly("health");
     }

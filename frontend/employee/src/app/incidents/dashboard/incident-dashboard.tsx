@@ -19,7 +19,7 @@ function ApplicationStatus({ item, type }: { item: EmployeeIncidentListItem; typ
   if (status === "DRAFT") return <>—</>;
   const label = status === "REJECTED" ? "반려"
     : ["REFUNDED", "PAID", "COMPLETED"].includes(status) ? "지급완료"
-      : ["FSS_SUBMITTED", "REFUND_CONFIRMED", "APPROVED", "PAYOUT_PENDING", "OBJECTION_PERIOD", "CLAIM_EXTINGUISHED", "REFUND_NOTIFIED", "DECIDED", "CLOSED"].includes(status) ? "심사완료"
+      : ["FSS_SUBMITTED", "FSS_DECIDED", "BRANCH_NOTIFIED", "BRANCH_PAID", "REFUND_CONFIRMED", "APPROVED", "PAYOUT_PENDING", "OBJECTION_PERIOD", "CLAIM_EXTINGUISHED", "REFUND_NOTIFIED", "DECIDED", "CLOSED"].includes(status) ? "심사완료"
         : ["SUBMITTED", "DOC_REVIEW", "SUPPLEMENT_REQUESTED", "TX_CONFIRMED", "UNDER_REVIEW", "WAITING_REFUND_RESULT", "CALCULATING", "REVIEW", "AWAITING_SUPPLEMENT"].includes(status) ? "서류제출"
           : applicationStatusLabel(status);
   const tone = label === "지급완료" ? "green" : label === "반려" ? "red" : "gray";

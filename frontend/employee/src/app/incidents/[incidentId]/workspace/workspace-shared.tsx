@@ -16,6 +16,8 @@ export type CaseData = {
   analysisError: string;
   // 사건 상세(EMP-03)와 분석(EMP-05)을 함께 다시 읽는다. 저장 뒤 사건 version이 바뀌므로 꼭 부른다.
   reload: () => void;
+  // 사건 상세만 다시 읽는다. 외부 응답(금감원·영업점)을 기다리며 주기적으로 확인할 때 분석까지 매번 읽지 않으려고 따로 둔다.
+  reloadSummary: () => void;
   openSupplement: () => void;
 };
 

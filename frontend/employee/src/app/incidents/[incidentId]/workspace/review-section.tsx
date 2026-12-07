@@ -1,13 +1,13 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  calculateCompensation, confirmApplicationForm, decideApplication, errorState, getCompensationCheckItems,
-  getTransactionReviewData, saveCompensationReview, saveRefundResults,
+  calculateCompensation, completeRefund, confirmApplicationForm, decideApplication, EmployeeApiError, errorState, getCompensationCheckItems,
+  getEmployeeIncident, getTransactionReviewData, notifyRefundBranch, saveCompensationReview,
   type CheckItemLine, type CheckStatus, type CompensationCalculation, type IncidentSummary, type TransactionReviewData,
 } from "../../../employee-service";
+import { applicationStatusLabel } from "../../../incident-data";
 import { CheckedText } from "../../review-ui/checked-text";
 import { caseSectionHref } from "./case-sections";
 import { applicationOf, Badge, Message, PageTitle, formatDateTime, useMutation, won, type CaseData } from "./workspace-shared";
@@ -43,7 +43,8 @@ function stepStates(done: boolean[]): StepState[] {
 
 function Steps({ labels, done }: { labels: string[]; done: boolean[] }) {
   const states = stepStates(done);
-  return <div className={css.steps}>{labels.map((label, index) =>
+  // 환급은 외부 응답 단계가 붙어 단계 수가 절차마다 달라 한 줄에 모두 들어가도록 칸 수를 맞춘다.
+  return <div className={css.steps} style={{ gridTemplateColumns: `repeat(${labels.length}, 1fr)` }}>{labels.map((label, index) =>
     <div key={label} className={css.step} data-state={states[index]}>
       <b>{states[index] === "done" ? "✓" : String(index + 1).padStart(2, "0")}</b>{label}
     </div>)}</div>;
@@ -76,31 +77,93 @@ function DecisionForm({ options, disabled, disabledReason, busy, onSubmit }: {
   </>;
 }
 
+// 금감원 제출 뒤 외부 응답 순서. 뒤 단계일수록 앞 단계를 모두 지난 상태다.
+const refundProgressOrder = ["FSS_SUBMITTED", "REFUND_CONFIRMED", "BRANCH_PAID", "REFUNDED"];
+// 금감원·영업점 응답을 기다리는 상태. 이때만 서버를 주기적으로 다시 읽는다.
+const REFUND_POLL_MS = 2_000;
+
+function reached(status: string, step: string) {
+  const index = refundProgressOrder.indexOf(status);
+  return index >= 0 && index >= refundProgressOrder.indexOf(step);
+}
+
+type ReportLine = { label: string; value: ReactNode };
+
+function RefundReport({ title, recipient, state, lines, children }: {
+  title: string; recipient: string; state: string; lines: ReportLine[]; children?: ReactNode;
+}) {
+  return <section className={css.refundReport} aria-label={title}>
+    <header className={css.refundReportHead}>
+      <div><p>환급 업무 보고서</p><h3>{title}</h3></div>
+      <Badge tone={state === "수신 완료" || state === "제출 완료" ? "green" : "blue"}>{state}</Badge>
+    </header>
+    <dl className={css.refundReportLines}>
+      <div><dt>수신처</dt><dd>{recipient}</dd></div>
+      {lines.map(({ label, value }) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+    </dl>
+    {children && <div className={css.refundReportFooter}>{children}</div>}
+  </section>;
+}
+
 function RefundPanel({ data, review, accounts }: { data: CaseData; review?: TransactionReviewData; accounts: Account[] }) {
-  const { incidentId, summary } = data;
+  const { incidentId, summary, reloadSummary } = data;
   const application = applicationOf(summary, "REFUND");
   const canEdit = summary.permissions.canEdit;
-  const [drafts, setDrafts] = useState<Record<string, { amount: string; date: string }>>({});
   const idempotency = useRef<string>(undefined);
-  const { busy, message, run } = useMutation(data.reload);
-  const registered = new Map((summary.refund ?? []).map((result) => [accountKey(result), result]));
-  const resultsDone = accounts.length > 0 && accounts.every((account) => registered.has(accountKey(account)));
+  const { busy, message, run, setMessage } = useMutation(data.reload);
   const status = application?.status ?? "";
-  const decided = terminalStatuses.includes(status);
+  const ended = ["REJECTED", "WITHDRAWN"].includes(status);
+  const decided = ended || reached(status, "FSS_SUBMITTED");
+  const branchNotified = (summary.refundBranchNotified ?? false) || reached(status, "BRANCH_PAID");
+  const waiting = status === "FSS_SUBMITTED" || (status === "REFUND_CONFIRMED" && branchNotified);
+
+  // 금감원·영업점 응답은 서버에서 비동기로 오므로(현재 모의 응답 약 5초) 기다리는 동안만 상태를 다시 읽는다.
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(reloadSummary, REFUND_POLL_MS);
+    return () => clearInterval(timer);
+  }, [waiting, reloadSummary]);
+
+  // 영업점 결과가 도착했는데도 이전 "지급 결과를 기다립니다" 안내가 남지 않게 한다.
+  useEffect(() => {
+    if (status === "BRANCH_PAID" && message?.error) setMessage(undefined);
+  }, [status, message, setMessage]);
 
   if (!application) return <p className={css.note}>이 사건에는 환급 신청이 없습니다.</p>;
 
-  const pending = accounts.filter((account) => !registered.has(accountKey(account)));
-  const filled = pending.filter((account) => drafts[accountKey(account)]?.amount.trim() && drafts[accountKey(account)]?.date);
+  async function notifyBranch() {
+    if (await run(async () => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const latest = await getEmployeeIncident(incidentId, new AbortController().signal, []);
+        if (applicationOf(latest, "REFUND")?.status !== "REFUND_CONFIRMED" || latest.refundBranchNotified) {
+          throw new EmployeeApiError(409);
+        }
+        try {
+          await notifyRefundBranch(incidentId, latest.version);
+          return;
+        } catch (problem) {
+          if (!(problem instanceof EmployeeApiError && problem.status === 409 && attempt === 0)) throw problem;
+        }
+      }
+    }, "영업점에 환급금 지급을 통지했습니다. 지급 결과를 기다립니다.")) {
+      reloadSummary();
+    }
+  }
 
-  async function saveResults() {
-    const refundResults = filled.map((account) => ({
-      fraudBankCode: account.fraudBankCode, fraudAccountNumber: account.fraudAccountNumber,
-      refundAmount: Number(drafts[accountKey(account)].amount), noticeDate: drafts[accountKey(account)].date,
-    }));
-    if (await run(() => saveRefundResults(incidentId, { refundResults, version: summary.version }), `계좌 ${refundResults.length}개의 환급 결과를 등록했습니다.`)) {
-      setDrafts({});
-      data.reload();
+  async function finishRefund() {
+    if (await run(async () => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const latest = await getEmployeeIncident(incidentId, new AbortController().signal, []);
+        if (applicationOf(latest, "REFUND")?.status !== "BRANCH_PAID") throw new EmployeeApiError(422);
+        try {
+          await completeRefund(incidentId, latest.version);
+          return;
+        } catch (problem) {
+          if (!(problem instanceof EmployeeApiError && problem.status === 409 && attempt === 0)) throw problem;
+        }
+      }
+    }, "환급 절차를 종료했습니다.")) {
+      reloadSummary();
     }
   }
 
@@ -115,50 +178,114 @@ function RefundPanel({ data, review, accounts }: { data: CaseData; review?: Tran
     return saved;
   }
 
+  async function submitToFss() {
+    if (!application || !review) return;
+    const applicationId = application.applicationId;
+    idempotency.current ??= crypto.randomUUID();
+    const key = idempotency.current;
+    const saved = await run(async () => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const latest = await getEmployeeIncident(incidentId, new AbortController().signal, []);
+        const currentApplication = applicationOf(latest, "REFUND");
+        if (currentApplication?.applicationId !== applicationId || currentApplication.status !== "REVIEW") {
+          throw new EmployeeApiError(422);
+        }
+        try {
+          await decideApplication(applicationId, key, {
+            decisionType: "SUBMIT_TO_FSS",
+            reason: "확정된 피해 거래와 신청 자료를 검토하여 금융감독원 환급 심사를 요청함",
+            publicReason: "피해구제 신청 자료를 금융감독원에 제출했습니다.",
+            version: latest.version,
+          });
+          return;
+        } catch (problem) {
+          if (!(problem instanceof EmployeeApiError && problem.status === 409 && attempt === 0)) throw problem;
+        }
+      }
+    }, "금감원에 제출했습니다. 환급 결정을 기다립니다.");
+    idempotency.current = undefined;
+    if (saved) data.reload();
+  }
+
   const totalInflow = accounts.reduce((sum, account) => sum + account.inflow, 0);
-  const totalRefund = [...registered.values()].reduce((sum, result) => sum + result.refundAmount, 0);
+  const recordedRefunds = summary.refund ?? [];
+  const refundAmountsAvailable = accounts.length > 0 && accounts.every((account) =>
+    recordedRefunds.some((result) => accountKey(result) === accountKey(account)));
+  const recordedRefundTotal = recordedRefunds.reduce((sum, result) => sum + result.refundAmount, 0);
+  const submittedDecision = (summary.decisions ?? []).find((decision) => decision.applicationId === application.applicationId && decision.decisionType === "SUBMIT_TO_FSS");
+  const reportBase: ReportLine[] = [
+    { label: "사건번호", value: summary.incident.incidentNumber },
+    { label: "신청인", value: summary.customerProfile?.name ?? "확인 중" },
+    { label: "확정 피해 거래", value: review || summary.damageSummary
+      ? `${review?.confirmedTransactions.length ?? summary.damageSummary?.confirmedCount ?? 0}건 · ${won(review?.confirmedDamageAmount ?? summary.damageSummary?.confirmedAmount ?? 0)}`
+      : "불러오는 중" },
+    { label: "사기이용계좌", value: accounts.length ? accounts.map((account) => `${account.fraudBankCode} ${account.fraudAccountNumber}`).join(" · ") : "확인 중" },
+  ];
+  const submissionLines: ReportLine[] = [
+    ...reportBase,
+    { label: "제출 내용", value: "확정 피해 거래 및 피해구제 신청 자료의 환급 심사 요청" },
+    { label: "피해금 유입액", value: review ? won(totalInflow) : "불러오는 중" },
+  ];
+  const receivedLines: ReportLine[] = [
+    ...reportBase,
+    { label: "제출 일시", value: formatDateTime(submittedDecision?.decidedAt) },
+    { label: "결정 내용", value: reached(status, "REFUND_CONFIRMED") ? "환급금 확정 결과 수신" : "금감원 결정 대기 중" },
+    { label: "계좌별 환급액", value: refundAmountsAvailable ? won(recordedRefundTotal) : "금액 자료 미수신" },
+  ];
+  const branchLines: ReportLine[] = [
+    ...reportBase,
+    { label: "통지 내용", value: "사기이용계좌별 환급금 지급 처리 및 결과 회신 요청" },
+    { label: "지급 대상 계좌", value: review ? `${accounts.length}개` : "불러오는 중" },
+    { label: "피해금 유입액", value: review ? won(totalInflow) : "불러오는 중" },
+  ];
+  const paymentLines: ReportLine[] = [
+    ...reportBase,
+    { label: "지급 결과", value: reached(status, "BRANCH_PAID") ? "영업점 지급 완료 결과 수신" : "영업점 지급 결과 대기 중" },
+  ];
+
+  const finished = ended || status === "REFUNDED";
+  const fssDone = reached(status, "REFUND_CONFIRMED");
+  const paidDone = reached(status, "BRANCH_PAID");
 
   return <>
-    <Steps labels={["피해 거래 확정", "최종 결정 (금감원 제출·반려)", "계좌별 환급 결과 등록", "절차 종료"]}
-      done={[(summary.damageSummary?.confirmedCount ?? 0) > 0, decided, resultsDone || ["REJECTED", "WITHDRAWN"].includes(status),
-        decided && (resultsDone || ["REJECTED", "WITHDRAWN"].includes(status))]} />
+    {ended
+      ? <Steps labels={["피해 거래 확정", "최종 결정 (반려·철회)", "절차 종료"]} done={[(summary.damageSummary?.confirmedCount ?? 0) > 0, true, true]} />
+      : <Steps labels={["피해 거래 확정", "최종 결정 (금감원 제출)", "금감원 환급 결정 수신", "영업점 지급 통지", "영업점 지급 완료 수신", "절차 종료"]}
+        done={[(summary.damageSummary?.confirmedCount ?? 0) > 0, decided, fssDone, branchNotified, paidDone, finished]} />}
     <Message message={message} />
-    <h3 className={css.sectionTitle}>환급 심사 — 사기이용계좌별 환급 결과</h3>
-    {!review ? <p role="status">거래 정보를 불러오는 중입니다.</p> : accounts.length === 0
-      ? <p className={css.note}>확정된 피해 거래가 없어 등록할 사기이용계좌가 없습니다. <Link href={caseSectionHref(incidentId, "transactions")}>피해 거래 대조</Link>에서 먼저 확정해 주세요.</p>
-      : <table className={css.table}>
-        <thead><tr><th>사기이용계좌</th><th>지급정지</th><th className={css.right}>피해금 유입액</th><th className={css.right}>환급금</th><th>통지일</th><th>상태</th></tr></thead>
-        <tbody>{accounts.map((account) => {
-          const key = accountKey(account);
-          const result = registered.get(key);
-          const draft = drafts[key] ?? { amount: "", date: "" };
-          const set = (patch: Partial<typeof draft>) => setDrafts((previous) => ({ ...previous, [key]: { ...draft, ...patch } }));
-          return <tr key={key}>
-            <th scope="row">{account.fraudBankCode} {account.fraudAccountNumber}</th>
-            <td><Badge tone="green">완료</Badge></td>
-            <td className={css.right}>{won(account.inflow)}</td>
-            <td className={css.right}>{result ? won(result.refundAmount) : canEdit
-              ? <input type="number" min={0} max={account.inflow} step={1} aria-label={`${account.fraudAccountNumber} 환급금`} value={draft.amount}
-                onChange={(event) => set({ amount: event.target.value })} /> : "—"}</td>
-            <td>{result ? result.noticeDate.replaceAll("-", ".") : canEdit
-              ? <input type="date" aria-label={`${account.fraudAccountNumber} 통지일`} value={draft.date} onChange={(event) => set({ date: event.target.value })} /> : "—"}</td>
-            <td><Badge tone={result ? "green" : "amber"}>{result ? "등록 완료" : "미등록"}</Badge></td>
-          </tr>;
-        })}</tbody>
-        <tfoot><tr><th>합계</th><td /><td className={css.right}>{won(totalInflow)}</td><td className={css.right}>{won(totalRefund)}</td><td /><td>{registered.size} / {accounts.length} 등록</td></tr></tfoot>
-      </table>}
-    <div className={css.aiCard}>
-      <div className={css.aiHead}><h2>ⓘ 환급 결과 안내</h2></div>
-      <p>환급금이 0원인 계좌도 등록해야 합니다. 모든 계좌가 등록되면 등록한 환급금이 자율배상 배상액 계산에서 계좌별 비례로 차감됩니다. 환급금은 모의 원장에 입금하지 않습니다.</p>
-    </div>
-    {canEdit && pending.length > 0 && <div className={css.actions}>
-      <button type="button" className={css.primary} disabled={busy || filled.length === 0} onClick={() => void saveResults()}>
-        환급 결과 등록{filled.length ? ` · ${filled.length}개 계좌` : ""}</button>
-    </div>}
-    <h3 className={css.sectionTitle}>환급 최종 결정 <Badge tone={decided ? "green" : "blue"}>{statusLabels[status] ?? status}</Badge></h3>
-    {canEdit && <DecisionForm busy={busy} disabled={decided}
-      disabledReason={decided ? "이미 끝난 환급 절차입니다." : status === "AWAITING_SUPPLEMENT" ? "보완 요청에 대한 고객 답변을 기다리는 중입니다." : undefined}
-      options={[{ value: "SUBMIT_TO_FSS", label: "금감원 제출" }, { value: "REJECT", label: "반려" }]} onSubmit={decide} />}
+    {ended ? <p className={css.note}>환급 절차가 {applicationStatusLabel(status) ?? status}로 끝났습니다.</p>
+      : !decided ? <>
+        <RefundReport title="금감원 제출 보고서" recipient="금융감독원" state="제출 전" lines={submissionLines}>
+          <p>확정된 피해 거래를 근거로 환급 심사를 요청합니다.</p>
+          {status === "AWAITING_SUPPLEMENT" && <p>고객의 보완 답변을 기다리는 중입니다.</p>}
+          {canEdit && <button type="button" className={css.primary} disabled={busy || !review || accounts.length === 0 || status === "AWAITING_SUPPLEMENT"}
+            onClick={() => void submitToFss()}>금감원에 제출</button>}
+        </RefundReport>
+        {canEdit && <details className={css.refundReject}>
+          <summary>환급 반려 처리</summary>
+          <DecisionForm busy={busy} disabled={false} options={[{ value: "REJECT", label: "반려" }]} onSubmit={decide} />
+        </details>}
+      </>
+      : status === "FSS_SUBMITTED" ? <RefundReport title="금감원 환급 결정 수신 보고서" recipient="담당 직원" state="수신 대기" lines={receivedLines}>
+        <p>금융감독원의 환급 결정 통지를 기다리고 있습니다.</p>
+      </RefundReport>
+      : status === "REFUND_CONFIRMED" && !branchNotified ? <>
+        <RefundReport title="금감원 환급 결정 수신 보고서" recipient="담당 직원" state="수신 완료" lines={receivedLines} />
+        <RefundReport title="영업점 지급 통지 보고서" recipient="담당 영업점" state="전송 전" lines={branchLines}>
+          <p>금감원 결정에 따라 영업점에 지급 처리를 요청합니다.</p>
+          {canEdit && <button type="button" className={css.primary} disabled={busy || !review || accounts.length === 0} onClick={() => void notifyBranch()}>영업점에 통지 보내기</button>}
+        </RefundReport>
+      </>
+      : status === "REFUND_CONFIRMED" ? <RefundReport title="영업점 지급 결과 수신 보고서" recipient="담당 직원" state="수신 대기" lines={paymentLines}>
+        <p>영업점의 지급 완료 결과를 기다리고 있습니다.</p>
+      </RefundReport>
+      : status === "BRANCH_PAID" ? <RefundReport title="영업점 지급 결과 수신 보고서" recipient="담당 직원" state="수신 완료" lines={paymentLines}>
+        <p>지급 결과를 확인한 뒤 환급 절차를 종료해 주세요.</p>
+        {canEdit && <button type="button" className={css.primary} disabled={busy} onClick={() => void finishRefund()}>절차 종료</button>}
+      </RefundReport>
+      : status === "REFUNDED" && <RefundReport title="영업점 지급 결과 수신 보고서" recipient="담당 직원" state="수신 완료" lines={paymentLines}>
+        <p>담당자가 지급 결과를 확인하여 환급 절차를 종료했습니다.</p>
+      </RefundReport>}
   </>;
 }
 
@@ -201,7 +328,9 @@ function CompensationPanel({ data, review, accounts }: { data: CaseData; review?
       !latest || version.versionNo > latest.versionNo ? version : latest, undefined);
   const formConfirmed = formVersion?.versionType === "CONFIRMED";
   const registered = new Set((summary.refund ?? []).map(accountKey));
-  const refundsDone = accounts.length > 0 && accounts.every((account) => registered.has(accountKey(account)));
+  const refundStatus = applicationOf(summary, "REFUND")?.status;
+  const refundsDone = ["REJECTED", "WITHDRAWN"].includes(refundStatus ?? "")
+    || (accounts.length > 0 && accounts.every((account) => registered.has(accountKey(account))));
   const keyOf = (item: CheckItemLine) => `${item.itemCode}:${item.incidentTransactionId ?? ""}`;
   const judged = (item: CheckItemLine) => edits[keyOf(item)] ?? item.employeeStatus ?? undefined;
   const reviewDone = !!items && items.length > 0 && items.every((item) => item.employeeStatus !== null);
@@ -251,7 +380,7 @@ function CompensationPanel({ data, review, accounts }: { data: CaseData; review?
       <thead><tr><th>점검 항목</th><th>{fault ? "AI 추출 사실" : "고객 답변"}</th><th>{fault ? "고객 답변" : "참고 근거"}</th><th>AI 제안</th><th>직원 판단</th></tr></thead>
       <tbody>{rows.length === 0 ? <tr><td colSpan={5} className={css.empty}>해당 항목이 없습니다.</td></tr> : rows.map((item) => {
         const references = item.references.length
-          ? item.references.map((reference, index) => <div key={index}><CheckedText text={reference.text} check={reference} incidentId={data.incidentId} /></div>)
+          ? item.references.map((reference, index) => <div key={index}><CheckedText text={reference.text} check={reference} /></div>)
           : <span className={css.note}>근거 없음</span>;
         const answer = <>{item.answer ?? "—"}{item.answerMismatch && <> <Badge tone="amber">답과 다름</Badge></>}</>;
         return <tr key={keyOf(item)}>
@@ -272,7 +401,7 @@ function CompensationPanel({ data, review, accounts }: { data: CaseData; review?
   const confirmed = summary.damageSummary?.confirmedAmount ?? review?.confirmedDamageAmount;
 
   return <>
-    <Steps labels={["신청서 검토·확정", "예비심사", "환급 결과 등록", "최종 결정"]} done={[formConfirmed, reviewDone, refundsDone, decided]} />
+    <Steps labels={["신청서 검토·확정", "예비심사", "환급액 자료 확인", "최종 결정"]} done={[formConfirmed, reviewDone, refundsDone, decided]} />
     <Message message={message} />
     <div className={css.infoBox}>
       <strong>자율배상 신청서 {formVersion ? `v${formVersion.versionNo}` : ""} {formConfirmed ? <Badge tone="green">직원 확정</Badge> : formVersion && <Badge tone="amber">확정 전</Badge>}</strong>
@@ -300,7 +429,7 @@ function CompensationPanel({ data, review, accounts }: { data: CaseData; review?
     <section className={css.card}>
       <div className={css.cardHead}><div>
         <h2>자율배상 배상액 산정</h2>
-        <p>예비심사 완료와 계좌별 환급 결과 등록 뒤 서버가 계산합니다 · 직원은 배상비율만 입력</p>
+        <p>예비심사 완료와 환급액 자료 확인 뒤 서버가 계산합니다 · 직원은 배상비율만 입력</p>
       </div></div>
       <div className={css.rows}>
         <div><span>확정 피해액</span><b>{confirmed !== undefined ? won(confirmed) : "—"}</b></div>
@@ -314,12 +443,12 @@ function CompensationPanel({ data, review, accounts }: { data: CaseData; review?
         aria-label="배상비율" onChange={(event) => { setRate(Number(event.target.value)); setCalculation(undefined); }} />
       <div className={css.rows}><div className={css.note}><span>0%</span><span>50%</span><span>100%</span></div></div>
       {canEdit && !decided && <div className={css.actions}>
-        <button type="button" className={css.outline} disabled={busy} onClick={() => void calculate()}>배상액 계산</button>
+        <button type="button" className={css.outline} disabled={busy || (accounts.length > 0 && !refundsDone)} onClick={() => void calculate()}>배상액 계산</button>
       </div>}
       <div className={css.bigAmount}>
         <p>산정 배상액</p>
         <strong>{calculation ? won(calculation.compensationAmount) : "—"}</strong>
-        <p>서버 계산 금액 · 직접 수정 불가{!refundsDone && " · 환급 결과가 모두 등록되어야 계산할 수 있습니다"}</p>
+        <p>서버 계산 금액 · 직접 수정 불가{!refundsDone && " · 계좌별 환급액 자료를 기다리고 있습니다"}</p>
       </div>
       {calculation && calculation.accountCalculations.length > 0 && <table className={css.table}>
         <thead><tr><th>사기이용계좌</th><th className={css.right}>피해 거래 합</th><th className={css.right}>배상 대상 합</th><th className={css.right}>계좌 환급금</th><th className={css.right}>차감 환급금</th><th className={css.right}>배상 기준</th></tr></thead>
@@ -364,7 +493,7 @@ export function ReviewSection({ data, tab }: { data: CaseData; tab: Tab }) {
       </div>
       {tab === "refund" ? <RefundPanel key="refund" data={data} review={review} accounts={accounts} />
         : <CompensationPanel key="compensation" data={data} review={review} accounts={accounts} />}
-      {decisions.length > 0 && <div className={css.infoBox}>
+      {tab === "compensation" && decisions.length > 0 && <div className={css.infoBox}>
         <strong>결정 이력</strong>
         {decisions.map((decision) => <p key={decision.decisionId}>
           v{decision.versionNo} · {decision.decisionType} · {formatDateTime(decision.decidedAt)}{decision.amount !== null && ` · ${won(decision.amount)}`} — {decision.reason}

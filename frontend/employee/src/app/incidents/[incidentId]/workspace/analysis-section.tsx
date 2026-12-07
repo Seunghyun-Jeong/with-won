@@ -73,7 +73,7 @@ export function AnalysisSection({ data }: { data: CaseData }) {
           : sentences.length === 0 ? <p className={styles.empty}>등록된 사건 요약이 없습니다.</p>
             : <ol className={styles.summaryList}>{sentences.map((sentence, index) => <li key={index}>
               <span className={styles.summaryNumber}>{String(index + 1).padStart(2, "0")}</span>
-              <p><CheckedText text={sentence.displayText} check={sentence} incidentId={incidentId} /></p>
+              <p><CheckedText text={sentence.displayText} check={sentence} /></p>
             </li>)}</ol>}
       <p className={styles.summaryNote}>AI 분석은 심사 참고자료입니다. 근거 확인 필요 표시를 선택하면 원문을 볼 수 있습니다.</p>
     </section>

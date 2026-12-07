@@ -179,43 +179,7 @@
   font-size: 12px;
 }
 
-.dialogBody {
-  display: grid;
-  align-content: start;
-  gap: 14px;
-  min-height: 432px;
-  padding: 18px 23px;
-}
-
-.versionTag {
-  justify-self: start;
-  padding: 4px 9px;
-  border-radius: 6px;
-  background: #eeedf8;
-  color: #514086;
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.editorColumns {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 23px;
-}
-
-.editorColumns label, .readonlyField {
-  display: grid;
-  gap: 6px;
-  padding: 10px 11px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-}
-
-.editorColumns label {
-  background: #e8f3fc;
-}
-
-.dialogBody textarea, .generated textarea {
+.generated textarea {
   width: 100%;
   min-height: 44px;
   padding: 4px;
@@ -225,37 +189,8 @@
   resize: vertical;
 }
 
-.readonlyField p {
-  color: var(--muted);
-}
-
 .error {
   color: #a11f18;
-}
-
-.versionHistory {
-  margin-top: 18px;
-  padding: 20px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: white;
-}
-
-.versionHistory details {
-  margin-top: 10px;
-  padding: 10px 12px;
-  border-radius: 7px;
-  background: var(--canvas);
-}
-
-.versionHistory summary, .versionHistory dt {
-  font-weight: 700;
-}
-
-.versionHistory dd {
-  margin: 3px 0 10px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 
 .daily > header {
@@ -523,11 +458,6 @@
     gap: 10px;
   }
 
-  .editorColumns {
-    grid-template-columns: 1fr;
-    gap: 12px;
-  }
-
   .record {
     gap: 8px;
   }
@@ -542,8 +472,3 @@
 .expandRecord p { margin-block: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .historySelect { display: flex; align-items: center; gap: 8px; margin-block: 10px; }
 .historySelect select { border: 1px solid var(--line); border-radius: 6px; padding: 6px; }
-.reportEditing { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 16px; align-items: start; }
-.reportEditing .editorColumns { grid-template-columns: minmax(0, 1fr); }
-.reportEditing textarea { resize: vertical; min-height: 108px; }
-.reportEditing :is(dd, details p) { white-space: pre-wrap; overflow-wrap: anywhere; }
-@media (max-width: 1050px) { .reportEditing { grid-template-columns: minmax(0, 1fr); } }

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { assignEmployeeIncident, errorState, getEmployeeIncident, type IncidentSummary } from "../../../employee-service";
 import { useAnalysisData } from "../../review-ui/live-analysis";
@@ -9,7 +9,6 @@ import { AnalysisSection } from "./analysis-section";
 import { setCaseNumber } from "./case-number-store";
 import { caseSectionHref, parseCaseSection } from "./case-sections";
 import { EvidenceSection } from "./evidence-section";
-import { ReportSection } from "./report-section";
 import { ReviewSection } from "./review-section";
 import { SupplementDialog } from "./supplement-dialog";
 import { AccessRequestDialog } from "../../dashboard/access-request-dialog";
@@ -30,9 +29,12 @@ function useCaseSummary(incidentId: string) {
   const [summary, setSummary] = useState<IncidentSummary>();
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
+  const loading = useRef(false);
+  const reloadQueued = useRef(false);
 
   useEffect(() => {
     const controller = new AbortController();
+    loading.current = true;
     getEmployeeIncident(incidentId, controller.signal, ["APPLICATION_VERSIONS", "SUPPLEMENTS", "REPORTS", "DECISIONS"])
       .then((result) => {
         setSummary(result);
@@ -44,11 +46,22 @@ function useCaseSummary(incidentId: string) {
         const state = errorState(problem);
         if (state === "session") router.replace("/incidents/status?state=session");
         else setError(state === "access" ? "이 사건을 볼 권한이 없습니다." : "사건 정보를 불러오지 못했습니다.");
+      }).finally(() => {
+        if (controller.signal.aborted) return;
+        loading.current = false;
+        if (reloadQueued.current) {
+          reloadQueued.current = false;
+          setRevision((value) => value + 1);
+        }
       });
-    return () => controller.abort();
+    return () => { controller.abort(); loading.current = false; };
   }, [incidentId, revision, router]);
 
-  return { summary, error, reload: useCallback(() => setRevision((value) => value + 1), []) };
+  const reload = useCallback(() => {
+    if (loading.current) reloadQueued.current = true;
+    else setRevision((value) => value + 1);
+  }, []);
+  return { summary, error, reload };
 }
 
 function NotAssigned({ summary, onAssigned }: { summary: IncidentSummary; onAssigned: () => void }) {
@@ -98,7 +111,7 @@ export function CaseWorkspace({ incidentId }: { incidentId: string }) {
 
   const reload = useCallback(() => { reloadSummary(); reloadAnalysis(); }, [reloadSummary, reloadAnalysis]);
   const data: CaseData | undefined = summary && {
-    incidentId, summary, analysis: result?.analysis, documents: result?.documents, analysisError, reload,
+    incidentId, summary, analysis: result?.analysis, documents: result?.documents, analysisError, reload, reloadSummary,
     openSupplement: () => setSupplementOpen(true),
   };
 
@@ -121,7 +134,6 @@ export function CaseWorkspace({ incidentId }: { incidentId: string }) {
           {section === "transactions" && <TransactionSection data={data} />}
           {section === "supplements" && <SupplementSection data={data} />}
           {(section === "refund" || section === "compensation") && <ReviewSection data={data} tab={section} />}
-          {section === "report" && <ReportSection data={data} />}
           {supplementOpen && <SupplementDialog data={data} onClose={() => setSupplementOpen(false)} onSent={() => {
             setSupplementOpen(false);
             reload();

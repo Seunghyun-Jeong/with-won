@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRef, useState } from "react";
-import { caseReviewHref, dailyWorkHref, periodicReportHref } from "../../case-review-routes";
+import { dailyWorkHref, periodicReportHref } from "../../case-review-routes";
 import styles from "../../page.module.css";
 import { supplementHref } from "../../supplement-routes";
 import { ActionLink, TextLink, WorkspaceTitle } from "../workspace";
@@ -50,8 +50,6 @@ export function DailyWork() {
       <p><Image src="/figma/outcomes/info.svg" alt="" width={18} height={18} />
         일일 집계는 운영 확인용입니다. 기간별 보고서는 정기 보고서 작성에서 확인합니다.</p>
       <div className={styles.actions}>
-        <Link href={caseReviewHref("125", "report")} className={`${styles.button} ${css.arrowLink}`}>개별 보고서
-          <Image src="/figma/outcomes/arrow.svg" alt="" width={18} height={18} /></Link>
         <Link href="/" className={`${styles.primary} ${css.arrowLink}`}>사건 목록
           <Image src="/figma/outcomes/arrow-white.svg" alt="" width={18} height={18} /></Link>
       </div>

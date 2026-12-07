@@ -16,25 +16,36 @@ class ApplicationStatusFlowTest {
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 12, 7, 12, 0);
 
     @Test
-    void refundClosesOnlyAfterPaymentOrZeroAmountConfirmation() {
+    void refundClosesOnlyAfterEmployeeConfirmsBranchPaymentReport() {
         Application refund = new Application(mock(Incident.class), "REFUND", "DRAFT");
         refund.submit(NOW, "key", "hash");
         refund.markAwaitingSupplement();
         refund.resumeAfterSupplement();
         refund.submitToFss();
-        assertFalse(refund.isTerminal());
-
-        refund.confirmRefundAmount(NOW, false);
+        refund.receiveFssRefundDecision();
         assertEquals("REFUND_CONFIRMED", refund.getStatus());
+        refund.notifyBranchPayment();
+        assertEquals("REFUND_CONFIRMED", refund.getStatus());
+        assertFalse(refund.isTerminal());
+        refund.receiveBranchPayment();
+        assertEquals("BRANCH_PAID", refund.getStatus());
         assertFalse(refund.isTerminal());
         refund.completeRefund(NOW);
         assertEquals("REFUNDED", refund.getStatus());
         assertTrue(refund.isTerminal());
+    }
 
-        Application zeroRefund = new Application(mock(Incident.class), "REFUND", "FSS_SUBMITTED");
-        zeroRefund.confirmRefundAmount(NOW, true);
-        assertTrue(zeroRefund.isTerminal());
-        assertThrows(ReviewStateConflictException.class, () -> zeroRefund.completeRefund(NOW));
+    @Test
+    void refundExternalStepsCannotBeSkipped() {
+        // 금감원 결정 전에는 영업점 통지나 지급 완료를 기록할 수 없다.
+        Application submitted = new Application(mock(Incident.class), "REFUND", "FSS_SUBMITTED");
+        assertThrows(ReviewStateConflictException.class, submitted::notifyBranchPayment);
+        assertThrows(ReviewStateConflictException.class, submitted::receiveBranchPayment);
+        assertThrows(ReviewStateConflictException.class, () -> submitted.completeRefund(NOW));
+
+        Application decided = new Application(mock(Incident.class), "REFUND", "REFUND_CONFIRMED");
+        assertThrows(ReviewStateConflictException.class, decided::receiveFssRefundDecision);
+        assertThrows(ReviewStateConflictException.class, () -> decided.completeRefund(NOW));
     }
 
     @Test

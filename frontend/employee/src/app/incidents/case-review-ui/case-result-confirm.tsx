@@ -172,8 +172,7 @@ export function CaseHistoryConfirm({ incidentId }: { incidentId: string }) {
   return <main className={`${styles.main} ${css.wide}`}>
     <WorkspaceTitle trail="처리 이력" title="사건별 업무 처리 이력"
       description="사건 접수부터 보완, 심사 결정, 종결까지 처리 결과를 확인합니다.">
-      <MoreActions><TextLink href={caseReviewHref(incidentId, "report")}>통합 사건 보고서</TextLink>
-        <TextLink href={detailHref(incidentId)}>사건 상세</TextLink>
+      <MoreActions><TextLink href={detailHref(incidentId)}>사건 상세</TextLink>
         <TextLink href={caseReviewHref(incidentId, "outcome")}>결과 통지·종결</TextLink>
         <TextLink href={supplementHref(incidentId, "history")}>보완 요청 상세 이력</TextLink>
       </MoreActions>

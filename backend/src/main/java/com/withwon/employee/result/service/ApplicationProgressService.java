@@ -9,9 +9,6 @@ import com.withwon.domain.decision.Decision;
 import com.withwon.domain.decision.DecisionRepository;
 import com.withwon.domain.incident.EmployeeIncidentAccessService;
 import com.withwon.domain.incident.Incident;
-import com.withwon.domain.refund.RefundCompletionService;
-import com.withwon.domain.refund.RefundResultRecord;
-import com.withwon.domain.refund.RefundResultRecordRepository;
 import com.withwon.domain.review.ReviewRequestInvalidException;
 import com.withwon.domain.review.ReviewStateConflictException;
 import com.withwon.domain.review.ReviewTargetNotFoundException;
@@ -33,42 +30,27 @@ public class ApplicationProgressService {
     private final EmployeeIncidentAccessService access;
     private final ApplicationRepository applications;
     private final DecisionRepository decisions;
-    private final RefundCompletionService refundCompletion;
-    private final RefundResultRecordRepository refundResults;
     private final TransactionRepository transactions;
     private final AccountRepository accounts;
     private final EntityManager em;
 
     public ApplicationProgressService(EmployeeIncidentAccessService access, ApplicationRepository applications,
-            DecisionRepository decisions, RefundCompletionService refundCompletion,
-            RefundResultRecordRepository refundResults, TransactionRepository transactions,
-            AccountRepository accounts, EntityManager em) {
+            DecisionRepository decisions, TransactionRepository transactions, AccountRepository accounts, EntityManager em) {
         this.access = access;
         this.applications = applications;
         this.decisions = decisions;
-        this.refundCompletion = refundCompletion;
-        this.refundResults = refundResults;
         this.transactions = transactions;
         this.accounts = accounts;
         this.em = em;
     }
 
     @Transactional
-    public ApplicationProgressResponse completeRefund(Long employeeId, Long incidentId, Long version) {
+    public ApplicationProgressResponse completeRefund(Long employeeId, Long incidentId, Long ignoredVersion) {
         Incident incident = access.getAssignedIncident(employeeId, incidentId);
-        lockAndCheckVersion(incident, version);
+        // 지급 결과 수신 후에는 배경 응답이 사건 version을 바꾼 수 있다. 종료 요청은 사건을 잠그고
+        // BRANCH_PAID 상태를 다시 검증하므로, 화면에 남은 version을 이유로 담당자를 막지 않는다.
+        em.refresh(incident, LockModeType.PESSIMISTIC_WRITE);
         Application refund = applicationOf(incidentId, "REFUND");
-        if (!"REFUND_CONFIRMED".equals(refund.getStatus())) {
-            throw new ReviewStateConflictException("환급금 확정 후에만 환급 완료를 기록할 수 있습니다.");
-        }
-        if (!refundCompletion.isCompleted(incidentId)) {
-            throw new ReviewStateConflictException("모든 계좌의 환급 결과를 먼저 등록해야 합니다.");
-        }
-        BigDecimal total = refundResults.findAllByIncident_IdOrderByVersionNoDesc(incidentId).stream()
-                .map(RefundResultRecord::getRefundAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
-        if (total.signum() <= 0) {
-            throw new ReviewStateConflictException("환급금 0원 신청은 환급 완료로 변경할 수 없습니다.");
-        }
         refund.completeRefund(LocalDateTime.now());
         closeIfAllTerminal(incident);
         em.lock(incident, LockModeType.PESSIMISTIC_FORCE_INCREMENT);

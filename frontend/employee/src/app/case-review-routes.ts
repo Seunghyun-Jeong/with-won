@@ -1,7 +1,7 @@
 export const completedCasesHref = "/incidents/completed";
 export const dailyWorkHref = "/incidents/daily";
 export const periodicReportHref = "/incidents/periodic-report";
-export const caseReviewScreens = ["outcome", "report", "report-edit", "history", "supplements"] as const;
+export const caseReviewScreens = ["outcome", "history", "supplements"] as const;
 export type CaseReviewScreen = typeof caseReviewScreens[number];
 
 export function completedAccessRequestHref(incidentId: string) {

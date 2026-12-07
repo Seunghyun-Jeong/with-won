@@ -8,9 +8,6 @@ import com.withwon.domain.decision.Decision;
 import com.withwon.domain.decision.DecisionRepository;
 import com.withwon.domain.incident.EmployeeIncidentAccessService;
 import com.withwon.domain.incident.Incident;
-import com.withwon.domain.refund.RefundCompletionService;
-import com.withwon.domain.refund.RefundResultRecord;
-import com.withwon.domain.refund.RefundResultRecordRepository;
 import com.withwon.domain.review.ReviewStateConflictException;
 import com.withwon.domain.transaction.BankTransaction;
 import com.withwon.domain.transaction.TransactionRepository;
@@ -34,8 +31,6 @@ class ApplicationProgressServiceTest {
     private final EmployeeIncidentAccessService access = mock(EmployeeIncidentAccessService.class);
     private final ApplicationRepository applications = mock(ApplicationRepository.class);
     private final DecisionRepository decisions = mock(DecisionRepository.class);
-    private final RefundCompletionService refundCompletion = mock(RefundCompletionService.class);
-    private final RefundResultRecordRepository refundResults = mock(RefundResultRecordRepository.class);
     private final TransactionRepository transactions = mock(TransactionRepository.class);
     private final AccountRepository accounts = mock(AccountRepository.class);
     private final EntityManager em = mock(EntityManager.class);
@@ -44,8 +39,7 @@ class ApplicationProgressServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new ApplicationProgressService(access, applications, decisions, refundCompletion,
-                refundResults, transactions, accounts, em);
+        service = new ApplicationProgressService(access, applications, decisions, transactions, accounts, em);
         incident = mock(Incident.class);
         when(incident.getId()).thenReturn(10L);
         when(incident.getVersion()).thenReturn(3L);
@@ -53,21 +47,24 @@ class ApplicationProgressServiceTest {
     }
 
     @Test
-    void refundNeedsPositiveConfirmedAmountBeforeCompletion() {
+    void employeeCompletesRefundAfterBranchPaymentReportArrivesEvenWithStaleScreenVersion() {
+        Application refund = new Application(incident, "REFUND", "BRANCH_PAID");
+        when(applications.findAllByIncident_IdOrderByIdAsc(10L)).thenReturn(List.of(refund));
+
+        var response = service.completeRefund(7L, 10L, 999L);
+
+        assertEquals("REFUNDED", refund.getStatus());
+        assertEquals("REFUNDED", response.applicationStatus());
+        verify(incident).close(any());
+    }
+
+    @Test
+    void refundCannotBeCompletedBeforeBranchPaymentReportArrives() {
         Application refund = new Application(incident, "REFUND", "REFUND_CONFIRMED");
         when(applications.findAllByIncident_IdOrderByIdAsc(10L)).thenReturn(List.of(refund));
-        when(refundCompletion.isCompleted(10L)).thenReturn(true);
-        RefundResultRecord record = mock(RefundResultRecord.class);
-        when(refundResults.findAllByIncident_IdOrderByVersionNoDesc(10L)).thenReturn(List.of(record));
-        when(record.getRefundAmount()).thenReturn(BigDecimal.ZERO);
 
         assertThrows(ReviewStateConflictException.class, () -> service.completeRefund(7L, 10L, 3L));
         assertEquals("REFUND_CONFIRMED", refund.getStatus());
-
-        when(record.getRefundAmount()).thenReturn(BigDecimal.valueOf(100));
-        service.completeRefund(7L, 10L, 3L);
-        assertEquals("REFUNDED", refund.getStatus());
-        verify(incident).close(any());
     }
 
     @Test

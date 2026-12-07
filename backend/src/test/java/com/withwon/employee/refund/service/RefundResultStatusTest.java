@@ -7,6 +7,7 @@ import com.withwon.domain.incident.Incident;
 import com.withwon.domain.refund.RefundCompletionService;
 import com.withwon.domain.refund.RefundResultRecord;
 import com.withwon.domain.refund.RefundResultRecordRepository;
+import com.withwon.domain.review.ReviewStateConflictException;
 import com.withwon.domain.transaction.OutgoingTransactionProjection;
 import com.withwon.domain.transaction.TransactionRepository;
 import com.withwon.employee.refund.controller.RefundResultItem;
@@ -17,28 +18,39 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class RefundResultStatusTest {
 
     @Test
-    void allAccountResultsConfirmRefundWithoutClaimingPayment() {
-        runRegistration(BigDecimal.valueOf(100), false);
+    void 계좌별_자료_기록은_환급_신청_상태를_바꾸지_않는다() {
+        Application refund = runRegistration("REFUND_CONFIRMED", BigDecimal.valueOf(100));
+        assertEquals("REFUND_CONFIRMED", refund.getStatus());
+        assertFalse(refund.isTerminal());
     }
 
     @Test
-    void zeroRefundEndsProcedureWithoutRefundedStatus() {
-        runRegistration(BigDecimal.ZERO, true);
+    void 환급금이_0원이어도_영업점_결과_전에는_종료되지_않는다() {
+        Application refund = runRegistration("REFUND_CONFIRMED", BigDecimal.ZERO);
+        assertEquals("REFUND_CONFIRMED", refund.getStatus());
+        assertFalse(refund.isTerminal());
     }
 
-    private void runRegistration(BigDecimal amount, boolean terminal) {
+    @Test
+    void 금감원_결정_전에는_환급_결과를_등록할_수_없다() {
+        for (String status : List.of("REVIEW", "FSS_SUBMITTED")) {
+            assertThrows(ReviewStateConflictException.class, () -> runRegistration(status, BigDecimal.valueOf(100)), status);
+        }
+    }
+
+    private Application runRegistration(String startStatus, BigDecimal amount) {
         EmployeeIncidentAccessService access = mock(EmployeeIncidentAccessService.class);
         TransactionRepository transactions = mock(TransactionRepository.class);
         RefundResultRecordRepository results = mock(RefundResultRecordRepository.class);
@@ -47,7 +59,7 @@ class RefundResultStatusTest {
         EntityManager em = mock(EntityManager.class);
         RefundResultService service = new RefundResultService(access, transactions, results, applications, completion, em);
         Incident incident = mock(Incident.class);
-        Application refund = new Application(incident, "REFUND", "FSS_SUBMITTED");
+        Application refund = new Application(incident, "REFUND", startStatus);
         RefundResultRecord saved = mock(RefundResultRecord.class);
         OutgoingTransactionProjection transaction = mock(OutgoingTransactionProjection.class);
         when(incident.getId()).thenReturn(10L);
@@ -68,9 +80,6 @@ class RefundResultStatusTest {
                 List.of(new RefundResultItem("001", "1234", amount, LocalDate.of(2026, 12, 7))), 3L));
 
         assertTrue(response.completed());
-        assertEquals("REFUND_CONFIRMED", refund.getStatus());
-        assertEquals(terminal, refund.isTerminal());
-        if (terminal) verify(incident).close(any());
-        else verify(incident, never()).close(any());
+        return refund;
     }
 }

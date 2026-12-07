@@ -99,8 +99,7 @@ export function CaseHistory({ incidentId, one }: { incidentId: string; one?: boo
   return <main className={`${styles.main} ${css.wide}`}>
     <WorkspaceTitle trail="처리 이력" title="사건별 업무 처리 이력"
       description="사건 접수부터 보완, 심사 결정, 통지, 종결까지 처리 결과를 확인합니다.">
-      <MoreActions><TextLink href={caseReviewHref(incidentId, "report")}>통합 사건 보고서</TextLink>
-        <TextLink href={completedCasesHref}>처리 완료 목록</TextLink>
+      <MoreActions><TextLink href={completedCasesHref}>처리 완료 목록</TextLink>
         <TextLink href={`${supportHref("permissions")}?incident=${encodeURIComponent(incidentId)}`}>권한·보안 안내</TextLink>
         {!sample && <TextLink href={supplementEntry}>보완 요청 상세 이력</TextLink>}
       </MoreActions>

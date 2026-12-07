@@ -5,7 +5,6 @@ export const caseSections = [
   { key: "supplements", label: "보완 요청 및 이력", core: false },
   { key: "refund", label: "환급 심사", core: false },
   { key: "compensation", label: "자율배상 심사", core: true },
-  { key: "report", label: "심사 보고서", core: false },
 ] as const;
 
 export type CaseSection = (typeof caseSections)[number]["key"] | "timeline";

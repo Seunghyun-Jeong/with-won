@@ -53,7 +53,8 @@ public class RefundCompletionService {
         if (refund.isEmpty()) return isCompleted(incidentId);
         String status = refund.get().getStatus();
         if ("REJECTED".equals(status) || "WITHDRAWN".equals(status)) return true;
-        return ("REFUND_CONFIRMED".equals(status) || "REFUNDED".equals(status)) && isCompleted(incidentId);
+        return ("REFUND_CONFIRMED".equals(status) || "BRANCH_PAID".equals(status) || "REFUNDED".equals(status))
+                && isCompleted(incidentId);
     }
 
     /** 환급이 반려·철회로 끝났으면 실제 등록값과 상관없이 뗄 환급금이 없다(직원-37). 계산에서 환급금을 0으로 쓸 때도 이 값을 쓴다. */

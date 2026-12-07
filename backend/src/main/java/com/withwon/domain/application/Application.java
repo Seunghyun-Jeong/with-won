@@ -143,15 +143,25 @@ public class Application {
         this.closedAt = closedAt;
     }
 
-    public void confirmRefundAmount(LocalDateTime confirmedAt, boolean noRefund) {
-        requireStatus("FSS_SUBMITTED", "REFUND_CONFIRMED");
+    // 금감원 제출 뒤 환급은 외부 기관 응답을 차례로 기다린다: 금감원 환급 결정 통지 → 영업점 지급 통지 → 영업점 지급 완료.
+    // 영업점 지급 완료 수신은 종료가 아니다. 담당자가 결과 보고서를 확인한 뒤 따로 절차를 종료한다.
+    // 금감원·영업점 응답은 아직 연동이 없어 RefundExternalResponseMock이 일정 시간 뒤 대신 보낸다.
+    public void receiveFssRefundDecision() {
+        requireStatus("FSS_SUBMITTED");
         this.status = "REFUND_CONFIRMED";
-        this.closedAt = noRefund ? confirmedAt : null;
+    }
+
+    public void notifyBranchPayment() {
+        requireStatus("REFUND_CONFIRMED");
+    }
+
+    public void receiveBranchPayment() {
+        requireStatus("REFUND_CONFIRMED");
+        this.status = "BRANCH_PAID";
     }
 
     public void completeRefund(LocalDateTime completedAt) {
-        requireStatus("REFUND_CONFIRMED");
-        if (closedAt != null) throw new ReviewStateConflictException("환급금 0원으로 종료된 신청입니다.");
+        requireStatus("BRANCH_PAID");
         this.status = "REFUNDED";
         this.closedAt = completedAt;
     }
@@ -182,9 +192,8 @@ public class Application {
     private static final java.util.Set<String> TERMINAL_STATUSES =
             java.util.Set.of("REJECTED", "WITHDRAWN", "REFUNDED", "COMPLETED");
 
-    /** 0원 환급은 별도 상태 없이 확정 시각을 종료 기준으로 사용한다. */
     public boolean isTerminal() {
-        return TERMINAL_STATUSES.contains(status) || ("REFUND_CONFIRMED".equals(status) && closedAt != null);
+        return TERMINAL_STATUSES.contains(status);
     }
 
     private void requireStatus(String... allowed) {

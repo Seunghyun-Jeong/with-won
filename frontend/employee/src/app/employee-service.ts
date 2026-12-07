@@ -50,6 +50,7 @@ export type IncidentSummary = {
   applications?: { applicationId: number; applicationType: "REFUND" | "COMPENSATION"; status: string; terminal: boolean }[] | null;
   // 등록된 계좌별 환급 결과. 담당 여부와 상관없이 항상 온다.
   refund?: RefundResult[];
+  refundBranchNotified?: boolean;
   notes?: { noteId: number; employeeId: number; content: string; createdAt: string }[] | null;
   // 신청서 제출본. 신청 id 오름차순, versionNo 내림차순으로 온다. formData는 JSON 문자열이다.
   applicationFormVersions?: {
@@ -72,8 +73,7 @@ export type DecisionSummary = {
 };
 
 export type ReportSummary = { reportId: number; versionNo: number; status: string; confirmedAt: string | null };
-export type ReportSection = { heading: string; content: string };
-// sections는 ReportSection[]을 담은 JSON 문자열이다.
+// sections는 { heading, content }[]을 담은 JSON 문자열이다.
 export type ReportDetail = ReportSummary & { sections: string };
 
 export type SupplementRequestSummary = {
@@ -92,26 +92,12 @@ export type IncidentInclude = "NOTES" | "APPLICATION_VERSIONS" | "SUPPLEMENTS" |
 export function getEmployeeIncident(incidentId: string, signal: AbortSignal, include: IncidentInclude[] = ["NOTES"], reportId?: number) {
   const query = new URLSearchParams(include.map((value) => ["include", value]));
   if (reportId !== undefined) query.set("reportId", String(reportId));
-  return employeeRequest<IncidentSummary>(`employee/incidents/${encodeURIComponent(incidentId)}?${query}`, { signal });
+  return employeeRequest<IncidentSummary>(`employee/incidents/${encodeURIComponent(incidentId)}?${query}`, { signal, cache: "no-store" });
 }
 
-// 최신 보고서는 versionNo가 가장 큰 행이다. 수정 API가 최신 버전만 받아 주기 때문에 목록에서 이 기준으로 고른다.
+// 최신 보고서는 versionNo가 가장 큰 행이다.
 export function latestReport(reports: ReportSummary[]) {
   return reports.reduce<ReportSummary | undefined>((latest, report) => !latest || report.versionNo > latest.versionNo ? report : latest, undefined);
-}
-
-export function updateReport(reportId: number, body: { sections: ReportSection[]; reason: string; version: number }) {
-  return employeeRequest<{ reportId: number; reportVersion: number; updatedAt: string; version: number }>(
-    `employee/reports/${reportId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-}
-
-export async function downloadReportPdf(reportId: number) {
-  const response = await employeeFetch(`employee/reports/${reportId}/pdf`, {});
-  return response.blob();
 }
 
 // EMP-12는 Authorization 헤더가 있어야 받으므로 주소를 img, iframe에 바로 넣지 않고 blob으로 받아 object URL로 보여 준다.
@@ -383,6 +369,11 @@ function advanceApplication(path: string, version: number) {
 
 export function completeRefund(incidentId: string, version: number) {
   return advanceApplication(`employee/incidents/${encodeURIComponent(incidentId)}/refund-results/complete`, version);
+}
+
+// 금감원 환급 결정(FSS_DECIDED)을 받은 뒤 영업점에 환급금 지급을 통지한다. 지급 완료 결과는 서버(현재 모의 응답)가 보낸다.
+export function notifyRefundBranch(incidentId: string, version: number) {
+  return advanceApplication(`employee/incidents/${encodeURIComponent(incidentId)}/refund/branch-notice`, version);
 }
 
 export function queueCompensationPayout(applicationId: number, version: number) {
