@@ -1,5 +1,6 @@
 package com.withwon.integration.ai.service;
 
+import com.withwon.customer.application.config.CustomerConsentPolicy;
 import com.withwon.customer.incident.controller.IncidentNotFoundException;
 import com.withwon.domain.ai.AiEvidenceRepository;
 import com.withwon.domain.ai.AiJob;
@@ -45,6 +46,8 @@ public class UploadPrecheckQueryService {
     private final AiJobRepository jobs;
     @Value("${withwon.ai.job-queue.enabled:false}")
     private boolean queueEnabled = true;
+    @Value("${withwon.ai.customer-precheck.enabled:false}")
+    private boolean customerPrecheckEnabled;
 
     public UploadPrecheckQueryService(IncidentRepository incidents, ApplicationConsentRepository consents,
             AiEvidenceRepository evidences, AiJobRepository jobs) {
@@ -57,8 +60,11 @@ public class UploadPrecheckQueryService {
     /** 고객 본인 사건이 아니면 IncidentNotFoundException(404)이다. */
     @Transactional(readOnly = true)
     public UploadPrecheckReport read(long customerId, long incidentId) {
-        incidents.findByIdAndCustomer_Id(incidentId, customerId).orElseThrow(IncidentNotFoundException::new);
-        boolean consented = consents.existsByIncident_IdAndConsentType(incidentId, ConsentType.EXTERNAL_AI.name());
+        var incident = incidents.findByIdAndCustomer_Id(incidentId, customerId).orElseThrow(IncidentNotFoundException::new);
+        boolean consented = customerPrecheckEnabled && !queueEnabled
+                ? consents.existsByIncident_IdAndConsentTypeAndPolicyVersion(incidentId,
+                        CustomerConsentPolicy.EXTERNAL_AI, CustomerConsentPolicy.EXTERNAL_AI_VERSION)
+                : consents.existsByIncident_IdAndConsentType(incidentId, ConsentType.EXTERNAL_AI.name());
         List<EvidenceVersion> targets = evidences.findLatestVersions(incidentId).stream()
                 .filter(v -> UploadPrecheckService.isTarget(v.getEvidenceFile().getDocumentType())).toList();
         Map<String, AiJob> jobByKey = new HashMap<>();
@@ -70,7 +76,11 @@ public class UploadPrecheckQueryService {
             PrecheckVerdict verdict = consented ? verdict(version, jobByKey.get(readKey(version)), jobByKey.get(precheckKey(version)))
                     : verdict(PrecheckStatus.NOT_CONSENTED, PrecheckReason.NOT_CONSENTED,
                             "서류를 점검하려면 외부 AI 처리에 동의해 주세요.");
-            if (!queueEnabled && verdict.status() == PrecheckStatus.CHECKING) verdict = PrecheckVerdict.unavailable();
+            boolean canRun = queueEnabled || (customerPrecheckEnabled && incident.isDraft()
+                    && "CUSTOMER".equals(version.getEvidenceFile().getClassificationSource()));
+            if (!canRun && verdict.status() == PrecheckStatus.CHECKING) {
+                verdict = PrecheckVerdict.unavailable();
+            }
             items.add(new Item(version.getEvidenceFile().getId(), version.getId(), version.getEvidenceFile().getDocumentType(),
                     verdict.status(), verdict.status().canProceed(), verdict.reasons(), verdict.notices()));
         }

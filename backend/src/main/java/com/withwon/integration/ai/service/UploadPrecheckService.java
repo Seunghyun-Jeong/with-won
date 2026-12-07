@@ -92,6 +92,10 @@ public class UploadPrecheckService {
         return DocumentType.find(documentType).filter(TARGETS::contains).isPresent();
     }
 
+    static List<String> targetNames() {
+        return TARGETS.stream().map(DocumentType::name).toList();
+    }
+
     /** 작업 fingerprint에 넣는 값. 점검 규칙과 분류, 필수 칸 확인 프롬프트가 바뀌면 달라진다. */
     static String inputVersion() {
         return RULES_VERSION + "\n" + ClassifyService.inputVersion() + "\n" + PrecheckFieldsService.inputVersion();

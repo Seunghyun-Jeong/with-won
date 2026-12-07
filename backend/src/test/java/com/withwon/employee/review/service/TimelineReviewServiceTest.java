@@ -56,7 +56,7 @@ class TimelineReviewServiceTest {
             table.add(row);
             return row;
         });
-        when(evidenceRefs.confirm(INCIDENT, refs)).thenReturn(List.of(new EvidenceRef(11L, 2, null, true)));
+        when(evidenceRefs.confirm(INCIDENT, refs)).thenReturn(List.of(new EvidenceRef(11L, 2, null, null, true)));
     }
 
     private TimelineEvent aiRow(long id, LocalDateTime at, long versionId) {
@@ -85,7 +85,7 @@ class TimelineReviewServiceTest {
         assertThat(saved.getEditedBy()).isEqualTo(7L);
         assertThat(saved.getEditReason()).isEqualTo("전화 통화 내용");
         assertThat(saved.getOccurredAt()).isEqualTo(T1);
-        assertThat(saved.getEvidenceData()).isEqualTo("{\"evidence\":[{\"evidenceVersionId\":11,\"seq\":2,\"quote\":null,\"verified\":true}]}");
+        assertThat(saved.getEvidenceData()).isEqualTo("{\"evidence\":[{\"evidenceVersionId\":11,\"seq\":2,\"quote\":null,\"maskedQuote\":null,\"verified\":true}]}");
     }
 
     @Test

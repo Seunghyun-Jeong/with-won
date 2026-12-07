@@ -36,7 +36,7 @@ export function CheckDetails({ check, incidentId }: { check: Partial<EvidenceChe
   </>;
 }
 
-// 근거 검증 결과마다 배지를 붙인다(12-07 결정: 배지가 없으면 확인된 항목과 검증 결과가 없는 항목이 구별되지 않는다).
+// 근거 검증 결과마다 배지를 붙인다. 타임라인은 TimelineText가 확인됨을 걸러서 넘기고, 사건 요약은 배지를 쓰지 않는다(12-07 결정).
 // 확인됨은 Pill의 회색, 확인 필요(NEEDS_CHECK, NO_EVIDENCE)는 주황이라 확인 필요가 더 눈에 띈다.
 // status가 없는 행(담당자가 고친 행)은 AI 검증 결과가 아니라 배지를 붙이지 않는다.
 // 배지는 표시만 한다. 원본 근거 줄은 타임라인 문구의 호버 미리보기와 모달(timeline-evidence.tsx)에서 본다.

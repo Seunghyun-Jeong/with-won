@@ -1,5 +1,7 @@
-import { applicationProcedures, displayReceiptNumber, steps, type Procedure, type Submission } from '@/application'
+import { applicationProcedures, displayReceiptNumber, procedureNames, steps, type Procedure, type Submission } from '@/application'
 import { useNavigation } from '@/navigation'
+import { HistoryFacts } from '../cases/HistoryLayout'
+import { caseDate } from '../cases/caseHistory'
 import { submittedSupplementFiles, SupplementFiles } from '../supplement/CaseSupplementSection'
 import { ApplicationPdfActions } from './ApplicationPdfActions'
 import { ApplicationStepLayout, applicationButton } from './ApplicationStepLayout'
@@ -93,15 +95,17 @@ export function ApplicationCompleteScreen({
   pendingCompensation = [],
   onBack,
   onViewDocuments,
+  onViewProgress,
   totalSteps = steps.length,
-}: SubmissionOptions & { submission: Submission; onBack: () => void; onViewDocuments?: () => void; totalSteps?: number }) {
+}: SubmissionOptions & { submission: Submission; onBack: () => void; onViewDocuments?: () => void; onViewProgress?: () => void; totalSteps?: number }) {
   const { go } = useNavigation()
+  const procedures = applicationProcedures.filter((procedure) => submission.summary?.procedures.includes(procedure))
 
   return (
     <ApplicationStepLayout
       step={totalSteps}
       totalSteps={totalSteps}
-      title="신청이 완료됐어요"
+      title="신청이 접수됐어요"
       onBack={onBack}
       footer={
         <div className="space-y-2">
@@ -113,22 +117,29 @@ export function ApplicationCompleteScreen({
           <button
             type="button"
             className={onContinue ? `${secondaryButton} w-full` : applicationButton}
-            onClick={onViewDocuments ?? (() => go('submissionHistory'))}
+            onClick={onViewProgress ?? (() => go('submissionHistory'))}
           >
-            {onViewDocuments ? '신청서 및 제출 파일 확인' : '신청내역 조회하기'}
+            신청 진행 현황 보기
           </button>
+          {onViewDocuments && (
+            <button type="button" className={`${secondaryButton} w-full`} onClick={onViewDocuments}>
+              신청서 및 제출 파일 확인
+            </button>
+          )}
         </div>
       }
     >
       <div className="space-y-3">
-        {submission.receiptNumber && (
-          <p className={mutedText}>접수번호 · {displayReceiptNumber(submission.receiptNumber)}</p>
-        )}
-        {onViewDocuments ? (
-          <p className={mutedText}>{submission.summary?.procedures.includes('compensation')
-            ? (submission.summary?.procedures.includes('refund') ? '피해구제와 비대면 금융사고 책임분담' : '비대면 금융사고 책임분담')
-            : '피해구제'} 신청이 접수됐어요.</p>
-        ) : (
+        <section className="space-y-3 rounded-xl bg-[#f0f6fd] p-4" aria-label="접수 정보">
+          <p className="text-sm font-bold text-[#0864ba]">접수 완료</p>
+          <HistoryFacts rows={[
+            ...(submission.receiptNumber ? [['접수번호', displayReceiptNumber(submission.receiptNumber)] as const] : []),
+            ...(submission.submittedAt ? [['접수일', caseDate(submission.submittedAt)] as const] : []),
+            ...(procedures.length ? [['신청 유형', procedures.map((procedure) => procedureNames[procedure]).join(' · ')] as const] : []),
+          ]} />
+          <p className={mutedText}>제출한 서류와 피해 거래의 심사 진행 상황은 신청 진행 현황에서 확인할 수 있어요.</p>
+        </section>
+        {!onViewDocuments && (
           <>
             <SubmittedApplicationContent submission={submission} pendingCompensation={pendingCompensation} />
             <section aria-label="보완 자료" className="space-y-2 rounded-xl border border-[#e0e8ef] p-4">

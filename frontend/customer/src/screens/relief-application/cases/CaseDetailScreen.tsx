@@ -5,6 +5,7 @@ import { ApplicationPdfActions } from '../application/ApplicationPdfActions'
 import { applicationButton } from '../application/ApplicationStepLayout'
 import {
   canSubmitSupplement,
+  caseDate,
   caseStatus,
   hasSubmittedProcedure,
   requestDeadline,
@@ -15,8 +16,9 @@ import {
   type ReliefCase,
 } from './caseHistory'
 import { CaseFacts, HistoryNotice } from './HistoryLayout'
+import { customerProcedureNames, customerProcedureSteps, procedureStatusLabel } from './customerCaseHistory'
 
-type TrackPoint = { index: number; label: string; detail: string; attention?: boolean }
+type TrackPoint = { index: number; label: string; detail: string; attention?: boolean; endedEarly?: boolean }
 const refundSteps = [
   ['금감원', '제출'],
   ['환급 절차', '진행'],
@@ -30,6 +32,36 @@ const compensationSteps = [
   ['결과', '확정'],
   ['처리', '완료'],
 ]
+const customerStepLabel = (status: string) => status === 'REVIEW' ? ['심사'] : procedureStatusLabel(status).split(' ')
+const customerStepLabels = {
+  refund: customerProcedureSteps.refund.map(customerStepLabel),
+  compensation: customerProcedureSteps.compensation.map(customerStepLabel),
+}
+
+const customerStateDetails: Record<string, string> = {
+  REVIEW: '제출한 서류와 피해 거래를 심사하고 있어요.',
+  AWAITING_SUPPLEMENT: '요청한 서류를 확인한 뒤 심사를 이어갈게요.',
+  FSS_SUBMITTED: '금융감독원에 피해구제 자료를 제출했어요.',
+  REFUND_CONFIRMED: '환급금이 확정됐어요. 지급이 확인되면 환급 완료로 표시돼요.',
+  REFUNDED: '환급금 지급이 확인되어 환급 절차가 종료됐어요.',
+  APPROVED: '자율배상이 승인됐어요.',
+  PAYOUT_PENDING: '배상금 입금을 기다리고 있어요.',
+  COMPLETED: '배상금 입금이 확인되어 자율배상 절차가 종료됐어요.',
+  REJECTED: '신청이 반려되어 이 절차가 종료됐어요.',
+  WITHDRAWN: '신청이 철회되어 이 절차가 종료됐어요.',
+}
+
+function customerTrackPoint(procedure: Procedure, status: string): TrackPoint {
+  if (status === 'RECEIVED') return beforeReview
+  const endedEarly = status === 'REJECTED' || status === 'WITHDRAWN'
+  return {
+    index: customerProcedureSteps[procedure].indexOf(status === 'AWAITING_SUPPLEMENT' ? 'REVIEW' : status),
+    label: procedureStatusLabel(status),
+    detail: customerStateDetails[status] ?? '현재 신청 상태를 확인하고 있어요.',
+    attention: status === 'AWAITING_SUPPLEMENT' || endedEarly,
+    endedEarly,
+  }
+}
 
 const beforeReview: TrackPoint = { index: -1, label: '진행 전', detail: '서류 확인 후 진행돼요.' }
 const notSubmitted: TrackPoint = { index: -1, label: '미신청', detail: '제출한 서류가 없어요.' }
@@ -96,6 +128,15 @@ const compensationPoints: Record<CompensationStage, TrackPoint> = {
 }
 
 const statusHeadings: Record<string, [string, string]> = {
+  '심사 중': ['신청을 심사하고 있어요', '제출한 서류와 피해 거래를 확인하고 있어요.'],
+  '보완 대기': ['추가 서류를 기다리고 있어요', '요청한 서류를 제출하면 심사를 이어갈 수 있어요.'],
+  '금감원 제출': ['금융감독원에 자료를 제출했어요', '환급금 결정 후 진행 상태를 안내해 드려요.'],
+  '환급 완료': ['환급금 지급이 확인됐어요', '환급 절차가 종료됐어요.'],
+  '배상 승인': ['자율배상이 승인됐어요', '신청 진행 현황에서 배상금 지급 상태를 확인할 수 있어요.'],
+  '배상 대기': ['배상금 입금을 기다리고 있어요', '입금이 확인되면 배상 완료로 표시돼요.'],
+  '배상 완료': ['배상금 입금이 확인됐어요', '자율배상 절차가 종료됐어요.'],
+  '반려': ['신청이 반려됐어요', '신청 진행 현황에서 처리 결과를 확인해 주세요.'],
+  '철회': ['신청이 철회됐어요', '해당 신청 절차가 종료됐어요.'],
   '서류 확인 중': ['제출한 서류를 확인하고 있어요', '서류 확인이 끝나면 신청하신 절차가 시작돼요.'],
   '보완 필요': ['추가 서류를 제출해 주세요', '요청된 서류를 제출해 주시면 확인 후 심사를 이어갈게요.'],
   '보완 서류 확인 중': [
@@ -108,6 +149,7 @@ const statusHeadings: Record<string, [string, string]> = {
   ],
   '자율배상 신청 종료': ['자율배상 서류 제출 기한이 지났어요', '종료된 절차와 다시 신청할 수 있는지 확인해 주세요.'],
   '처리 완료': ['신청하신 절차가 완료되었어요', '환급과 자율배상 결과를 확인해 주세요.'],
+  '신청 종료': ['신청하신 절차가 종료되었어요', '처리 결과와 제출한 서류를 확인해 주세요.'],
   '환급금 확정': ['피해환급금이 결정되었어요', '금융감독원의 결정 통지를 확인해 주세요.'],
   '배상 결과 확정': ['자율배상 결과가 확정되었어요', '심사 결과와 지급 상태를 확인해 주세요.'],
   '배상 불승인': ['자율배상 심사가 완료되었어요', '심사 결과와 안내 사유를 확인해 주세요.'],
@@ -146,17 +188,19 @@ function ProcedureTrack({
   procedure,
   point,
   onResult,
+  customer = false,
 }: {
   procedure: Procedure
   point: TrackPoint
   onResult?: () => void
+  customer?: boolean
 }) {
-  const steps = procedure === 'refund' ? refundSteps : compensationSteps
+  const steps = customer ? customerStepLabels[procedure] : procedure === 'refund' ? refundSteps : compensationSteps
   const before = point.index < 0
   const arrived = point.index === steps.length - 1
   const mascot = arrived ? 'wibi-arrived' : point.attention ? 'wibi-waiting' : 'wibi-walking'
   const currentColor = point.attention ? 'text-[#c78326]' : 'text-[#1975ce]'
-  const title = procedureNames[procedure]
+  const title = customer ? customerProcedureNames[procedure] : procedureNames[procedure]
   return (
     <section
       aria-label={title}
@@ -164,9 +208,9 @@ function ProcedureTrack({
     >
       <div className="flex flex-wrap items-center justify-between gap-x-2 font-bold leading-[1.45]">
         <h3 className="text-[17px]">{title}</h3>
-        <p className={`text-[13px] ${before ? 'text-[#64717d]' : currentColor}`}>{point.label}</p>
+        <p className={`text-[13px] ${before && !point.attention ? 'text-[#64717d]' : currentColor}`}>{point.label}</p>
       </div>
-      <div className={`relative min-h-[110px] ${before ? 'opacity-[0.82]' : ''}`}>
+      {!point.endedEarly && <div className={`relative min-h-[110px] ${before ? 'opacity-[0.82]' : ''}`}>
         <div
           aria-hidden="true"
           className={`absolute inset-x-0 top-0.5 h-[68px] rounded-xl ${before ? 'bg-[#f4f5f7]' : 'bg-[#edf8fd]'}`}
@@ -222,7 +266,7 @@ function ProcedureTrack({
             )
           })}
         </ol>
-      </div>
+      </div>}
       <p className={`text-sm leading-[1.45] break-keep ${before ? 'text-[#64717d]' : 'text-[#545d65]'}`}>{point.detail}</p>
       {onResult && (
         <button
@@ -251,6 +295,12 @@ type Props = {
   onAdditional: () => void
   onContinue?: () => void
   supplementSection: ReactNode
+  server?: {
+    results: Procedure[]
+    supplementSubmitted: boolean
+    documents: ReactNode
+    continueLabel?: string
+  }
 }
 
 export function CaseDetailScreen({
@@ -266,6 +316,7 @@ export function CaseDetailScreen({
   onAdditional,
   onContinue,
   supplementSection,
+  server,
 }: Props) {
   const status = caseStatus(item, activity)
   const hasOpenRequest = canSubmitSupplement(item, activity)
@@ -277,32 +328,39 @@ export function CaseDetailScreen({
         '피해구제 절차가 진행 중이에요',
         '신청하신 절차의 현재 단계와 필요한 조치를 확인해 주세요.',
       ]
-  const supplement = savedSupplement(item, activity)
+  const supplement = server?.supplementSubmitted ?? Boolean(savedSupplement(item, activity))
+  const targets: Procedure[] = item.supplementRequest?.targets ?? ['compensation']
+  const targetLabel = targets.map((procedure) => procedureNames[procedure]).join(' · ')
+  const deadline = item.supplementRequest?.dueAt === undefined ? requestDeadline : caseDate(item.supplementRequest.dueAt)
+  const supplementPoint = {
+    index: 1,
+    label: '보완 필요',
+    detail: '요청된 자료가 확인되면 심사를 이어서 진행해요.',
+    attention: true,
+  }
+  const supplementReviewPoint = { index: 1, label: '보완 확인 중', detail: '추가로 제출하신 서류를 확인하고 있어요.' }
   const additional = activity?.additional?.procedure === item.offer ? item.offer : undefined
   const refund = additional === 'refund' ? 'review' : item.refund
   const compensation = additional === 'compensation' ? 'review' : item.compensation
   const compensationPoint =
-    additional !== 'compensation' && hasOpenRequest
-      ? {
-          index: 1,
-          label: '보완 필요',
-          detail: '요청된 자료가 확인되면 배상 심사를 이어서 진행해요.',
-          attention: true,
-        }
-      : additional !== 'compensation' && supplement
-        ? { index: 1, label: '보완 확인 중', detail: '추가로 제출하신 서류를 확인하고 있어요.' }
+    additional !== 'compensation' && hasOpenRequest && targets.includes('compensation')
+      ? supplementPoint
+      : additional !== 'compensation' && supplement && targets.includes('compensation')
+        ? supplementReviewPoint
         : compensationPoints[compensation]
   const offer = !additional ? item.offer : undefined
-  const retry = item.request === 'ended' || item.compensation === 'returned'
+  const retry = !server && (item.request === 'ended' || item.compensation === 'returned')
   const refundSubmitted = hasSubmittedProcedure(item, 'refund')
   const compensationSubmitted = hasSubmittedProcedure(item, 'compensation')
-  const hasRefundResult = !item.submission && (refund === 'paid' || refund === 'decided')
-  const hasCompensationResult = !item.submission && (
+  const refundPoint = targets.includes('refund') && hasOpenRequest ? supplementPoint
+    : targets.includes('refund') && supplement ? supplementReviewPoint : refundPoints[refund]
+  const hasRefundResult = server?.results.includes('refund') ?? (!item.submission && (refund === 'paid' || refund === 'decided'))
+  const hasCompensationResult = server?.results.includes('compensation') ?? (!item.submission && (
     compensation === 'paid' ||
     compensation === 'approved' ||
     compensation === 'declined' ||
     compensation === 'returned'
-  )
+  ))
   const primary = hasOpenRequest
     ? { label: '보완 서류 제출하기', action: onSupplement }
     : supplement
@@ -353,16 +411,16 @@ export function CaseDetailScreen({
             />
           </>
         )}
-        {received && item.submission && <CaseFacts item={item} />}
+        {received && (item.submission || server) && <CaseFacts item={item} />}
         {hasOpenRequest && (
           <section className="grid gap-2 rounded-xl border border-[#f2dcc0] bg-[#fff6e9] p-4 text-sm leading-[1.5] text-[#545d65]">
             <h3 className="text-base font-bold text-[#a86517]">
-              {repeatRequest ? '자율배상 · 재보완 요청' : '자율배상 · 추가 서류 요청'}
+              {targetLabel} · {repeatRequest ? '재보완 요청' : '추가 서류 요청'}
             </h3>
             <p>요청 서류와 제출 기한을 확인해 주세요.</p>
             <dl className="flex items-center justify-between gap-2">
               <dt className="text-[13px]">제출 기한</dt>
-              <dd className="font-bold text-[#a86517]">{requestDeadline}</dd>
+              <dd className="font-bold text-[#a86517]">{deadline}</dd>
             </dl>
             <button
               type="button"
@@ -384,19 +442,25 @@ export function CaseDetailScreen({
             {received && <p className="text-xs text-[#64717d]">서류 확인 후 시작</p>}
           </div>
         )}
-        <ProcedureTrack
-          procedure="refund"
-          point={refundSubmitted ? refundPoints[refund] : notSubmitted}
-          onResult={hasRefundResult ? () => onResult('refund') : undefined}
-        />
-        <ProcedureTrack
-          procedure="compensation"
-          point={compensationSubmitted ? compensationPoint : notSubmitted}
-          onResult={hasCompensationResult ? () => onResult('compensation') : undefined}
-        />
+        {server ? applicationProcedures.map((procedure) => {
+          const status = item.procedureStatuses?.[procedure]
+          const hasResult = procedure === 'refund' ? hasRefundResult : hasCompensationResult
+          return status && <ProcedureTrack key={procedure} customer procedure={procedure}
+            point={customerTrackPoint(procedure, status)} onResult={hasResult ? () => onResult(procedure) : undefined} />
+        }) : <>
+          <ProcedureTrack procedure="refund" point={refundSubmitted ? refundPoint : notSubmitted}
+            onResult={hasRefundResult ? () => onResult('refund') : undefined} />
+          <ProcedureTrack procedure="compensation" point={compensationSubmitted ? compensationPoint : notSubmitted}
+            onResult={hasCompensationResult ? () => onResult('compensation') : undefined} />
+        </>}
         {onContinue && (
           <button type="button" onClick={onContinue} className="min-h-11 justify-self-start rounded-md px-1 text-sm font-bold text-[#0864ba] underline underline-offset-4 focus-visible:outline-2">
-            자율배상 이어서 준비하기
+            {server?.continueLabel ?? '자율배상 이어서 준비하기'}
+          </button>
+        )}
+        {server && offer && !retry && (
+          <button type="button" onClick={onAdditional} className="min-h-11 justify-self-start rounded-md px-1 text-sm font-bold text-[#0864ba] underline underline-offset-4 focus-visible:outline-2">
+            {procedureNames[offer]} 추가 신청
           </button>
         )}
         {applicationProcedures.map((procedure) => {
@@ -410,6 +474,7 @@ export function CaseDetailScreen({
             />
           )
         })}
+        {server?.documents}
         <button
           type="button"
           onClick={onMaterials}

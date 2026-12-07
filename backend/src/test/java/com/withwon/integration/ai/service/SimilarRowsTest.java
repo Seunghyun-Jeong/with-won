@@ -41,8 +41,8 @@ class SimilarRowsTest {
     @Test
     void 결과는_근거를_사건_구분과_문장_번호로_저장한다() {
         FindingText finding = new FindingText("둘 다 이체를 했다", "둘 다 이체를 했다", EvidenceStatus.NEEDS_CHECK,
-                List.of(new Evidence(1L, "300만원을 이체했다", true), new Evidence(9L, "없는 조각", false),
-                        new Evidence(null, "조각 번호 없음", false)),
+                List.of(new Evidence(1L, "300만원을 이체했다", "300만원을 이체했다", true), new Evidence(9L, "없는 조각", "없는 조각", false),
+                        new Evidence(null, "조각 번호 없음", "조각 번호 없음", false)),
                 List.of(), List.of("800만원"));
         SimilarResult result = new SimilarResult(List.of(new CaseComparison(1, List.of(finding), List.of())),
                 List.of(new SentenceRef(0, 2), new SentenceRef(1, 1)), null, List.of());

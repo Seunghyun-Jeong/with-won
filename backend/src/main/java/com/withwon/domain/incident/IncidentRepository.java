@@ -45,6 +45,11 @@ public interface IncidentRepository extends JpaRepository<Incident, Long> {
     @Query("update Incident i set i.version = i.version + 1 where i.id = :incidentId")
     void advanceCustomerVersion(@Param("incidentId") Long incidentId);
 
+    // 다음 사건번호 순번용. 해당 사건번호가 하나도 없으면 null.
+    @Query(value = "SELECT MAX(CAST(SUBSTRING(incident_number, CHAR_LENGTH('" + Incident.NUMBER_PREFIX + "') + 1) AS UNSIGNED)) "
+            + "FROM incidents WHERE incident_number LIKE '" + Incident.NUMBER_PREFIX + "%'", nativeQuery = true)
+    Long findMaxPcNumber();
+
     Optional<Incident> findByCustomer_IdAndSubmitKey(Long customerId, String submitKey);
 
     // EMP-02: 직원 사건 목록·검색. DRAFT는 직원에게 항상 비공개라 고정 필터로 건다(직원-12).

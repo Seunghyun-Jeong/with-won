@@ -19,6 +19,13 @@ import java.time.LocalDateTime;
 @Table(name = "incidents")
 public class Incident {
 
+    // 사건번호 형식의 주인. IncidentRepository.findMaxPcNumber 쿼리도 이 값을 이어 붙여 쓴다.
+    public static final String NUMBER_PREFIX = "INC-PC";
+
+    public static String numberOf(long sequence) {
+        return String.format("%s%02d", NUMBER_PREFIX, sequence);
+    }
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;

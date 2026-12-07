@@ -72,6 +72,10 @@ public class ClovaOcrParser {
         var lines = new ArrayList<ReadLine>();
         var words = new ArrayList<JsonNode>();
         for (JsonNode field : image.path("fields")) {
+            if (!words.isEmpty() && startsNewCell(words.getLast(), field)) {
+                lines.add(toLine(words, page, pageWidth, pageHeight));
+                words.clear();
+            }
             words.add(field);
             if (field.path("lineBreak").asBoolean()) {
                 lines.add(toLine(words, page, pageWidth, pageHeight));
@@ -84,6 +88,14 @@ public class ClovaOcrParser {
         return lines;
     }
 
+    private boolean startsNewCell(JsonNode previous, JsonNode current) {
+        Bbox left = bounds(previous, 1, 1);
+        Bbox right = bounds(current, 1, 1);
+        double height = Math.max(left.h(), right.h());
+        if (!Double.isFinite(height) || height <= 0) return false;
+        return right.x() - left.x() - left.w() > 2 * height;
+    }
+
     private ReadLine toLine(List<JsonNode> words, int page, double pageWidth, double pageHeight) {
         double minX = Double.MAX_VALUE, minY = Double.MAX_VALUE, maxX = -Double.MAX_VALUE, maxY = -Double.MAX_VALUE;
         var text = new StringBuilder();
@@ -92,13 +104,26 @@ public class ClovaOcrParser {
                 text.append(' ');
             }
             text.append(word.path("inferText").stringValue());
-            for (JsonNode v : word.path("boundingPoly").path("vertices")) {
-                minX = Math.min(minX, v.path("x").doubleValue());
-                minY = Math.min(minY, v.path("y").doubleValue());
-                maxX = Math.max(maxX, v.path("x").doubleValue());
-                maxY = Math.max(maxY, v.path("y").doubleValue());
-            }
+            var box = bounds(word, 1, 1);
+            minX = Math.min(minX, box.x());
+            minY = Math.min(minY, box.y());
+            maxX = Math.max(maxX, box.x() + box.w());
+            maxY = Math.max(maxY, box.y() + box.h());
         }
         return new ReadLine(page, Bbox.ofCorners(minX, minY, maxX, maxY, pageWidth, pageHeight), text.toString());
+    }
+
+    private Bbox bounds(JsonNode word, double pageWidth, double pageHeight) {
+        double minX = Double.POSITIVE_INFINITY, minY = Double.POSITIVE_INFINITY;
+        double maxX = Double.NEGATIVE_INFINITY, maxY = Double.NEGATIVE_INFINITY;
+        for (JsonNode vertex : word.path("boundingPoly").path("vertices")) {
+            double x = vertex.path("x").doubleValue();
+            double y = vertex.path("y").doubleValue();
+            minX = Math.min(minX, x);
+            minY = Math.min(minY, y);
+            maxX = Math.max(maxX, x);
+            maxY = Math.max(maxY, y);
+        }
+        return Bbox.ofCorners(minX, minY, maxX, maxY, pageWidth, pageHeight);
     }
 }

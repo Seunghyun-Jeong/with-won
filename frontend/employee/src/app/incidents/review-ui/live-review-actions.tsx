@@ -11,7 +11,7 @@ import styles from "../../page.module.css";
 import form from "../compensation-review-ui/compensation-confirm.module.css";
 import { ActionLink, WorkspaceTitle } from "../workspace";
 import work from "../workspace.module.css";
-import { CheckedText } from "./checked-text";
+import { TimelineText } from "./timeline-evidence";
 import { formatTime, reviewLabels } from "./analysis-findings";
 import { useAnalysisData, useIncidentVersion } from "./live-analysis";
 import css from "./review.module.css";
@@ -144,7 +144,7 @@ export function LiveTimelineEdit({ incidentId }: { incidentId: string }) {
       {shown.length === 0 && <p>표시할 타임라인이 없습니다.</p>}
       {shown.map((event) => <div className={work.infoCard} key={event.id}>
         <div className={css.rowBetween}>
-          <span><time>{formatTime(event)}</time> <CheckedText text={event.description} check={event.evidenceData} /></span>
+          <span><time>{formatTime(event)}</time> <TimelineText time={formatTime(event)} text={event.description} check={event.evidenceData} /></span>
           {incident?.canEdit && <div className={css.smallActions}>
             <button className={styles.button} type="button" disabled={busy} onClick={() => setMode({ kind: "update", event })}>수정</button>
             <button className={styles.button} type="button" disabled={busy} onClick={() => setMode({ kind: "exclude", event })}>제외</button>

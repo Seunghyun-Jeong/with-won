@@ -10,6 +10,7 @@ export type ApiIncident = {
   version: number
   createdAt: string
   submittedAt: string | null
+  applicationStatuses?: Record<string, string>
 }
 export type ApiIncidentDraft = Pick<ApiIncident, 'incidentId' | 'version'> & { applications: ApiApplication[] }
 export type ApiEvidence = {
@@ -19,6 +20,13 @@ export type ApiEvidence = {
   originalName: string | null
   mimeType: string | null
   sizeBytes: number | null
+}
+export type EvidenceDocumentIssue = {
+  documentType: string
+  evidenceFileId: number | null
+  fileName: string | null
+  code: string
+  message: string
 }
 export type ApiCheckItem = {
   itemCode: string
@@ -70,8 +78,7 @@ export type ApiIncidentDetail = ApiIncident & {
   refundResults: { refundResultId: number; maskedAccountNumber: string; refundAmount: number; noticeDate: string }[]
 }
 export type ApiNotification = {
-  notificationId: number; incidentId: number | null; notificationType: string
-  title: string; message: string; read: boolean; createdAt: string
+  notificationId: number; incidentId: number | null; title: string; message: string; read: boolean; createdAt: string
 }
 export type ApiOutcome = {
   applicationId: number; applicationType: string; status: string; message: string | null; amount: number | null
@@ -89,6 +96,7 @@ export type ReliefForm = {
   refundAssetAccount?: RefundAccountDetails
   applicationReason?: string
   refundAccountNumber?: string
+  compensationForm?: CompensationForm
 }
 export type EvidenceTransfer = { at: string; bank: string; account: string; holder: string; amount: number }
 export type EvidenceApplication = {
@@ -99,9 +107,18 @@ export type EvidenceApplication = {
     narrative: string; transfers: EvidenceTransfer[]
   } | null
   police: { agency: string; reportDate: string; reportNumber: string; narrative: string } | null
+  policeTransfers?: EvidenceTransfer[]
   recognizedAt: string
   compensationTransfers: EvidenceTransfer[]
   warnings: string[]
+}
+type CompensationForm = {
+  firstRecognizedAt: string; incidentDescription: string; additionalNotes: string
+  schemaVersion: string; questionnaire: Record<string, string>
+  unauthorizedTransferConfirmed?: boolean
+  evidenceTransfers?: EvidenceTransfer[]
+  occurrenceDate?: string
+  policeReport?: Pick<NonNullable<EvidenceApplication['police']>, 'agency' | 'reportDate' | 'reportNumber'>
 }
 export type DraftRequest = {
   version: number
@@ -113,16 +130,12 @@ export type DraftRequest = {
   compensationTransactionIds?: number[]
   refundAccountSourceVersionId?: number
   customerDraft: object
-  compensationForm?: {
-    firstRecognizedAt: string; incidentDescription: string; additionalNotes: string
-    schemaVersion: string; questionnaire?: Record<string, string>; answers?: { itemCode: string; answer: string }[]
-    evidenceTransfers?: EvidenceTransfer[]
-  }
+  compensationForm?: CompensationForm
 }
 type Page<T> = { content: T[]; totalPages: number }
 export type Precheck = { canProceed: boolean; evidences: {
   evidenceFileId: number; documentType: string; status: string; canProceed: boolean
-  reasons: { message: string }[]; notices: { message: string }[]
+  reasons: { code?: string; message: string }[]; notices: { message: string }[]
 }[] }
 
 export function customerApi(accessToken: string, onExpired: () => void) {
@@ -191,7 +204,7 @@ export function customerApi(accessToken: string, onExpired: () => void) {
     submit: (id: number, ids: number[], version: number, consentVersion: string, key: string) =>
       write<{ incidentNumber: string; submittedAt: string }>('POST', incident(id) + '/submit', {
         applicationIds: ids, version, submissionConsent: { consentVersion, agreed: true },
-      }, key),
+      }, key, 120_000),
     respond: (requestId: number, body: { version: number; message: string; evidenceVersionIds: number[];
       applicationUpdates: { applicationId: number; compensationForm: ReliefForm }[] }, key: string) =>
       write<void>('POST', `/supplement-requests/${requestId}/submissions`, body, key),
@@ -199,15 +212,19 @@ export function customerApi(accessToken: string, onExpired: () => void) {
       reason: string; changes: object; evidenceVersionIds: number[] }, key: string) =>
       write<void>('POST', incident(id) + '/amendment-requests', body, key),
     notifications: (signal?: AbortSignal) => allPages<ApiNotification>('/notifications/page', signal),
-    // 팝업 폴링용: 최신순 첫 페이지만 본다. 주기적으로 부르므로 allPages로 전체를 훑지 않는다.
-    recentNotifications: (signal?: AbortSignal) =>
-      get<Page<ApiNotification>>('/notifications/page', { page: 0, size: 20 }, signal).then(({ content }) => content),
     readNotification: (id: number) => write<void>('PATCH', `/notifications/${id}/read`),
     readAllNotifications: () => write<void>('PATCH', '/notifications/read-all'),
   }
 }
 
 export type CustomerApi = ReturnType<typeof customerApi>
+
+export function evidenceDocumentIssues(error: unknown): EvidenceDocumentIssue[] {
+  if (!axios.isAxiosError<{ code?: string; issues?: EvidenceDocumentIssue[] }>(error)) return []
+  const response = error.response
+  return response?.status === 422 && response.data?.code === 'INVALID_APPLICATION_DOCUMENTS' && Array.isArray(response.data.issues)
+    ? response.data.issues : []
+}
 
 export function customerApiMessage(error: unknown) {
   if (!axios.isAxiosError(error)) return error instanceof Error ? error.message : '다시 시도해 주세요.'
@@ -220,6 +237,7 @@ export function customerApiMessage(error: unknown) {
       ? '접수 후 진행 중인 신청에 추가 증빙을 첨부할 수 있어요. 신청 상세를 다시 열어 상태를 확인해 주세요.'
       : '신청 내용이 변경됐어요. 목록에서 다시 열어 최신 정보를 확인해 주세요.'
     case 413: return '서버에서 허용하는 파일 용량을 넘었어요.'
+    case 422: return '첨부 서류의 종류와 내용을 확인해 주세요.'
     default: return '서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.'
   }
 }

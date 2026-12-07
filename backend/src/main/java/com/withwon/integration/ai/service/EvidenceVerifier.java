@@ -27,9 +27,9 @@ final class EvidenceVerifier {
     Evidence verify(long fragmentId, String quote) {
         String text = sent.get(fragmentId);
         if (text == null) {
-            return new Evidence(null, quote, false);
+            return new Evidence(null, quote, quote, false);
         }
-        return new Evidence(fragmentId, quote, contains(text, quote));
+        return new Evidence(fragmentId, quote, quote, contains(text, quote));
     }
 
     /** 확인된 근거의 마스킹된 텍스트 가운데 하나에 part가 들어 있는가. 날짜, 시각 표현이 근거에 실제로 있는지 볼 때 쓴다. */

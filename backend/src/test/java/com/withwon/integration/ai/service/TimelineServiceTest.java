@@ -119,7 +119,7 @@ class TimelineServiceTest {
     void 근거_ID가_보낸_fragment에_없으면_그_근거는_ID를_비우고_근거_부족이다() {
         TimelineEvent e = only(event("[인물1]이 전화함", ev(99, "수사관입니다")));
 
-        assertThat(e.evidence()).containsExactly(new Evidence(null, "수사관입니다", false));
+        assertThat(e.evidence()).containsExactly(new Evidence(null, "수사관입니다", "수사관입니다", false));
         assertThat(e.status()).isEqualTo(EvidenceStatus.NO_EVIDENCE);
     }
 
@@ -127,7 +127,7 @@ class TimelineServiceTest {
     void 마스킹에_실패해_보내지_않은_fragment의_ID도_없는_ID로_본다() {
         TimelineEvent e = only(event("[피해자]가 답함", ev(9, "네")));
 
-        assertThat(e.evidence()).containsExactly(new Evidence(null, "네", false));
+        assertThat(e.evidence()).containsExactly(new Evidence(null, "네", "네", false));
         assertThat(e.status()).isEqualTo(EvidenceStatus.NO_EVIDENCE);
     }
 
@@ -145,7 +145,7 @@ class TimelineServiceTest {
         // 실제 값(박민수)으로 인용하면 LLM이 받지 않은 텍스트다.
         TimelineEvent e = only(event("[예금주1]에게 이체함", ev(6, "박민수")));
 
-        assertThat(e.evidence()).containsExactly(new Evidence(6L, "박민수", false));
+        assertThat(e.evidence()).containsExactly(new Evidence(6L, "박민수", "박민수", false));
         assertThat(e.status()).isEqualTo(EvidenceStatus.NO_EVIDENCE);
     }
 

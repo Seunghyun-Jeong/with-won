@@ -2,6 +2,7 @@ package com.withwon.customer.incident.controller;
 
 import com.withwon.auth.AuthSessionService;
 import com.withwon.domain.incident.CustomerIncidentService;
+import com.withwon.domain.incident.Incident;
 import com.withwon.domain.evidence.EvidenceQueryService;
 import com.withwon.customer.incident.service.CustomerIncidentDraftService;
 import com.withwon.customer.incident.service.CustomerIncidentDraftUpdateService;
@@ -23,6 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.RequestHeader;
 import java.time.LocalDate;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 @RestController
@@ -109,7 +111,10 @@ public class CustomerIncidentController {
                 (AuthSessionService.SessionPrincipal) authentication.getPrincipal();
         var pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
         var incidents = customerIncidentService.findCustomerIncidents(principal.userId(), status, pageable);
-        return ResponseEntity.ok(CustomerIncidentListResponse.from(incidents));
+        var statuses = customerIncidentService.findCustomerApplicationStatuses(principal.userId(),
+                incidents.getContent().stream().map(Incident::getId).toList());
+        return ResponseEntity.ok(CustomerIncidentListResponse.from(incidents.map(incident ->
+                CustomerIncidentListItemResponse.from(incident, statuses.getOrDefault(incident.getId(), Map.of())))));
     }
 
     @GetMapping("/drafts/latest")
@@ -188,7 +193,8 @@ public class CustomerIncidentController {
                 .map(CustomerIncidentFormVersionResponse::from).toList()
                 : java.util.List.<CustomerIncidentFormVersionResponse>of();
         return ResponseEntity.ok(CustomerIncidentDetailResponse.from(
-                incident, applications, consents, supplementRequests, amendmentRequests, refundResults,
+                incident, applications, customerIncidentService.customerApplicationStatuses(incidentId, incidentApplications),
+                consents, supplementRequests, amendmentRequests, refundResults,
                 results, evidenceFiles, incidentTransactions, applicationFormVersions));
     }
 

@@ -20,6 +20,7 @@ import com.withwon.domain.ai.JobStatus;
 import com.withwon.domain.ai.JobType;
 import com.withwon.domain.ai.MaskingStatus;
 import com.withwon.domain.ai.SimilarCaseUnavailableException;
+import com.withwon.customer.application.config.CustomerConsentPolicy;
 import com.withwon.domain.application.ConsentType;
 import com.withwon.domain.evidence.DocumentType;
 import com.withwon.domain.evidence.EvidenceFile;
@@ -212,6 +213,44 @@ public class AiJobService {
         }
     }
 
+    public void runCustomerPrechecks() {
+        List<AiJob> candidates = tx.execute(status -> customerPrecheckJobs(true));
+        LocalDateTime now = LocalDateTime.now();
+        for (AiJob job : candidates) {
+            if (job.getStatus() == JobStatus.QUEUED && retry.due(job.getRetryCount(), job.getFinishedAt(), now)) {
+                runJob(job);
+            }
+        }
+    }
+
+    public void recoverCustomerPrechecks() {
+        tx.executeWithoutResult(status -> {
+            var running = customerPrecheckJobs(false).stream()
+                    .filter(job -> job.getStatus() == JobStatus.RUNNING).map(AiJob::getId).toList();
+            if (!running.isEmpty()) jobs.requeueRunning(running);
+        });
+    }
+
+    private List<AiJob> customerPrecheckJobs(boolean enqueue) {
+        var targets = evidences.findCustomerPrecheckVersions(UploadPrecheckService.targetNames(),
+                READABLE_MIME_TYPES, CustomerConsentPolicy.EXTERNAL_AI, CustomerConsentPolicy.EXTERNAL_AI_VERSION);
+        var keys = new ArrayList<String>();
+        for (var version : targets) {
+            long incidentId = version.getEvidenceFile().getIncident().getId();
+            if (ExtractionStatus.PENDING.name().equals(version.getExtractionStatus())) {
+                String key = JobKeys.readKey(version.getId());
+                if (enqueue && !jobs.existsByRequestKey(key)) createReadJob(version);
+                keys.add(key);
+            } else {
+                String key = JobKeys.precheckKey(version.getId(),
+                        JobKeys.precheckFingerprint(UploadPrecheckService.inputVersion(), version.getSha256()));
+                if (enqueue) createPrecheckJob(incidentId, version);
+                keys.add(key);
+            }
+        }
+        return keys.isEmpty() ? List.of() : jobs.findAllByRequestKeyIn(keys);
+    }
+
     /**
      * FAILED 작업을 다시 돌린다. 처리는 다음 runOnce가 한다. 같은 행을 되살리는 것은 request_key가 같은 자료와 같은 프롬프트의 멱등 키라
      * 다시 돌리기도 같은 요청이기 때문이다. 새 행을 만들면 키에 접미사를 붙이고 중복 방지 두 곳(createReadJobs의 키 앞부분 조회,
@@ -386,13 +425,17 @@ public class AiJobService {
         tx.executeWithoutResult(status -> {
             for (long id : evidences.findPendingWithConsentWithoutReadJob(ExtractionStatus.PENDING.name(), READABLE_MIME_TYPES,
                     JobKeys.READ_KEY_PREFIX, ConsentType.EXTERNAL_AI.name())) {
-                EvidenceVersion version = versions.findById(id).orElseThrow();
-                String requestData = JSON.writeValueAsString(Map.of("evidenceVersionId", id));
-                jobs.save(new AiJob(version.getEvidenceFile().getIncident().getId(), JobType.READ,
-                        JobKeys.readFingerprint(version.getSha256()), JobKeys.readKey(id), requestData,
-                        Hashes.sha256(requestData)));
+                createReadJob(versions.findById(id).orElseThrow());
             }
         });
+    }
+
+    private void createReadJob(EvidenceVersion version) {
+        long id = version.getId();
+        String requestData = JSON.writeValueAsString(Map.of("evidenceVersionId", id));
+        jobs.save(new AiJob(version.getEvidenceFile().getIncident().getId(), JobType.READ,
+                JobKeys.readFingerprint(version.getSha256()), JobKeys.readKey(id), requestData,
+                Hashes.sha256(requestData)));
     }
 
     /** 대기 작업 중 시각이 된 가장 오래된 것 하나를 처리한다. 재시도 간격이 안 지난 작업은 건너뛴다. 처리할 작업이 없으면 false. */
@@ -403,10 +446,15 @@ public class AiJobService {
         if (next == null) {
             return false;
         }
+        runJob(next);
+        return true;
+    }
+
+    private void runJob(AiJob next) {
         long id = next.getId();
         Integer claimed = tx.execute(status -> jobs.claim(id, LocalDateTime.now()));
         if (claimed == null || claimed != 1) {
-            return true;
+            return;
         }
         AiJob job = tx.execute(status -> jobs.findById(id).orElseThrow());
         try {
@@ -425,7 +473,6 @@ public class AiJobService {
                 failJob(job, JobError.INTERNAL_ERROR, null, errorData(e));
             }
         }
-        return true;
     }
 
     // ---- 텍스트 추출: 서류 버전 하나에서 텍스트를 추출하고 마스킹해 evidence_versions에 저장한다 ----

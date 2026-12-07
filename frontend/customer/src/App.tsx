@@ -1,25 +1,26 @@
 'use client'
 
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Provider, useDispatch, useSelector } from 'react-redux'
-import { applicationProcedures, requireTransactionSelection, restoreDraft, slice, store, type Draft, type Procedure, type SaveApplicationDraft, type Submission } from './application'
-import { NotificationPopup } from './components/NotificationPopup'
+import { applicationProcedures, displayReceiptNumber, requireTransactionSelection, restoreDraft, slice, store, type Draft, type Procedure, type SaveApplicationDraft, type Submission } from './application'
 import { WorkspaceDialog } from './components/WorkspaceDialog'
 import { ScreenLayout } from './components/ScreenLayout'
-import { button } from './components/ui'
-import { customerApi, customerApiMessage, type ApiAccount, type ApiIncident, type ApplicationConfig } from './customerApi'
-import { applicationTypes, draftRequest, latestDraftForm, ledgerTransactions, procedureFor, restoreServerDraft, syncDraftEvidence } from './customerApplication'
-import { evidenceApplicationSteps, evidenceDraftRequest, uploadEvidenceApplicationPdf, waitForEvidencePrecheck } from './screens/relief-application/application/evidenceApplication'
+import { button, secondary } from './components/ui'
+import { customerApi, customerApiMessage, evidenceDocumentIssues, type ApiAccount, type ApiIncidentDetail, type ApplicationConfig, type EvidenceDocumentIssue } from './customerApi'
+import { applicationTypes, draftRequest, latestDraftForm, ledgerTransactions, procedureFor, restoreServerDraft, savedServerApplicationStep, syncDraftEvidence, uploadReviewedPdfs, waitForSubmissionPrecheck } from './customerApplication'
+import { evidenceDraftRequest, evidenceProgress, savedApplicationStep } from './screens/relief-application/application/evidenceApplication'
 import { defaultCustomerContact, readCustomerContact, type CustomerContact } from './customerProfile'
 import { useCustomerSession } from './customerSession'
 import { NavigationContext, type ModalId, type ScreenId } from './navigation'
+import type { CustomerEntry } from './routes'
+import { NotFoundPage } from './screens/NotFoundPage'
 import { AccountHelpScreen } from './screens/auth/AccountHelpScreen'
 import { CustomerLoginScreen } from './screens/auth/CustomerLoginScreen'
 import { AllAccountsScreen } from './screens/bank/AllAccountsScreen'
 import { ApplicationCompleteScreen } from './screens/relief-application/application/ApplicationCompleteScreen'
 import { ApplicationEligibilityScreen } from './screens/relief-application/application/ApplicationEligibilityScreen'
 import { ApplyScreen } from './screens/relief-application/application/ApplyScreen'
-import { formModel, type ReviewedPdfs, type TestPackages } from './screens/relief-application/application/submissionDocuments'
+import { type ReviewedPdfs, type TestPackages } from './screens/relief-application/application/submissionDocuments'
 import { CustomerSupportScreen } from './screens/bank/CustomerSupportScreen'
 import { EditProfileScreen } from './screens/profile/EditProfileScreen'
 import { HomeScreen } from './screens/bank/HomeScreen'
@@ -44,7 +45,7 @@ function readSubmissions(data: { submissions?: Submission[]; submitted?: boolean
   return data?.submitted ? [{ submittedAt: null }] : []
 }
 
-function Workspace() {
+function Workspace({ addressRoute }: { addressRoute: Exclude<CustomerEntry, { screen: 'notFound' }> }) {
   const { checking, session, login, logout, expire } = useCustomerSession()
   const accessToken = session?.accessToken
   const api = useMemo(() => accessToken && !accessToken.startsWith('local-demo.')
@@ -74,19 +75,23 @@ function Workspace() {
   const [serverContact, setServerContact] = useState<CustomerContact>()
   const [profileError, setProfileError] = useState('')
   const [profileRetry, setProfileRetry] = useState(0)
-  const [entry, setEntry] = useState<{ draft?: ApiIncident; error?: string }>()
+  const [entry, setEntry] = useState<{ draft?: ApiIncidentDetail; error?: string }>()
   const [entryRetry, setEntryRetry] = useState(0)
   const [busy, setBusy] = useState(false)
   const operation = useRef<symbol | null>(null)
   const activeToken = useRef(accessToken)
   activeToken.current = accessToken
   const [openIncident, setOpenIncident] = useState<number>()
+  const [addressIncident, setAddressIncident] = useState<number>()
+  const addressHandled = useRef(false)
+  const [openMaterials, setOpenMaterials] = useState(false)
   const applicant = { ...(api ? serverContact ?? { ...defaultCustomerContact, phone: '' } : contact), name: session?.profile.name ?? '' }
   const accountView = (accounts ?? []).map(({ accountNumber, balance }) => ({
     number: accountNumber, balance: Number(balance), title: '우리은행 계좌',
   }))
   const accountMessage = api && (accountsError || (!accounts ? '계좌를 불러오고 있어요.' : !accounts.length ? '등록된 계좌가 없어요.' : ''))
   const retryAccounts = accountsError ? () => setAccountRetry((count) => count + 1) : undefined
+  const newApplicationTotal = api ? evidenceProgress(applicationProcedures, 1).totalSteps : undefined
 
   useEffect(() => {
     if (!api) return
@@ -117,8 +122,8 @@ function Workspace() {
     }
     const controller = new AbortController()
     setEntry(undefined)
-    api.latestSavedDraft(controller.signal).then((draft) => {
-      if (!controller.signal.aborted) setEntry({ draft })
+    api.latestSavedDraft(controller.signal).then((item) => item && api.detail(item.incidentId, controller.signal)).then((draft) => {
+      if (!controller.signal.aborted) setEntry({ draft: draft?.incidentStatus === 'DRAFT' ? draft : undefined })
     }).catch((error: unknown) => {
       if (!controller.signal.aborted) setEntry({ error: customerApiMessage(error) })
     })
@@ -144,6 +149,7 @@ function Workspace() {
     setProfileError('')
     setServerResult(undefined)
     setOpenIncident(undefined)
+    setOpenMaterials(false)
     operation.current = null
     setBusy(false)
     setLastResultId(undefined)
@@ -178,13 +184,17 @@ function Workspace() {
       return () => clearTimeout(timer)
     }
   }, [toast])
-  const go = (next: ScreenId) => {
+  const go = useCallback((next: ScreenId, incidentFromAddress?: number) => {
     if (checking && (next === 'login' || !publicScreens.has(next))) {
       setToast('로그인 상태를 확인하고 있어요.')
       return
     }
     if (next === 'login' && session) return
     if (next === 'submissionHistory' && screen !== 'notifications') setOpenIncident(undefined)
+    if (next === 'submissionHistory') {
+      setOpenMaterials(false)
+      setAddressIncident(incidentFromAddress)
+    }
     if (!session && !publicScreens.has(next)) {
       setAfterLogin(next)
       setHistory((h) => [...h, screen])
@@ -193,7 +203,12 @@ function Workspace() {
     }
     setHistory((h) => [...h, screen])
     setScreen(next)
-  }
+  }, [checking, screen, session])
+  useLayoutEffect(() => {
+    if (checking || addressHandled.current || addressRoute.screen === 'home') return
+    addressHandled.current = true
+    go(addressRoute.screen, addressRoute.incidentId)
+  }, [addressRoute, checking, go])
   const finishLogin = () => {
     setToast('')
     setScreen(afterLogin ?? history.at(-1) ?? 'home')
@@ -301,7 +316,7 @@ function Workspace() {
       return false
     }
   }
-  async function runRemote(action: (current: () => boolean) => Promise<void>) {
+  async function runRemote(action: (current: () => boolean) => Promise<void>, handleError?: (error: unknown) => boolean) {
     if (!api || operation.current) return false
     const marker = Symbol()
     operation.current = marker
@@ -311,7 +326,7 @@ function Workspace() {
       await action(current)
       return current()
     } catch (error) {
-      if (current()) setToast(customerApiMessage(error))
+      if (current() && !handleError?.(error)) setToast(customerApiMessage(error))
       return false
     } finally {
       if (current()) {
@@ -376,24 +391,25 @@ function Workspace() {
     setScreen('apply')
   }
 
-  const acceptConsent = (procedures: readonly Procedure[]) => {
+  const acceptConsent = () => {
     if (!api || !config || !accounts || !draft.documents.submissionId) return
-    const evidenceIntake = draft.evidenceIntake ?? !draft.remote
     const settings = config
     const ledger = accounts
     const key = draft.documents.submissionId
+    const procedures = draft.remote ? draft.procedures : applicationProcedures
+    const evidenceIntake = draft.evidenceIntake ?? !draft.remote
     void runRemote(async (current) => {
       const forms = settings.consentForms.filter(({ consentType }) => consentType !== 'SUBMISSION')
       const initial = draft.remote ?? await api.create(procedures.map((procedure) => applicationTypes[procedure]), key)
       if (!current()) return
-      update({ remote: { incidentId: initial.incidentId, version: initial.version, transactions: [], checkItems: settings.checkItems }, procedures, evidenceIntake })
+      update({ remote: { incidentId: initial.incidentId, version: initial.version, transactions: [] }, procedures, evidenceIntake })
       const [consent, entries] = await Promise.all([
         api.consent(initial.incidentId, forms), api.transactions(initial.incidentId),
       ])
       if (!current()) return
       update({
-        step: 3, privacyConsent: true, procedures,
-        remote: { incidentId: initial.incidentId, version: consent.version, transactions: ledgerTransactions(entries, ledger), checkItems: settings.checkItems },
+        step: Math.max(3, draft.step), privacyConsent: true, procedures,
+        remote: { incidentId: initial.incidentId, version: consent.version, transactions: ledgerTransactions(entries, ledger) },
       })
     })
   }
@@ -406,8 +422,10 @@ function Workspace() {
         throw new Error('접수된 건에 선택한 피해 거래가 없어 이어서 작성할 수 없어요.')
       }
       let detail = original
-      if (followUp && !detail.applications.some(({ applicationType }) => procedureFor(applicationType) === followUp)) {
-        await api.addProcedure(incidentId, applicationTypes[followUp], detail.version)
+      const requested = followUp ? [followUp] : []
+      for (const procedure of requested) {
+        if (detail.applications.some(({ applicationType }) => procedureFor(applicationType) === procedure)) continue
+        await api.addProcedure(incidentId, applicationTypes[procedure], detail.version)
         detail = await api.detail(incidentId)
       }
       const restored = await restoreServerDraft(api, detail, settings, ledger, { followUp })
@@ -416,6 +434,10 @@ function Workspace() {
       setAccounts(ledger)
       setServerContact(details)
       update(restored)
+      if (screen === 'submissionHistory') {
+        setOpenIncident(incidentId)
+        setOpenMaterials(false)
+      }
       go('apply')
     })
   }
@@ -430,15 +452,21 @@ function Workspace() {
     go('apply')
   }
   const exitApplication = () => {
-    const startIndex = history.lastIndexOf('reliefSubmission')
+    const returnToHistory = history.at(-1) === 'submissionHistory'
+    const startIndex = returnToHistory ? history.length - 1 : history.lastIndexOf('reliefSubmission')
     if (startIndex >= 0) setHistory(history.slice(0, startIndex))
-    setScreen('reliefSubmission')
+    setScreen(returnToHistory ? 'submissionHistory' : 'reliefSubmission')
     setModal('')
   }
   const currentSubmission = draft.documents.submissionId
     ? submissions.find((item) => item.receiptNumber === draft.documents.submissionId)
     : undefined
   const latestResult = api ? serverResult : submissions.find((item) => item.receiptNumber === lastResultId)
+  const viewReceivedCase = (materials: boolean) => {
+    go('submissionHistory')
+    setOpenIncident(latestResult?.incidentId)
+    setOpenMaterials(materials)
+  }
   const submissionOptions = (submission: Submission) => ({
     onContinue: submission.receiptNumber && savedDraft?.documents.submissionId === submission.receiptNumber
       ? resumeApplication
@@ -452,7 +480,9 @@ function Workspace() {
     if (api && draft.remote && config) {
       const { incidentId, version } = draft.remote
       const settings = config
-      void runRemote(async (current) => {
+      let documentIssues: EvidenceDocumentIssue[] | undefined
+      return runRemote(async (current) => {
+        setToast('')
         let detail = await api.detail(incidentId)
         const types = draft.procedures.map((procedure) => applicationTypes[procedure])
         const finish = (incidentNumber: string, submittedAt: string | null) => {
@@ -463,6 +493,7 @@ function Workspace() {
           })
           setScreen('complete')
         }
+        const isDraft = detail.incidentStatus === 'DRAFT'
         const expected = detail.applications.filter(({ applicationType }) =>
           types.includes(applicationType as (typeof types)[number]))
         if (expected.length === types.length && expected.every(({ status }) => status !== 'DRAFT')) {
@@ -472,52 +503,33 @@ function Workspace() {
         if (detail.version !== version) throw new Error('서버의 초안이 변경됐어요. 목록에서 다시 열어 주세요.')
         const consent = settings.consentForms.find(({ consentType }) => consentType === 'SUBMISSION')
         if (!consent) throw new Error('신청 동의서를 불러오지 못했어요.')
-        const isDraft = detail.incidentStatus === 'DRAFT'
-        const compensationPdf = pdfs?.compensation
-        if (draft.evidenceIntake && draft.procedures.includes('compensation') && !compensationPdf) throw new Error('제출할 PDF를 먼저 확인해 주세요.')
+        if (isDraft && !draft.evidenceIntake && draft.procedures.some((procedure) => !pdfs?.[procedure])) {
+          throw new Error('제출할 PDF를 먼저 확인해 주세요.')
+        }
         const synced = isDraft && !draft.evidenceIntake ? await syncDraftEvidence(api, draft) : draft
-        const request = synced.evidenceIntake ? evidenceDraftRequest(synced, settings) : draftRequest(synced, applicant, settings, !isDraft)
+        const request = synced.evidenceIntake ? evidenceDraftRequest(synced, settings)
+          : draftRequest(synced, applicant, settings, !isDraft)
         const saved = await api.save(incidentId, request)
         if (!current()) return
         update({ remote: { ...draft.remote!, version: saved.version }, documents: synced.documents })
         const ids = saved.applications.filter(({ status, applicationType }) =>
           status === 'DRAFT' && types.includes(applicationType as (typeof types)[number])).map(({ applicationId }) => applicationId)
         if (ids.length !== types.length) throw new Error('신청 절차를 확인하지 못했어요.')
-        if (isDraft && synced.evidenceIntake) {
-          if (compensationPdf) await uploadEvidenceApplicationPdf(api, incidentId, compensationPdf)
-          await waitForEvidencePrecheck(api, incidentId, current)
-        } else if (isDraft) {
-          const model = formModel(synced, applicant)
-          const packet = model.packet('refund')
-          const snapshot = JSON.stringify(packet.forms)
-          const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(snapshot))
-          const fingerprint = Array.from(new Uint8Array(digest).slice(0, 8), (byte) => byte.toString(16).padStart(2, '0')).join('')
-          const filename = `피해구제신청서-${fingerprint}.pdf`
-          const evidence = (await api.evidence(incidentId)).filter(({ documentType }) => documentType === 'RELIEF_APPLICATION')
-          const isGenerated = (name: string | null) => /^피해구제신청서-[0-9a-f]{16}\.pdf$/.test(name ?? '')
-          const existing = evidence.find(({ originalName }) => !isGenerated(originalName) || originalName === filename)
-          const signature = { name: applicant.name, signedAt: new Date().toISOString(), consents: [consent.content] }
-          const uploaded = existing ?? await api.upload(incidentId,
-            await (await import('./screens/relief-application/application/applicationPdf')).createApplicationPdf('refund',
-              { ...packet, signature, submittedAt: signature.signedAt }), filename, 'RELIEF_APPLICATION', types)
-          for (const previous of evidence) {
-            if (previous.evidenceFileId !== uploaded.evidenceFileId && isGenerated(previous.originalName)) {
-              await api.deleteEvidence(incidentId, previous.evidenceFileId)
-            }
-          }
-          const precheck = await api.prechecks(incidentId)
-          const blocked = precheck.evidences.find(({ status }) => status === 'BLOCKED')
-          if (blocked) throw new Error(blocked.reasons[0]?.message ?? '서류를 확인하고 다시 올려 주세요.')
-          if (!precheck.canProceed) throw new Error('서류 사전 점검 중이에요. 잠시 후 제출을 다시 눌러 주세요.')
+        if (isDraft && !synced.evidenceIntake) {
+          await uploadReviewedPdfs(api, incidentId, pdfs ?? {})
+          await waitForSubmissionPrecheck(api, incidentId, current)
+          if (!current()) return
+          detail = await api.detail(incidentId)
         }
         if (!current()) return
-        detail = await api.detail(incidentId)
-        if (detail.version !== saved.version) throw new Error('서버의 초안이 변경됐어요. 목록에서 다시 열어 주세요.')
         const result = await api.submit(incidentId, ids, saved.version, consent.consentVersion,
           `submit-${incidentId}-${ids.join('-')}-${synced.documents.submissionId}`)
         finish(result.incidentNumber, result.submittedAt)
-      })
-      return
+      }, (error) => {
+        if (!draft.evidenceIntake) return false
+        documentIssues = evidenceDocumentIssues(error)
+        return documentIssues.length > 0
+      }).then(() => documentIssues)
     }
     const now = new Date().toISOString()
     const receiptNumber = draft.documents.submissionId ?? newReceiptNumber()
@@ -553,7 +565,6 @@ function Workspace() {
 
   function renderScreen() {
     if (!session && !publicScreens.has(screen)) return null
-    const newApplicationTotal = api ? evidenceApplicationSteps(applicationProcedures).totalSteps : undefined
     switch (screen) {
       case 'login':
         return <CustomerLoginScreen checking={checking} onLogin={signIn} />
@@ -601,9 +612,8 @@ function Workspace() {
         )
       case 'responseCenter':
         return <ResponseCenterScreen easy={easyHome} notify={setToast} />
-      case 'applicationStart':
-      case 'reliefSubmission':
-        if (screen === 'applicationStart' && api && (!entry || entry.error)) {
+      case 'applicationStart': {
+        if (api && (!entry || entry.error)) {
           return <ScreenLayout title="피해구제 신청" variant="menu">
             <div className="space-y-4 p-5 text-sm" role="status">
               {entry?.error ?? '서버에 저장한 신청서를 확인하고 있어요.'}
@@ -611,8 +621,24 @@ function Workspace() {
             </div>
           </ScreenLayout>
         }
-        if (screen === 'applicationStart' && !(api ? entry?.draft : savedDraft))
-          return <ApplicationEligibilityScreen start={start} totalSteps={newApplicationTotal} />
+        if (!(api ? entry?.draft : savedDraft)) return <ApplicationEligibilityScreen start={start} totalSteps={newApplicationTotal} />
+        const receipt = entry?.draft?.incidentNumber ?? savedDraft?.documents.submissionId
+        const stage = entry?.draft ? savedServerApplicationStep(entry.draft) : savedDraft && savedApplicationStep(savedDraft)
+        return <ScreenLayout title="비대면 피해구제 서류제출" variant="menu"
+          footer={<div className="space-y-2">
+            <button className={button} type="button" disabled={busy} onClick={resumeApplication}>신청 이어서 작성</button>
+            <button className={`${secondary} w-full`} type="button" disabled={busy} onClick={() => go('applicationEligibility')}>새 신청 시작</button>
+          </div>}>
+          <div className="space-y-4 px-5 pt-6">
+            <h2 className="text-xl font-extrabold">임시 저장한 신청이 있어요</h2>
+            <dl className="space-y-3 rounded-xl bg-[#f4f7fa] p-4 text-sm">
+              {receipt && <div><dt className="text-[#545d65]">사건번호</dt><dd className="font-semibold break-all">{displayReceiptNumber(receipt)}</dd></div>}
+              <div><dt className="text-[#545d65]">저장한 단계</dt><dd className="font-semibold">{stage || '신청 정보 확인'}</dd></div>
+            </dl>
+          </div>
+        </ScreenLayout>
+      }
+      case 'reliefSubmission':
         return (
           <ReliefApplicationStartScreen
             start={() => go('applicationStart')}
@@ -630,14 +656,14 @@ function Workspace() {
         </Suspense>
       case 'submissionHistory':
       case 'applicationExamples':
+        if (screen === 'submissionHistory' && addressIncident !== undefined && !api) return <NotFoundPage />
         return (
           <Suspense fallback={
             <div role="status" className="grid h-full place-items-center bg-white text-sm text-[#545d65]">
               신청 내역을 불러오고 있어요.
             </div>
           }>
-            {/* 이미 신청 내역을 보던 중 팝업으로 다른 사건을 열 수 있어, 대상이 바뀌면 화면을 새로 띄운다. */}
-            {api && screen === 'submissionHistory' ? <CustomerCasesScreen key={openIncident} api={api} initialIncident={openIncident}
+            {api && screen === 'submissionHistory' ? <CustomerCasesScreen api={api} initialIncident={openIncident ?? addressIncident} initialMaterials={openMaterials}
               onResume={resumeRemote} busy={busy} /> : session && <ApplicationHistoryFlow
               key={screen}
               customerId={session.userId}
@@ -667,11 +693,9 @@ function Workspace() {
       case 'complete':
         return latestResult && (
           <ApplicationCompleteScreen submission={latestResult} {...submissionOptions(latestResult)} onBack={exitApplication}
-            totalSteps={draft.evidenceIntake ? evidenceApplicationSteps(draft.procedures).totalSteps : undefined}
-            onViewDocuments={draft.evidenceIntake && latestResult.incidentId ? () => {
-              go('submissionHistory')
-              setOpenIncident(latestResult.incidentId)
-            } : undefined} />
+            totalSteps={draft.evidenceIntake ? evidenceProgress(draft.procedures, draft.step).totalSteps : undefined}
+            onViewProgress={latestResult.incidentId ? () => viewReceivedCase(false) : undefined}
+            onViewDocuments={draft.evidenceIntake && latestResult.incidentId ? () => viewReceivedCase(true) : undefined} />
         )
       case 'profile':
         if (api && !serverContact) return <ScreenLayout title="내정보" variant="menu">
@@ -686,10 +710,7 @@ function Workspace() {
     }
   }
 
-  const askingToResume = screen === 'applicationStart' && Boolean(api ? entry?.draft : savedDraft)
-  const activeModal = askingToResume && session
-    ? 'resumeDraft'
-    : !session && (!publicScreens.has(screen) || modal === 'logout') ? '' : modal
+  const activeModal = !session && (!publicScreens.has(screen) || modal === 'logout') ? '' : modal
 
   return (
     <NavigationContext.Provider value={{ go, back, setModal }}>
@@ -704,38 +725,23 @@ function Workspace() {
       )}
       <WorkspaceDialog
         modal={activeModal}
-        onClose={() => {
-          if (askingToResume) back()
-          else setModal('')
-        }}
+        onClose={() => setModal('')}
         persist={() => save(undefined, false)}
         busy={busy}
         exitApplication={exitApplication}
         onLogout={signOut}
-        onResumeDraft={resumeApplication}
-        onStartNew={() => go('applicationEligibility')}
+        draftStage={savedApplicationStep(draft)}
       />
-      {api && <NotificationPopup
-        key={accessToken}
-        api={api}
-        // 작성 중 화면·알림함·다른 모달 위에는 겹쳐 띄우지 않는다. 해제되면 바로 다시 확인한다.
-        paused={screen === 'apply' || screen === 'notifications' || Boolean(activeModal) || busy}
-        onOpen={(id) => {
-          // go()가 알림함 외 경로에서 openIncident를 비우므로 이동 후에 지정한다.
-          go('submissionHistory')
-          setOpenIncident(id)
-        }}
-      />}
     </NavigationContext.Provider>
   )
 }
 
-export default function App() {
+export default function App({ addressRoute = { screen: 'home' } }: { addressRoute?: CustomerEntry } = {}) {
   return (
     <Provider store={store}>
       <div className="min-h-dvh bg-[#edf1f6] font-sans text-base text-[#152b4d]">
         <div className="relative mx-auto h-dvh max-h-[840px] w-full max-w-[420px]">
-          <Workspace />
+          {addressRoute.screen === 'notFound' ? <NotFoundPage /> : <Workspace addressRoute={addressRoute} />}
         </div>
       </div>
     </Provider>

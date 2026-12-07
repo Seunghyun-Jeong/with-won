@@ -7,6 +7,7 @@ import com.withwon.domain.incident.Incident;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 public record CustomerIncidentDetailResponse(
@@ -20,6 +21,7 @@ public record CustomerIncidentDetailResponse(
         LocalDateTime submittedAt,
         LocalDateTime closedAt,
         List<CreatedApplicationResponse> applications,
+        Map<String, String> applicationStatuses,
         List<CustomerIncidentConsentResponse> consents,
         List<CustomerIncidentSupplementResponse> supplementRequests,
         List<CustomerIncidentAmendmentResponse> amendmentRequests,
@@ -42,6 +44,7 @@ public record CustomerIncidentDetailResponse(
 
     public static CustomerIncidentDetailResponse from(Incident incident,
                                                       List<CreatedApplicationResponse> applications,
+                                                      Map<String, String> applicationStatuses,
                                                       List<CustomerIncidentConsentResponse> consents,
                                                       List<CustomerIncidentSupplementResponse> supplementRequests,
                                                       List<CustomerIncidentAmendmentResponse> amendmentRequests,
@@ -90,6 +93,7 @@ public record CustomerIncidentDetailResponse(
                 incident.getSubmittedAt(),
                 incident.getClosedAt(),
                 applications,
+                applicationStatuses,
                 consents,
                 supplementRequests,
                 amendmentRequests,

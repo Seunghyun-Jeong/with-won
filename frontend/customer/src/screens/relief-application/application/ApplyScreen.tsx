@@ -16,7 +16,7 @@ import { ApplicationPrivacyConsentScreen } from './ApplicationPrivacyConsentScre
 import { ApplicationStepLayout, applicationButton } from './ApplicationStepLayout'
 import { DocumentSubmissionFlow } from './DocumentSubmissionFlow'
 import { EvidenceApplicationFlow } from './EvidenceApplicationFlow'
-import { evidenceApplicationSteps, evidenceUploadStep } from './evidenceApplication'
+import { evidenceProgress, evidenceUploadStep } from './evidenceApplication'
 import { FieldInput } from './DocumentForm'
 import { ApplicationDatePicker } from './ApplicationDatePicker'
 import {
@@ -27,18 +27,18 @@ import {
   earliestAwarenessDate,
   validApplicationDate,
 } from './applicationDates'
-import { applicantFormValues, earlierFields, type ReviewedPdfs, type TestPackages } from './submissionDocuments'
+import { applicantFormValues, earlierFields, type SubmitApplication, type TestPackages } from './submissionDocuments'
 
 type ApplyScreenProps = {
   draft: Draft
   update: (value: Partial<Draft>) => void
   save: SaveApplicationDraft
-  submitApplication: (packages: TestPackages, transactionCount: number, total: number, pdfs?: ReviewedPdfs) => void
+  submitApplication: SubmitApplication
   submitted: TestPackages
   applicant: ApplicationApplicant
   accounts?: ApiAccount[]
   config?: ApplicationConfig
-  onConsent?: (procedures: readonly Procedure[]) => void
+  onConsent?: () => void
   busy?: boolean
   api?: CustomerApi
 }
@@ -130,14 +130,13 @@ export function ApplyScreen({
   api,
 }: ApplyScreenProps) {
   const { back, setModal } = useNavigation()
-  const [victimConfirmed, setVictimConfirmed] = useState(false)
   const [history, setHistory] = useState<RefundAccountHistoryEntry[]>()
   const [historyError, setHistoryError] = useState(false)
   const [historyAttempt, setHistoryAttempt] = useState(0)
   const { step } = draft
-  const evidenceIntake = Boolean(api && (draft.evidenceIntake ?? !draft.remote))
+  const totalSteps = api && (draft.evidenceIntake ?? !draft.remote) ? evidenceProgress(draft.procedures, step).totalSteps : undefined
   useEffect(() => {
-    if (!api || step !== 7) return
+    if (!api || step !== 7 || draft.evidenceIntake) return
     const controller = new AbortController()
     setHistory(undefined)
     setHistoryError(false)
@@ -147,7 +146,7 @@ export function ApplyScreen({
       if (!controller.signal.aborted) setHistoryError(true)
     })
     return () => controller.abort()
-  }, [api, step, historyAttempt])
+  }, [api, step, historyAttempt, draft.evidenceIntake])
   const selected = selectedTransactions(draft)
   const total = selected.reduce((sum, entry) => sum + entry.amount, 0)
   const serverAccounts: DemoAccount[] | undefined = accounts?.map(({ accountNumber, balance }) => ({
@@ -193,7 +192,7 @@ export function ApplyScreen({
   const stageReady = [
     !!debitAccount,
     selected.length > 0,
-    recipients.length > 0 && victimConfirmed,
+    recipients.length > 0 && draft.victimConfirmed,
     hasIncident,
     refundReady,
   ][step - 3]
@@ -239,7 +238,8 @@ export function ApplyScreen({
                 label={title}
                 checked={draft.debitAccount === number}
                 onChange={() => {
-                  if (draft.debitAccount !== number) update({ debitAccount: number, transactions: [], extractedApplication: undefined, evidenceQuestionnaire: undefined })
+                  if (draft.debitAccount !== number) update({ debitAccount: number, transactions: [], victimConfirmed: false,
+                    extractedApplication: undefined, evidenceSourceKey: undefined, evidenceQuestionnaire: undefined })
                 }}
               >
                 우리은행 {number}
@@ -269,7 +269,9 @@ export function ApplyScreen({
                   onChange={() =>
                     update({
                       extractedApplication: undefined,
+                      evidenceSourceKey: undefined,
                       evidenceQuestionnaire: undefined,
+                      victimConfirmed: false,
                       transactions: draft.transactions.includes(index)
                         ? draft.transactions.filter((value) => value !== index)
                         : [...draft.transactions, index],
@@ -324,8 +326,8 @@ export function ApplyScreen({
               <label className={`${choiceCard} min-h-13`}>
                 <input
                   type="checkbox"
-                  checked={victimConfirmed}
-                  onChange={(event) => setVictimConfirmed(event.target.checked)}
+                  checked={Boolean(draft.victimConfirmed)}
+                  onChange={(event) => update({ victimConfirmed: event.target.checked })}
                   className={`size-5 shrink-0 accent-[#1975ce] ${focus}`}
                 />
                 <span className="text-sm font-semibold break-keep">위 피해자 정보가 맞아요</span>
@@ -467,10 +469,8 @@ export function ApplyScreen({
       <ApplicationPrivacyConsentScreen
         accepted={draft.privacyConsent}
         config={config}
-        procedures={draft.procedures}
-        evidenceIntake={evidenceIntake}
         busy={busy}
-        locked={Boolean(draft.remote)}
+        totalSteps={totalSteps}
         onContinue={onConsent ?? (() => update({ privacyConsent: true, step: Math.max(3, step) }))}
       />
     )
@@ -491,7 +491,7 @@ export function ApplyScreen({
   return (
     <ApplicationStepLayout
       step={step}
-      totalSteps={evidenceIntake ? evidenceApplicationSteps(draft.procedures).totalSteps : undefined}
+      totalSteps={totalSteps}
       title={titles[step - 3]}
       onBack={back}
       onExit={() => setModal('exit')}
@@ -512,7 +512,6 @@ export function ApplyScreen({
             onClick={async () => {
               if (step === 7 && refundSelection?.kind === 'history' && !refundSelection.account &&
                 !await save(draft, false)) return
-              if (step === 5) setVictimConfirmed(false)
               update({ step: step + 1 })
             }}
           >

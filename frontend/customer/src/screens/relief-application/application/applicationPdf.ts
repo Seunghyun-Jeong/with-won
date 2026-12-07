@@ -2,7 +2,7 @@ import fontkit from '@pdf-lib/fontkit'
 import fontUrl from '@expo-google-fonts/noto-sans-kr/400Regular/NotoSansKR_400Regular.ttf?url'
 import { PDFDict, PDFDocument, PDFName, rgb, type PDFFont } from 'pdf-lib'
 import type { Procedure } from '@/application'
-import { documentNames, withWonPdfAllowed, type SnapshotSection, type TestPackage } from './submissionDocuments'
+import { documentNames, questionnaireNotes, questionnaireQuestions, withWonPdfAllowed, type SnapshotSection, type TestPackage } from './submissionDocuments'
 import { awarenessDateLabel, awarenessTimeLabel } from './applicationDates'
 
 type Extra = { label: string; value: string }
@@ -162,7 +162,7 @@ function fillRelief(document: PDFDocument, font: PDFFont, packet: TestPackage, d
 const reliefStates: Record<string, string> = { 미신청: 'NotFiled', '진행 중': 'InProgress', 종결: 'Closed', '확인 중': 'Unknown' }
 const checkChannels: Record<string, string> = { '우리WON뱅킹 거래내역': 'App', '은행 알림': 'Message', 기타: 'Other' }
 const bankStates: Record<string, string> = { 미요청: 'NotRequested', '확인 요청함': 'Requested', '회신 받음': 'Received' }
-const answers: Record<string, string> = { 예: 'Yes', 아니오: 'No', 모름: 'Unknown', '해당 없음': 'NA' }
+const answers: Record<string, string> = { 예: 'Yes', 아니오: 'No', 기타: 'Other', 해당없음: 'NA' }
 const joinParts = (...values: string[]) => values.filter(Boolean).join(' · ')
 
 function fillWithWon(document: PDFDocument, font: PDFFont, packet: TestPackage, date: string[]) {
@@ -176,13 +176,13 @@ function fillWithWon(document: PDFDocument, font: PDFFont, packet: TestPackage, 
   const form = document.getForm()
   const extras: Extra[] = []
 
-  function text(name: string, raw: string, label: string) {
+  function text(name: string, raw: string, label: string, compact = false) {
     const value = clean(raw)
     if (!value) return
     const field = form.getTextField(name)
     const { width, height } = field.acroField.getWidgets()[0].getRectangle()
     const maxWidth = width - 4
-    const maxHeight = height - 4
+    const maxHeight = height - (compact ? 1 : 4)
     const multiline = field.isMultiline()
     const flattened = value.replace(/\n/g, ' ')
     const updateField = (value: string, size: number) => {
@@ -190,15 +190,18 @@ function fillWithWon(document: PDFDocument, font: PDFFont, packet: TestPackage, 
       field.acroField.setDefaultAppearance(`/${font.name} ${size} Tf 0.08 0.15 0.23 rg`)
       field.updateAppearances(font)
     }
-    for (let size = 10; size >= 7.5; size -= 0.5) {
+    const maxSize = compact ? 7.5 : 10
+    const minSize = compact ? 6 : 7.5
+    for (let size = maxSize; size >= minSize; size -= 0.5) {
       const fitted = multiline ? lines(value, font, size, maxWidth) : [flattened]
-      if (fitted.length * font.heightAtSize(size) * 1.2 > maxHeight ||
+      const lineHeight = font.heightAtSize(size) * (compact ? 1 : 1.2)
+      if (fitted.length * lineHeight > maxHeight ||
         fitted.some((line) => font.widthOfTextAtSize(line, size) > maxWidth)) continue
       updateField(fitted.join('\n'), size)
       return
     }
     extras.push({ label, value })
-    updateField(continuation, 9)
+    updateField(continuation, compact ? minSize : 9)
   }
 
   text('name', getValue(applicant, '성명'), '신청인 성명')
@@ -254,7 +257,17 @@ function fillWithWon(document: PDFDocument, font: PDFFont, packet: TestPackage, 
   radio('relief_status', reliefStates[getValue(report, '피해구제 상태')])
   radio('detected_via', checkChannels[getValue(accountCheck, '거래 확인 경로')])
   radio('bank_status', bankStates[getValue(accountCheck, '은행 확인 상태')])
-  questions.forEach(({ value }, index) => radio(`question_${String(index + 1).padStart(2, '0')}`, answers[value]))
+  if (packet.unauthorizedTransferConfirmed === undefined) {
+    // Legacy snapshots carry answers to a different set of questions. Keep them together on a separate page.
+    extras.push(...questions.flatMap(({ label, value }) => value ? [{ label: `이전 문진표 · ${label}`, value }] : []))
+  } else {
+    for (const { row, label, other } of questionnaireQuestions) {
+      const choice = answers[getValue(questions, label)]
+      radio(`incident_check_${row}`, choice)
+      if (choice === 'Other' && other) text(`incident_other_${row}`, getValue(questions, other.label), other.label, true)
+    }
+    text('incident_notes', getValue(questions, questionnaireNotes.label), '문진표 기타 참고사항')
+  }
   const otherChannel = getValue(accountCheck, '기타 확인 경로')
   if (otherChannel) extras.push({ label: '기타 확인 경로', value: otherChannel })
 
@@ -272,7 +285,7 @@ export async function createApplicationPdf(procedure: Procedure, packet: TestPac
   if (procedure === 'compensation' && !withWonPdfAllowed(packet)) {
     throw new Error('The WithWon form requires an unauthorized transfer.')
   }
-  const template = procedure === 'refund' ? 'relief-application.pdf' : 'withwon-compensation.pdf'
+  const template = procedure === 'refund' ? 'relief-application.pdf' : 'withwon-compensation-v2.pdf'
   const [templateResponse, fontResponse] = await Promise.all([
     fetch(`${import.meta.env.BASE_URL}forms/${template}`),
     fetch(fontUrl),
