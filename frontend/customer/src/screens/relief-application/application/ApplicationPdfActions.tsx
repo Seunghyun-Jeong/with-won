@@ -34,7 +34,7 @@ export function ApplicationPdfActions({ procedure, packet, receiptNumber }: Prop
       {procedure === 'refund' || withWonPdfAllowed(packet) ? (
         <PdfLinks procedure={procedure} packet={packet} receiptNumber={receiptNumber} title={title} />
       ) : (
-        <p className={mutedText}>제3자 무단 이체용 PDF는 문진표의 직접 실행과 승인 항목이 모두 ‘아니오’일 때 제공돼요.</p>
+        <p className={mutedText}>제3자 무단 이체임을 확인한 신청에서 PDF를 볼 수 있어요.</p>
       )}
     </section>
   )

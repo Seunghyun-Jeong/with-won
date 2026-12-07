@@ -115,6 +115,7 @@ export type DraftRequest = {
   compensationForm?: {
     firstRecognizedAt: string; incidentDescription: string; additionalNotes: string
     schemaVersion: string; questionnaire?: Record<string, string>; answers?: { itemCode: string; answer: string }[]
+    unauthorizedTransferConfirmed?: boolean
     evidenceTransfers?: EvidenceTransfer[]
   }
 }

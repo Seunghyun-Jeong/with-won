@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useId, type ReactNode } from 'react'
 import type { Field, FormKey, FormModel, SnapshotSection } from './submissionDocuments'
 import { documentNames, isRequiredInput, officialFormUrl, refundRequirements, requiredInputMessage } from './submissionDocuments'
 import { inputStyle, mutedText } from './DocumentAttachments'
@@ -15,6 +15,7 @@ export function FieldInput({
   automatic = false,
   shared = [],
   question = false,
+  disabled = false,
   showMissing = false,
 }: {
   item: Field
@@ -23,6 +24,7 @@ export function FieldInput({
   automatic?: boolean
   shared?: string[]
   question?: boolean
+  disabled?: boolean
   showMissing?: boolean
 }) {
   const suggestionsId = useId()
@@ -56,7 +58,7 @@ export function FieldInput({
   if (item.checkbox) {
     return <label data-document-field={item.key} className="flex min-h-11 items-start gap-2 rounded-lg border border-[#d6e2ee] p-3 text-sm">
       <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-[#1975ce]" checked={value === '예'}
-        onChange={(event) => onChange(event.target.checked ? '예' : '아니오')} />
+        disabled={disabled} onChange={(event) => onChange(event.target.checked ? '예' : '아니오')} />
       <span>{item.label}</span>
     </label>
   }
@@ -70,13 +72,13 @@ export function FieldInput({
   }
   if (question && item.choices) {
     return (
-      <fieldset data-document-field={item.key} className="min-w-0 space-y-2 text-sm">
+      <fieldset data-document-field={item.key} disabled={disabled} className="min-w-0 space-y-2 text-sm">
         <legend className="mb-2">{label}</legend>
-        <div className="grid grid-cols-2 gap-1.5 min-[370px]:grid-cols-4">
+        <div className={`grid gap-1.5 ${item.choices.length === 3 ? 'grid-cols-1 min-[370px]:grid-cols-3' : 'grid-cols-2 min-[370px]:grid-cols-4'}`}>
           {item.choices.map((choice) => (
             <label
               key={choice}
-              className="flex min-h-11 cursor-pointer items-center gap-1 rounded-lg border border-[#d6e2ee] px-2 py-1 text-xs font-semibold whitespace-nowrap has-checked:border-[#1975ce] has-checked:bg-[#edf6ff]"
+              className="flex min-h-11 cursor-pointer items-center gap-1 rounded-lg border border-[#d6e2ee] px-2 py-1 text-xs font-semibold break-keep has-checked:border-[#1975ce] has-checked:bg-[#edf6ff]"
             >
               <input
                 type="radio"
@@ -132,6 +134,7 @@ export function FieldInput({
           className={inputStyle}
           value={value}
           onChange={(event) => onChange(event.target.value)}
+          disabled={disabled}
           required={!item.optional}
         >
           <option value="">선택해 주세요</option>
@@ -146,6 +149,7 @@ export function FieldInput({
           maxLength={2000}
           value={value}
           onChange={(event) => onChange(event.target.value)}
+          disabled={disabled}
           required={!item.optional}
         />
       ) : (
@@ -156,7 +160,7 @@ export function FieldInput({
           maxLength={item.type === 'amount' ? 15 : 200}
           list={item.suggestions ? suggestionsId : undefined}
           value={item.calculated && value ? Number(value).toLocaleString('ko-KR') + '원' : value}
-          disabled={item.bank || item.calculated}
+          disabled={disabled || item.bank || item.calculated}
           readOnly={item.readOnly}
           required={isRequiredInput(item)}
           onChange={(event) => onChange(event.target.value)}
@@ -200,7 +204,7 @@ export function FormEditor({
       )}
       {form === 'compensation' && (
         <p className={mutedText}>
-          {model.compensationIssue || '이체를 직접 실행하거나 승인했는지는 문진표에서 각각 선택해 주세요.'}
+          {model.compensationIssue || '신청 확인에서 책임분담 대상 거래의 직접 실행·승인 여부를 확인해 주세요.'}
         </p>
       )}
       {form === 'questionnaire' && (
@@ -210,12 +214,7 @@ export function FormEditor({
         </p>
       )}
       {model.sections[form].map(({ title, fields, note }) => (
-        <section
-          key={title}
-          aria-label={title}
-          className="space-y-4 rounded-2xl border border-[#e0e8ef] bg-white p-4"
-        >
-          <h3 className="border-b border-[#edf1f6] pb-2 text-base font-bold text-[#203b57]">{title}</h3>
+        <DocumentFormSection key={title} title={title}>
           {note && <p className={mutedText}>{note}</p>}
           {fields.map((item) => (
             <FieldInput
@@ -231,10 +230,19 @@ export function FormEditor({
               showMissing
             />
           ))}
-        </section>
+        </DocumentFormSection>
       ))}
       {form === 'refund' && <Snapshot sections={[refundRequirements]} />}
     </div>
+  )
+}
+
+export function DocumentFormSection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section aria-label={title} className="space-y-4 rounded-2xl border border-[#e0e8ef] bg-white p-4">
+      <h3 className="border-b border-[#edf1f6] pb-2 text-base font-bold text-[#203b57]">{title}</h3>
+      {children}
+    </section>
   )
 }
 

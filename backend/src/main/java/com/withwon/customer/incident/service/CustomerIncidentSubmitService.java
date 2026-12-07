@@ -29,7 +29,6 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
 @Service
 public class CustomerIncidentSubmitService {
@@ -182,28 +181,18 @@ public class CustomerIncidentSubmitService {
         JsonNode compensation = form.path("compensationForm");
         if (usesUploadedDocuments(form)) {
             requireNonEmptyArray(compensation, "evidenceTransfers");
-            validateQuestionnaire(compensation.path("questionnaire"));
+            CompensationQuestionnaire.validate(compensation);
             return;
         }
         requireText(compensation, "firstRecognizedAt");
+        if (CompensationQuestionnaire.usesUpdatedForm(compensation)) {
+            CompensationQuestionnaire.validate(compensation);
+        }
         for (var item : checkItems.findEnabledConfigItems(schemaVersion)) {
             if (Boolean.TRUE.equals(item.getRequired())) requireText(form, item.getItemCode());
         }
     }
 
-    private void validateQuestionnaire(JsonNode questionnaire) {
-        var questions = Set.of("executed", "approved", "openedLink", "remoteApp", "sharedAccess",
-                "savedCredentials", "screenLock", "bankWarning", "priorApplication", "dispute");
-        var answers = Set.of("YES", "NO", "UNKNOWN", "NA");
-        if (!questionnaire.isObject() || questionnaire.size() != questions.size()
-                || questions.stream().anyMatch(key -> !answers.contains(questionnaire.path(key).asText()))) {
-            throw new IllegalArgumentException("Each WithWon questionnaire question requires one valid answer.");
-        }
-        if (!"NO".equals(questionnaire.path("executed").asText())
-                || !"NO".equals(questionnaire.path("approved").asText())) {
-            throw new IllegalArgumentException("The WithWon form requires an unauthorized transfer.");
-        }
-    }
     private String withSubmissionMetadata(String formData, Incident incident, LocalDateTime submittedAt) {
         try {
             JsonNode parsed = objectMapper.readTree(formData);

@@ -67,6 +67,7 @@ export type PackageSnapshot = {
   forms: { title: string; sections: SnapshotSection[] }[]
   attachments: { title: string; file: Attachment }[]
   supplements: Supplements
+  unauthorizedTransferConfirmed?: boolean
 }
 export type TestSignature = { name: string; signedAt: string; consents: string[] }
 export type TestPackage = PackageSnapshot & {
@@ -77,10 +78,12 @@ export type TestPackage = PackageSnapshot & {
 export type TestPackages = Partial<Record<Procedure, TestPackage>>
 export type ReviewedPdfs = Partial<Record<Procedure, Blob>>
 
-export function withWonPdfAllowed(packet: TestPackage) {
+export function withWonPdfAllowed(packet: PackageSnapshot) {
+  if (packet.unauthorizedTransferConfirmed !== undefined) return packet.unauthorizedTransferConfirmed
   const questionnaire = packet.forms.find(({ title }) => title === documentNames.questionnaire)
   const answers = questionnaire?.sections.find(({ title }) => title === '사고 관련 확인 사항')?.items
-  return answers?.[0]?.value === '아니오' && answers[1]?.value === '아니오'
+  return answers?.[0]?.label.startsWith('본인이 해당 이체를 직접 실행') && answers[0].value === '아니오'
+    && answers[1]?.label.startsWith('본인이 해당 이체에 동의하거나 승인') && answers[1].value === '아니오'
 }
 
 export type Field = {
@@ -145,12 +148,18 @@ const stoppedAt = field('stoppedAt', '지급정지 요청 일시', {
   optional: true,
 })
 const checkedAt = field('checkedAt', '거래를 확인한 일시', { type: 'datetime-local' })
-const checkChannel = field('checkChannel', '거래 확인 경로', {
+const checkChannel = {
+  key: 'checkChannel',
+  label: '거래 확인 경로',
   choices: ['우리WON뱅킹 거래내역', '은행 알림', '기타'],
-})
-const bankCheck = field('bankCheck', '은행 확인 상태', {
+} as const satisfies Field
+const bankCheck = {
+  key: 'bankCheck',
+  label: '은행 확인 상태',
   choices: ['미요청', '확인 요청함', '회신 받음'],
-})
+} as const satisfies Field
+
+export const questionnaireTransactionFields = [checkChannel, bankCheck] as const
 
 export const earlierFields = [
   agency,
@@ -162,20 +171,66 @@ export const earlierFields = [
   bankCheck,
 ]
 
-export const questionnaireAnswers = { YES: '예', NO: '아니오', UNKNOWN: '모름', NA: '해당 없음' } as const
-export const questionnaireQuestions = [
-  ['executed', '본인이 해당 이체를 직접 실행했나요?'],
-  ['approved', '본인이 해당 이체에 동의하거나 승인했나요?'],
-  ['openedLink', '사고와 관련해 문자·메신저에서 받은 링크를 열었나요?'],
-  ['remoteApp', '악성앱 또는 원격제어 앱을 설치하거나 실행했나요?'],
-  ['sharedAccess', '제3자에게 신분증 사본, 인증수단 또는 기기를 제공했나요?'],
-  ['savedCredentials', '사고 전 휴대전화 등에 신분증 사본이나 계좌 비밀번호를 저장했나요?'],
-  ['screenLock', '사고 전 휴대전화에 화면 잠금을 설정했나요?'],
-  ['bankWarning', '이체 전에 은행으로부터 의심 거래 안내를 받았나요?'],
-  ['priorApplication', '이번 사고 전 우리은행에 피해구제 또는 전자금융사고 배상을 신청했나요?'],
-  ['dispute', '이번 사고와 관련해 은행과의 합의 또는 법적 분쟁이 있나요?'],
+export const unauthorizedTransferDeclaration = '위 책임분담 대상 거래를 직접 실행하거나 승인한 사실이 없어요.'
+const authorizationConfirmation = field('unauthorizedTransferConfirmed', unauthorizedTransferDeclaration, { checkbox: true })
+export const questionnaireAnswers = { YES: '예', NO: '아니오', OTHER: '기타', NA: '해당없음' } as const
+export type QuestionnaireAnswer = keyof typeof questionnaireAnswers
+const otherAnswers = ['YES', 'NO', 'OTHER'] as const
+
+const questionDefinitions = [
+  { key: 'smishingLink', row: '01', options: otherAnswers,
+    label: '본 사고와 관련하여 스미싱(가짜 청첩장, 부고장, 택배, 대출안내 등) 문자 또는 카카오톡 메시지를 통하여 악성 앱 주소 등이 포함된 링크(URL)를 클릭한 사실이 있습니까?' },
+  { key: 'untrustedApp', row: '02', options: otherAnswers,
+    label: '본 사고와 관련하여 출처를 알 수 없는 악성 앱(원격조정 앱 포함)이 설치되어 실행되었습니까?',
+    hint: '구글 스토어·앱 스토어 외에 스미싱 문자나 카카오톡 메시지의 링크를 통해 악성 앱을 다운로드하거나 설치를 허용한 경우를 포함해요.' },
+  { key: 'idLossReport', row: '03', options: ['YES', 'NO', 'NA'],
+    label: '본 사고 이전에 신분증을 분실한 경우, 해당기관 앞 신분증 분실신고를 즉시 실행하셨습니까?' },
+  { key: 'storedIdCopy', row: '04', options: otherAnswers,
+    label: '본 사고 이전에 신분증 사본(사진, 파일)을 휴대전화, PC, 클라우드 등에 저장하여 보관하고 있었습니까?' },
+  { key: 'storedAccountCredentials', row: '05', options: otherAnswers,
+    label: '본 사고 이전에 계좌번호와 계좌용 비밀번호를 휴대전화, PC, 클라우드 등에 저장(메모)하고 있었습니까?' },
+  { key: 'screenLock', row: '06', options: otherAnswers,
+    label: '본 사고 이전에 휴대전화 잠금방식이 설정되어 있었습니까?',
+    hint: '패턴, 핀, 비밀번호, 지문·얼굴인식 등이 포함돼요.' },
 ] as const
-const questions = questionnaireQuestions.map(([key, label]) => field(key, label, { choices: Object.values(questionnaireAnswers) }))
+
+export type QuestionnaireKey = typeof questionDefinitions[number]['key']
+export type QuestionnaireDetailKey = `${QuestionnaireKey}Other` | 'incidentNotes'
+export const questionnaireNotes: Field & { key: 'incidentNotes' } = {
+  key: 'incidentNotes', label: '본 사고 관련 개인정보 유출로 의심되는 정황, 특이사항 등 기타 참고사항이 있는 경우 기재하여 주세요.',
+  type: 'textarea', optional: true, hint: '비밀번호와 인증번호는 입력하지 마세요.',
+}
+export const questionnaireQuestions = questionDefinitions.map((definition, index) => {
+  const options: readonly QuestionnaireAnswer[] = definition.options
+  return {
+    ...definition,
+    options,
+    field: {
+      key: definition.key, label: definition.label, choices: options.map((choice) => questionnaireAnswers[choice]),
+      hint: 'hint' in definition ? definition.hint : undefined,
+    } satisfies Field,
+    other: options.includes('OTHER') ? {
+      key: `${definition.key}Other` as const, label: `${index + 1}번 기타 내용`, optional: true,
+    } satisfies Field : undefined,
+  }
+})
+
+export function questionnairePayload(getAnswer: (key: QuestionnaireKey) => QuestionnaireAnswer | undefined,
+                                     getDetail: (key: QuestionnaireDetailKey) => string | undefined) {
+  const result: Record<string, string> = {}
+  for (const { key, other, options } of questionnaireQuestions) {
+    const answer = getAnswer(key)
+    if (!answer || !options.includes(answer)) continue
+    result[key] = answer
+    if (answer === 'OTHER' && other) {
+      const detail = getDetail(other.key)?.trim()
+      if (detail) result[other.key] = detail
+    }
+  }
+  const notes = getDetail(questionnaireNotes.key)?.trim()
+  if (notes) result[questionnaireNotes.key] = notes
+  return result
+}
 
 export const documentKeys: DocumentKey[] = ['id', 'refund', 'compensation', 'questionnaire', 'police']
 
@@ -448,6 +503,7 @@ export function formModel(draft: Draft, applicant: ApplicationApplicant) {
         ],
       }] : []),
       { title: '사고 경위', fields: [story, notes] },
+      { title: '신청 확인', fields: [authorizationConfirmation] },
     ],
     questionnaire: [
       ...(draft.remote ? [
@@ -475,7 +531,12 @@ export function formModel(draft: Draft, applicant: ApplicationApplicant) {
             : []),
         ],
       },
-      { title: '사고 관련 확인 사항', fields: questions },
+      { title: '사고 관련 확인 사항', fields: [
+        ...questionnaireQuestions.flatMap(({ field: item, other }) =>
+          other && value(item) === questionnaireAnswers.OTHER ? [item, other] : [item]),
+        questionnaireNotes,
+      ] },
+
       ]),
     ],
   }
@@ -484,6 +545,7 @@ export function formModel(draft: Draft, applicant: ApplicationApplicant) {
     if (item.bank) return false
     const entered = value(item).trim()
     if (!entered) return !item.optional
+    if (item.key === authorizationConfirmation.key) return entered !== '예'
     if (item.type === 'amount')
       return !/^\d+$/.test(entered) || !Number.isSafeInteger(Number(entered)) || Number(entered) <= 0
     if (item.type === 'email') return !validContactEmail(entered)
@@ -531,6 +593,7 @@ export function formModel(draft: Draft, applicant: ApplicationApplicant) {
       forms: keys.map((key) => ({ title: documentNames[key], sections: snapshot(key) })),
       attachments,
       supplements: doc.supplements[procedure] ?? {},
+      ...(procedure === 'compensation' && { unauthorizedTransferConfirmed: value(authorizationConfirmation) === '예' }),
     }
   }
 
