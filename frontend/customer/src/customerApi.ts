@@ -109,6 +109,7 @@ export type DraftRequest = {
   reliefApplicationForm: ReliefForm
   transactionSelectionMode: 'LEDGER' | 'EVIDENCE_ONLY'
   transactionIds?: number[]
+  compensationTransactionIds?: number[]
   refundAccountSourceVersionId?: number
   customerDraft: object
   compensationForm?: {

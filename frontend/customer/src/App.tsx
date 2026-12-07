@@ -377,7 +377,7 @@ function Workspace() {
 
   const acceptConsent = (procedures: readonly Procedure[]) => {
     if (!api || !config || !accounts || !draft.documents.submissionId) return
-    const evidenceIntake = draft.evidenceIntake ?? (!draft.remote && procedures.includes('compensation'))
+    const evidenceIntake = draft.evidenceIntake ?? !draft.remote
     const settings = config
     const ledger = accounts
     const key = draft.documents.submissionId
@@ -387,7 +387,7 @@ function Workspace() {
       if (!current()) return
       update({ remote: { incidentId: initial.incidentId, version: initial.version, transactions: [], checkItems: settings.checkItems }, procedures, evidenceIntake })
       const [consent, entries] = await Promise.all([
-        api.consent(initial.incidentId, forms), evidenceIntake ? [] : api.transactions(initial.incidentId),
+        api.consent(initial.incidentId, forms), api.transactions(initial.incidentId),
       ])
       if (!current()) return
       update({
@@ -475,7 +475,7 @@ function Workspace() {
         if (!consent) throw new Error('신청 동의서를 불러오지 못했어요.')
         const isDraft = detail.incidentStatus === 'DRAFT'
         const compensationPdf = pdfs?.compensation
-        if (draft.evidenceIntake && !compensationPdf) throw new Error('제출할 PDF를 먼저 확인해 주세요.')
+        if (draft.evidenceIntake && draft.procedures.includes('compensation') && !compensationPdf) throw new Error('제출할 PDF를 먼저 확인해 주세요.')
         const synced = isDraft && !draft.evidenceIntake ? await syncDraftEvidence(api, draft) : draft
         const request = synced.evidenceIntake ? evidenceDraftRequest(synced, settings) : draftRequest(synced, applicant, settings, !isDraft)
         const saved = await api.save(incidentId, request)
@@ -484,8 +484,8 @@ function Workspace() {
         const ids = saved.applications.filter(({ status, applicationType }) =>
           status === 'DRAFT' && types.includes(applicationType as (typeof types)[number])).map(({ applicationId }) => applicationId)
         if (ids.length !== types.length) throw new Error('신청 절차를 확인하지 못했어요.')
-        if (isDraft && synced.evidenceIntake && compensationPdf) {
-          await uploadEvidenceApplicationPdf(api, incidentId, compensationPdf)
+        if (isDraft && synced.evidenceIntake) {
+          if (compensationPdf) await uploadEvidenceApplicationPdf(api, incidentId, compensationPdf)
           await waitForEvidencePrecheck(api, incidentId, current)
         } else if (isDraft) {
           const model = formModel(synced, applicant)

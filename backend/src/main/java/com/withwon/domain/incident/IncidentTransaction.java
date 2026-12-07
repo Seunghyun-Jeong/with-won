@@ -97,6 +97,11 @@ public class IncidentTransaction {
         return compensationTarget;
     }
 
+    public void updateDraftTargets(boolean refundTarget, boolean compensationTarget) {
+        this.refundTarget = refundTarget;
+        this.compensationTarget = compensationTarget;
+    }
+
     public String getReviewStatus() {
         return reviewStatus;
     }

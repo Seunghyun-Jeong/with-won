@@ -16,6 +16,7 @@ import { ApplicationPrivacyConsentScreen } from './ApplicationPrivacyConsentScre
 import { ApplicationStepLayout, applicationButton } from './ApplicationStepLayout'
 import { DocumentSubmissionFlow } from './DocumentSubmissionFlow'
 import { EvidenceApplicationFlow } from './EvidenceApplicationFlow'
+import { evidenceUploadStep } from './evidenceApplication'
 import { FieldInput } from './DocumentForm'
 import { ApplicationDatePicker } from './ApplicationDatePicker'
 import {
@@ -236,7 +237,9 @@ export function ApplyScreen({
                 name="debit-account"
                 label={title}
                 checked={draft.debitAccount === number}
-                onChange={() => update({ debitAccount: number, transactions: [] })}
+                onChange={() => {
+                  if (draft.debitAccount !== number) update({ debitAccount: number, transactions: [], extractedApplication: undefined, evidenceQuestionnaire: undefined })
+                }}
               >
                 우리은행 {number}
                 {status && ` · ${status}`}
@@ -264,6 +267,8 @@ export function ApplyScreen({
                   checked={draft.transactions.includes(index)}
                   onChange={() =>
                     update({
+                      extractedApplication: undefined,
+                      evidenceQuestionnaire: undefined,
                       transactions: draft.transactions.includes(index)
                         ? draft.transactions.filter((value) => value !== index)
                         : [...draft.transactions, index],
@@ -469,7 +474,7 @@ export function ApplyScreen({
     )
   }
 
-  if (api && draft.remote && draft.evidenceIntake) {
+  if (api && draft.remote && draft.evidenceIntake && step >= evidenceUploadStep) {
     return <EvidenceApplicationFlow key={draft.remote.incidentId} draft={draft} api={api} update={update} save={save}
       onSubmit={submitApplication} busy={busy}
       consent={config?.consentForms.find(({ consentType }) => consentType === 'SUBMISSION')?.content} />
