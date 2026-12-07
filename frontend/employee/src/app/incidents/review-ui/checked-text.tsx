@@ -36,12 +36,15 @@ export function CheckDetails({ check, incidentId }: { check: Partial<EvidenceChe
   </>;
 }
 
-// 근거가 확인된 항목은 대부분이라 표시하지 않고, 확인이 필요한 항목에만 배지를 붙인다.
+// 근거 검증 결과마다 배지를 붙인다(12-07 결정: 배지가 없으면 확인된 항목과 검증 결과가 없는 항목이 구별되지 않는다).
+// 확인됨은 Pill의 회색, 확인 필요(NEEDS_CHECK, NO_EVIDENCE)는 주황이라 확인 필요가 더 눈에 띈다.
+// status가 없는 행(담당자가 고친 행)은 AI 검증 결과가 아니라 배지를 붙이지 않는다.
 // 배지는 표시만 한다. 원본 근거 줄은 타임라인 문구의 호버 미리보기와 모달(timeline-evidence.tsx)에서 본다.
 // renderText를 주면 문구를 그 함수로 감싸 그린다. 배지는 감싸지 않는다.
 export function CheckedText({ text, check, renderText = (children) => children }: {
   text: string; check?: Partial<EvidenceCheck> | null; renderText?: (children: ReactNode) => ReactNode;
 }) {
-  if (!check?.status || check.status === "VERIFIED") return <>{renderText(text)}</>;
-  return <>{renderText(text)} <span className={css.checkBadge}><Pill value="근거 확인 필요" /></span></>;
+  if (!check?.status) return <>{renderText(text)}</>;
+  const label = check.status === "VERIFIED" ? "근거 확인됨" : "근거 확인 필요";
+  return <>{renderText(text)} <span className={css.checkBadge}><Pill value={label} /></span></>;
 }
