@@ -1293,15 +1293,7 @@
   .compareGrid { grid-template-columns: 1fr; }
 }
 .checkBadge {
-  position: relative;
   display: inline-block;
-}
-.checkBadge > button {
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  cursor: help;
 }
 .evidenceTrigger {
   position: relative;
@@ -1317,12 +1309,6 @@
 }
 .evidenceTrigger > button:hover, .evidenceTrigger > button:focus-visible {
   text-decoration: underline dotted;
-  text-underline-offset: 3px;
-}
-.unverifiedMark {
-  background: none;
-  color: inherit;
-  text-decoration: underline wavy var(--amber);
   text-underline-offset: 3px;
 }
 .checkPopup {
