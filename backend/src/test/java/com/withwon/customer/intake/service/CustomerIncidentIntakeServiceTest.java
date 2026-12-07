@@ -60,6 +60,28 @@ class CustomerIncidentIntakeServiceTest {
     }
 
     @Test
+    void assignsNextIncidentNumberAfterMax() {
+        assertEquals("INC-PC26", createdIncidentNumberWithMax(25L));
+    }
+
+    @Test
+    void startsIncidentNumberAtOneWhenNoneExist() {
+        assertEquals("INC-PC01", createdIncidentNumberWithMax(null));
+    }
+
+    private String createdIncidentNumberWithMax(Long max) {
+        when(customerRepository.findById(7L)).thenReturn(Optional.of(mock(Customer.class)));
+        when(incidentRepository.findByCustomer_IdAndSubmitKey(7L, "request-1"))
+                .thenReturn(Optional.empty());
+        when(incidentRepository.findMaxPcNumber()).thenReturn(max);
+        when(incidentRepository.save(any(Incident.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(applicationRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        return intakeService.create(7L, new CreateIncidentRequest(List.of("REFUND")), "request-1")
+                .incident().getIncidentNumber();
+    }
+
+    @Test
     void returnsExistingResultForSameIdempotentRequest() {
         Incident incident = mock(Incident.class);
         Application application = mock(Application.class);

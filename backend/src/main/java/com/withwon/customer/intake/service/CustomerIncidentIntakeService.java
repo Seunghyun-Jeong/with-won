@@ -17,7 +17,6 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HashSet;
 import java.util.List;
-import java.util.UUID;
 
 @Service
 public class CustomerIncidentIntakeService {
@@ -59,7 +58,12 @@ public class CustomerIncidentIntakeService {
 
         Customer customer = customerRepository.findById(customerId)
                 .orElseThrow(EntityNotFoundException::new);
-        Incident incident = new Incident(customer, "INC-" + UUID.randomUUID(), DRAFT_STATUS, null);
+        // 최댓값 + 1 방식이라 두 요청이 같은 번호를 읽으면 UNIQUE 제약으로 한쪽이 롤백된다.
+        // 시연 규모라 동시 생성이 드물어 재시도는 두지 않았고, 같은 Idempotency-Key로 다시 보내면 새 번호를 받는다.
+        // 가장 큰 번호의 초안을 지우면 그 번호가 다시 쓰일 수 있다.
+        Long maxNumber = incidentRepository.findMaxPcNumber();
+        String incidentNumber = Incident.numberOf((maxNumber == null ? 0 : maxNumber) + 1);
+        Incident incident = new Incident(customer, incidentNumber, DRAFT_STATUS, null);
         incident.setSubmitRequest(idempotencyKey, requestHash);
         Incident savedIncident = incidentRepository.save(incident);
 
