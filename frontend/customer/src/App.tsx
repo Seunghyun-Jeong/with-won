@@ -90,7 +90,6 @@ function Workspace({ addressRoute }: { addressRoute: Exclude<CustomerEntry, { sc
   const [openIncident, setOpenIncident] = useState<number>()
   const [addressIncident, setAddressIncident] = useState<number>()
   const addressHandled = useRef(false)
-  const [openMaterials, setOpenMaterials] = useState(false)
   const applicant = { ...(api ? serverContact ?? { ...defaultCustomerContact, phone: '' } : contact), name: session?.profile.name ?? '' }
   const accountView = (accounts ?? []).map(({ accountNumber, balance }) => ({
     number: accountNumber, balance: Number(balance), title: '우리은행 계좌',
@@ -174,7 +173,6 @@ function Workspace({ addressRoute }: { addressRoute: Exclude<CustomerEntry, { sc
     setProfileError('')
     setServerResult(undefined)
     setOpenIncident(undefined)
-    setOpenMaterials(false)
     operation.current = null
     setBusy(false)
     setLastResultId(undefined)
@@ -215,7 +213,6 @@ function Workspace({ addressRoute }: { addressRoute: Exclude<CustomerEntry, { sc
     if (next === 'login' && session) return
     if (next === 'submissionHistory' && screen !== 'notifications') setOpenIncident(undefined)
     if (next === 'submissionHistory') {
-      setOpenMaterials(false)
       setAddressIncident(incidentFromAddress)
     }
     if (!session && !publicScreens.has(next)) {
@@ -382,7 +379,7 @@ function Workspace({ addressRoute }: { addressRoute: Exclude<CustomerEntry, { sc
         const detail = await api.detail(remote.incidentId)
         if (detail.version !== remote.version) throw new Error('서버의 초안이 변경됐어요. 목록에서 다시 열어 주세요.')
         const updatedDraft = detail.incidentStatus === 'DRAFT' && !next.evidenceIntake ? await syncDraftEvidence(api, next) : next
-        const request = updatedDraft.evidenceIntake ? evidenceDraftRequest(updatedDraft, config)
+        const request = updatedDraft.evidenceIntake ? evidenceDraftRequest(updatedDraft, config, applicant)
           : draftRequest(updatedDraft, applicant, config, detail.incidentStatus !== 'DRAFT')
         const saved = await api.save(remote.incidentId, request)
         if (!current()) return
@@ -475,7 +472,6 @@ function Workspace({ addressRoute }: { addressRoute: Exclude<CustomerEntry, { sc
       update(restored)
       if (screen === 'submissionHistory') {
         setOpenIncident(targetId)
-        setOpenMaterials(false)
       }
       if (fromSavedDraft) setModal('')
       go('apply')
@@ -534,10 +530,14 @@ function Workspace({ addressRoute }: { addressRoute: Exclude<CustomerEntry, { sc
     ? submissions.find((item) => item.receiptNumber === draft.documents.submissionId)
     : undefined
   const latestResult = api ? serverResult : submissions.find((item) => item.receiptNumber === lastResultId)
-  const viewReceivedCase = (materials: boolean) => {
+  const viewReceivedCase = () => {
     go('submissionHistory')
     setOpenIncident(latestResult?.incidentId)
-    setOpenMaterials(materials)
+  }
+  const finishApplication = () => {
+    dispatch(slice.actions.reset(''))
+    setHistory([])
+    setScreen('home')
   }
   const submissionOptions = (submission: Submission) => ({
     onContinue: submission.receiptNumber && savedDraft?.documents.submissionId === submission.receiptNumber
@@ -575,7 +575,7 @@ function Workspace({ addressRoute }: { addressRoute: Exclude<CustomerEntry, { sc
         const consent = settings.consentForms.find(({ consentType }) => consentType === 'SUBMISSION')
         if (!consent) throw new Error('신청 동의서를 불러오지 못했어요.')
         const synced = isDraft && !draft.evidenceIntake ? await syncDraftEvidence(api, draft) : draft
-        const request = synced.evidenceIntake ? evidenceDraftRequest(synced, settings)
+        const request = synced.evidenceIntake ? evidenceDraftRequest(synced, settings, applicant)
           : draftRequest(synced, applicant, settings, !isDraft)
         const saved = await api.save(incidentId, { ...request, keepAsSavedDraft: false })
         if (!current()) return
@@ -703,7 +703,7 @@ function Workspace({ addressRoute }: { addressRoute: Exclude<CustomerEntry, { sc
               신청 내역을 불러오고 있어요.
             </div>
           }>
-            {api && screen === 'submissionHistory' ? <CustomerCasesScreen api={api} initialIncident={openIncident ?? addressIncident} initialMaterials={openMaterials}
+            {api && screen === 'submissionHistory' ? <CustomerCasesScreen api={api} initialIncident={openIncident ?? addressIncident}
               onResume={resumeRemote} busy={busy} /> : session && <ApplicationHistoryFlow
               key={screen}
               customerId={session.userId}
@@ -734,8 +734,8 @@ function Workspace({ addressRoute }: { addressRoute: Exclude<CustomerEntry, { sc
         return latestResult && (
           <ApplicationCompleteScreen submission={latestResult} {...submissionOptions(latestResult)} onBack={exitApplication}
             totalSteps={draft.evidenceIntake ? evidenceTotalSteps : undefined}
-            onViewProgress={latestResult.incidentId ? () => viewReceivedCase(false) : undefined}
-            onViewDocuments={draft.evidenceIntake && latestResult.incidentId ? () => viewReceivedCase(true) : undefined} />
+            onViewProgress={latestResult.incidentId ? viewReceivedCase : undefined}
+            onFinish={draft.evidenceIntake ? finishApplication : undefined} />
         )
       case 'profile':
         if (api && !serverContact) return <ScreenLayout title="내정보" variant="menu">
