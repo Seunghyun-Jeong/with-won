@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
 @ConditionalOnExpression("${withwon.ai.job-queue.enabled:false} or ${withwon.ai.customer-precheck.enabled:false}")
 public class AiJobPoller {
 
-    static final long POLL_DELAY_MS = 3_000;
+    static final long POLL_DELAY_MS = 1_000;
 
     private final AiJobService service;
     private final boolean fullQueueEnabled;
@@ -34,7 +34,7 @@ public class AiJobPoller {
         else service.recoverCustomerPrechecks();
     }
 
-    // 앞 처리가 끝난 뒤 3초를 기다린다(fixedDelay). 처리가 길어도 겹쳐 돌지 않는다.
+    // 앞 처리가 끝난 뒤 1초를 기다린다(fixedDelay). 처리가 길어도 겹쳐 돌지 않는다. 고객이 서류를 올리고 사전 점검 결과를 기다리는 시간을 줄이려고 3초에서 줄였다(12-07, 업로드부터 결과까지 측정 7초 중 큐 대기 3초). 일이 없을 때는 1초마다 가벼운 조회 하나다.
     @Scheduled(fixedDelay = POLL_DELAY_MS)
     void poll() {
         if (fullQueueEnabled) service.runOnce();
