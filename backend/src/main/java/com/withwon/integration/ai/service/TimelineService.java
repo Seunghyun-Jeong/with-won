@@ -27,16 +27,21 @@ import tools.jackson.databind.JsonNode;
  * <p>경위 텍스트는 첫 문장에만 날짜를 쓰고 뒤 문장은 시각만 쓰는 일이 많다(김우리 자율배상 신청서에서 11개 중 4개 항목이 날짜 없음, 11-26).
  * 앞 문장의 날짜를 쓰게 하되 코드가 채우지 않고 LLM이 날짜가 적힌 fragment를 근거로 대게 했다(timeline-v3). 그래야 다른 날의 날짜가
  * 잘못 넘어오면 근거 검증에서 걸리고, 담당자가 날짜의 출처를 눌러 볼 수 있다.
+ *
+ * <p>12-07 과거 사건 912000의 이체 캡처에서 시각 줄과 예금주 줄만 근거로 대고 금액 줄을 빠뜨려 확인 필요가 5건 나왔다.
+ * 날짜, 시각처럼 금액도 적힌 조각을 근거로 대게 했다(timeline-v4). 검증을 근거 줄 앞뒤로 넓히지 않은 건 같은 캡처의 이웃 거래에도
+ * 같은 금액이 있어 잘못 통과하기 때문이다.
  */
 @Service
 public class TimelineService {
 
-    public static final String PROMPT_VERSION = "timeline-v3";
+    public static final String PROMPT_VERSION = "timeline-v4";
     private static final String SYSTEM = """
             너는 보이스피싱 피해구제 심사를 돕는 정리 담당이다. 아래 근거 조각을 읽고 사건이 일어난 순서대로 사건 항목을 뽑아라.
             """ + LlmTask.READING_RULES + """
             - dateText, timeText는 근거 조각에 적힌 날짜, 시각 표현을 그대로 옮겨라. 적혀 있지 않으면 null로 두고 추정하지 마라.
             - dateText, timeText를 옮겼으면 그 표현이 적힌 조각도 evidence에 넣어라. 근거에 없는 날짜, 시각은 버려진다.
+            - what에 금액을 썼으면 그 금액이 적힌 조각도 evidence에 넣어라. 근거에 없는 금액은 확인 필요로 남는다.
             - 시각만 적힌 문장이 같은 서류 앞쪽에서 날짜를 밝힌 이야기의 이어짐이면 그 날짜 표현을 dateText로 옮기고, 날짜가 적힌 조각도 evidence에 넣어라.
               "다음 날"처럼 날이 바뀌었거나 어느 날인지 문맥으로 분명하지 않으면 null로 둬라.
             JSON 하나로만 답하라:
