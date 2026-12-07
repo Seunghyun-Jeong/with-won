@@ -50,8 +50,9 @@ class CustomerEvidenceUploadServiceTest {
     void uploadsCustomerEvidenceToOwnedDraftIncident() {
         Incident incident = mock(Incident.class);
         when(incident.isDraft()).thenReturn(true);
+        when(incident.getIncidentNumber()).thenReturn("INC-PC34");
         when(incidentRepository.findByIdAndCustomer_Id(11L, 7L)).thenReturn(Optional.of(incident));
-        when(evidenceStorage.store(any())).thenReturn(
+        when(evidenceStorage.store(any(), any())).thenReturn(
                 new EvidenceStorage.StoredEvidence("evidence-key", "hash", 4L));
         when(evidenceFileRepository.save(any(EvidenceFile.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
@@ -63,7 +64,7 @@ class CustomerEvidenceUploadServiceTest {
 
         assertEquals("ID_CARD", uploaded.evidenceFile().getDocumentType());
         assertEquals("evidence-key", uploaded.evidenceVersion().getStorageKey());
-        verify(evidenceStorage).store(file);
+        verify(evidenceStorage).store("INC-PC34", file);
     }
 
     @Test
@@ -76,7 +77,7 @@ class CustomerEvidenceUploadServiceTest {
 
         assertThrows(DraftUpdateNotAllowedException.class,
                 () -> service.upload(7L, 11L, "ID_CARD", false, false, file));
-        verify(evidenceStorage, never()).store(any());
+        verify(evidenceStorage, never()).store(any(), any());
     }
 
     @Test
@@ -84,7 +85,7 @@ class CustomerEvidenceUploadServiceTest {
         var incident = new Incident(null, "WO-TEST", "DRAFT", null);
         incident.submit(LocalDateTime.of(2026, 12, 1, 12, 0));
         when(incidentRepository.findCustomerIncidentForUpdate(11L, 7L)).thenReturn(Optional.of(incident));
-        when(evidenceStorage.store(any())).thenReturn(new EvidenceStorage.StoredEvidence("evidence-key", "hash", 1L));
+        when(evidenceStorage.store(any(), any())).thenReturn(new EvidenceStorage.StoredEvidence("evidence-key", "hash", 1L));
         when(evidenceFileRepository.save(any(EvidenceFile.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(evidenceVersionRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         var file = new MockMultipartFile("file", "transfer.pdf", "application/pdf", new byte[]{1});
@@ -109,7 +110,7 @@ class CustomerEvidenceUploadServiceTest {
 
         assertThrows(AdditionalEvidenceNotAllowedException.class,
                 () -> service.upload(7L, 11L, "TRANSFER_HISTORY", true, false, null, "ADDITIONAL_EVIDENCE", file));
-        verify(evidenceStorage, never()).store(any());
+        verify(evidenceStorage, never()).store(any(), any());
     }
 
     @Test
@@ -121,7 +122,7 @@ class CustomerEvidenceUploadServiceTest {
 
         assertThrows(IllegalArgumentException.class,
                 () -> service.upload(7L, 11L, "RELIEF_APPLICATION", true, false, null, "ADDITIONAL_EVIDENCE", file));
-        verify(evidenceStorage, never()).store(any());
+        verify(evidenceStorage, never()).store(any(), any());
     }
 
     @Test
@@ -134,7 +135,7 @@ class CustomerEvidenceUploadServiceTest {
 
         assertThrows(IllegalArgumentException.class,
                 () -> service.upload(7L, 11L, "EVIDENCE", false, false, file));
-        verify(evidenceStorage, never()).store(any());
+        verify(evidenceStorage, never()).store(any(), any());
     }
 
     @Test
@@ -147,7 +148,7 @@ class CustomerEvidenceUploadServiceTest {
 
         assertThrows(IllegalArgumentException.class,
                 () -> service.upload(7L, 11L, "UNKNOWN_DOCUMENT", false, false, file));
-        verify(evidenceStorage, never()).store(any());
+        verify(evidenceStorage, never()).store(any(), any());
     }
 
     @Test
@@ -160,7 +161,7 @@ class CustomerEvidenceUploadServiceTest {
 
         assertThrows(IllegalArgumentException.class,
                 () -> service.upload(7L, 11L, "ID_COPY", false, false, file));
-        verify(evidenceStorage, never()).store(any());
+        verify(evidenceStorage, never()).store(any(), any());
     }
 
     @Test
@@ -175,7 +176,7 @@ class CustomerEvidenceUploadServiceTest {
 
         assertThrows(IllegalStateException.class,
                 () -> service.upload(7L, 11L, "ID_CARD", false, false, file));
-        verify(evidenceStorage, never()).store(any());
+        verify(evidenceStorage, never()).store(any(), any());
     }
 
     @Test
@@ -192,8 +193,9 @@ class CustomerEvidenceUploadServiceTest {
     void uploadsAnyNumberOfEvidenceFilesAsOneBatch() {
         Incident incident = mock(Incident.class);
         when(incident.isDraft()).thenReturn(true);
+        when(incident.getIncidentNumber()).thenReturn("INC-PC34");
         when(incidentRepository.findByIdAndCustomer_Id(11L, 7L)).thenReturn(Optional.of(incident));
-        when(evidenceStorage.store(any())).thenReturn(
+        when(evidenceStorage.store(any(), any())).thenReturn(
                 new EvidenceStorage.StoredEvidence("evidence-key", "hash", 1L));
         when(evidenceFileRepository.save(any(EvidenceFile.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
@@ -207,8 +209,8 @@ class CustomerEvidenceUploadServiceTest {
         var uploaded = service.uploadBatch(7L, 11L, "TRANSCRIPT", false, false, files);
 
         assertEquals(2, uploaded.size());
-        verify(evidenceStorage).store(files.get(0));
-        verify(evidenceStorage).store(files.get(1));
+        verify(evidenceStorage).store("INC-PC34", files.get(0));
+        verify(evidenceStorage).store("INC-PC34", files.get(1));
     }
 
     @Test
@@ -224,7 +226,7 @@ class CustomerEvidenceUploadServiceTest {
         var audio = new MockMultipartFile("file", "large.mp3", "audio/mpeg", new byte[50 * 1024 * 1024 + 1]);
         assertThrows(IllegalArgumentException.class,
                 () -> service.upload(7L, 11L, "CALL_RECORDING", false, false, audio));
-        verify(evidenceStorage, never()).store(any());
+        verify(evidenceStorage, never()).store(any(), any());
     }
 
     @Test
@@ -235,6 +237,6 @@ class CustomerEvidenceUploadServiceTest {
 
         assertThrows(IllegalArgumentException.class,
                 () -> service.uploadBatch(7L, 11L, "CALL_RECORDING", false, false, files));
-        verify(evidenceStorage, never()).store(any());
+        verify(evidenceStorage, never()).store(any(), any());
     }
 }
