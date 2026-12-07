@@ -1,28 +1,38 @@
 import { selectedTransactions, type Draft, type Procedure, type Transaction } from '@/application'
 import type { ApplicationConfig, CustomerApi, DraftRequest, EvidenceApplication, EvidenceTransfer, ReliefForm } from '@/customerApi'
 import { awarenessDateLabel, awarenessTimeLabel } from './applicationDates'
-import { documentNames, questionnaireAnswers, questionnaireQuestions, type SnapshotSection, type TestPackage } from './submissionDocuments'
+import { documentNames, questionnaireAnswers, questionnaireNotes, questionnairePayload, questionnaireQuestions, questionnaireTransactionFields,
+  type QuestionnaireAnswer, type QuestionnaireDetailKey, type QuestionnaireKey, type SnapshotSection, type TestPackage } from './submissionDocuments'
 
 export const isGeneratedApplication = (name: string | null) => /^(피해구제신청서|책임분담신청서와문진표)-[0-9a-f]{16}\.pdf$/.test(name ?? '')
 export const evidenceUploadStep = 6
+export const evidenceDetailsStep = 7
 export const evidenceQuestionnaireStep = 8
 export const evidenceReviewStep = 9
 
 export function evidenceApplicationSteps(procedures: readonly Procedure[]) {
-  const questionnaire = evidenceUploadStep + 1
-  const review = questionnaire + (procedures.includes('compensation') ? 1 : 0)
-  return { questionnaire, review, totalSteps: review + 1 }
+  const review = procedures.includes('compensation') ? evidenceReviewStep : evidenceQuestionnaireStep
+  return { questionnaire: evidenceQuestionnaireStep, review, totalSteps: review + 1 }
 }
 
-export type EvidenceQuestion = typeof questionnaireQuestions[number][0]
-export type EvidenceAnswer = keyof typeof questionnaireAnswers
-export type EvidenceQuestionnaire = Partial<Record<EvidenceQuestion, EvidenceAnswer>>
+type TransactionQuestion = typeof questionnaireTransactionFields[number]['key']
+export type EvidenceQuestionnaire = Partial<Record<QuestionnaireKey, QuestionnaireAnswer>
+  & Record<TransactionQuestion | QuestionnaireDetailKey, string> & { unauthorizedTransferConfirmed: boolean }>
+
+export function evidenceQuestionnaireComplete(answers?: EvidenceQuestionnaire) {
+  return Boolean(answers && questionnaireQuestions.every(({ key, options }) => options.some((option) => option === answers[key])))
+}
+
 const section = (title: string, rows: [string, string][]): SnapshotSection => ({
   title,
   items: rows.map(([label, value]) => ({ label, value })),
 })
 
 export const evidenceNarrative = (data: EvidenceApplication) => data.relief?.narrative || data.police?.narrative || ''
+
+export function evidenceOccurrenceDate(data: EvidenceApplication) {
+  return data.relief?.transfers.map(({ at }) => at.slice(0, 10)).filter(Boolean).sort()[0] ?? ''
+}
 
 const digits = (account: string) => account.replace(/\D/g, '')
 const ledgerTimestamp = (transaction: Transaction) => transaction.time ? transaction.date + 'T' + transaction.time : ''
@@ -69,11 +79,12 @@ export function evidencePacket(data: EvidenceApplication, questionnaire: Evidenc
   const { relief, police, recognizedAt, compensationTransfers } = data
   if (!relief) throw new Error('피해구제신청서를 다시 올려 주세요.')
   const now = new Date().toISOString()
-  const occurrenceDate = relief.transfers.map(({ at }) => at.slice(0, 10)).filter(Boolean).sort()[0] ?? ''
+  const occurrenceDate = evidenceOccurrenceDate(data)
   const total = compensationTransfers.reduce((sum, transfer) => sum + transfer.amount, 0)
   return {
     attachments: [],
     supplements: {},
+    unauthorizedTransferConfirmed: questionnaire.unauthorizedTransferConfirmed === true,
     signature: { name: relief.name, signedAt: now, consents: [consent] },
     submittedAt: now,
     forms: [
@@ -98,11 +109,18 @@ export function evidencePacket(data: EvidenceApplication, questionnaire: Evidenc
         section('사고 경위', [['피해 경위 및 신청사유', evidenceNarrative(data)]]),
       ] },
       { title: documentNames.questionnaire, sections: [
-        section('거래 확인 내역', [['성명', relief.name], ['거래를 확인한 일시', recognizedAt.replace('T', ' ')]]),
-        section('사고 관련 확인 사항', questionnaireQuestions.map(([key, label]) => {
-          const answer = questionnaire[key]
-          return [label, answer ? questionnaireAnswers[answer] : '']
-        })),
+        section('거래 확인 내역', [
+          ['성명', relief.name], ['거래를 확인한 일시', recognizedAt.replace('T', ' ')],
+          ...questionnaireTransactionFields.map(({ key, label }): [string, string] => [label, questionnaire[key] ?? '']),
+        ]),
+        section('사고 관련 확인 사항', [
+          ...questionnaireQuestions.flatMap(({ key, label, other }): [string, string][] => {
+            const answer = questionnaire[key]
+            const row: [string, string] = [label, answer ? questionnaireAnswers[answer] : '']
+            return answer === 'OTHER' && other ? [row, [other.label, questionnaire[other.key] ?? '']] : [row]
+          }),
+          [questionnaireNotes.label, questionnaire[questionnaireNotes.key] ?? ''],
+        ]),
       ] },
     ],
   }
@@ -144,7 +162,8 @@ export function evidenceDraftRequest(draft: Draft, config: ApplicationConfig): D
       incidentDescription: narrative,
       additionalNotes: '',
       schemaVersion: config.schemaVersion,
-      questionnaire: draft.evidenceQuestionnaire ?? {},
+      questionnaire: questionnairePayload((key) => draft.evidenceQuestionnaire?.[key], (key) => draft.evidenceQuestionnaire?.[key]),
+      unauthorizedTransferConfirmed: draft.evidenceQuestionnaire?.unauthorizedTransferConfirmed === true,
       evidenceTransfers: compensation.map(({ transfer }) => transfer),
     } : undefined,
   }

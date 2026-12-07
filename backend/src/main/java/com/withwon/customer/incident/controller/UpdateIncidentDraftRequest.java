@@ -21,10 +21,17 @@ public record UpdateIncidentDraftRequest(
 
     public record CompensationForm(String firstRecognizedAt, String incidentDescription, String additionalNotes,
                                    String schemaVersion, List<CheckAnswer> answers,
-                                   Map<String, String> questionnaire, List<Transfer> evidenceTransfers) {
+                                   Map<String, String> questionnaire, List<Transfer> evidenceTransfers,
+                                   Boolean unauthorizedTransferConfirmed) {
+        public CompensationForm(String firstRecognizedAt, String incidentDescription, String additionalNotes,
+                                String schemaVersion, List<CheckAnswer> answers, Map<String, String> questionnaire,
+                                List<Transfer> evidenceTransfers) {
+            this(firstRecognizedAt, incidentDescription, additionalNotes, schemaVersion, answers, questionnaire, evidenceTransfers, null);
+        }
+
         public CompensationForm(String firstRecognizedAt, String incidentDescription, String additionalNotes,
                                 String schemaVersion, List<CheckAnswer> answers) {
-            this(firstRecognizedAt, incidentDescription, additionalNotes, schemaVersion, answers, null, null);
+            this(firstRecognizedAt, incidentDescription, additionalNotes, schemaVersion, answers, null, null, null);
         }
     }
     public record CheckAnswer(String itemCode, String answer) {}

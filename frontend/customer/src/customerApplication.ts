@@ -3,7 +3,7 @@ import type { ApiAccount, ApiIncidentDetail, ApiTransaction, ApplicationConfig, 
 import type { ApplicationApplicant } from './customerProfile'
 import { evidenceUploadStep } from './screens/relief-application/application/evidenceApplication'
 import { loadAttachment, saveAttachmentBlob } from './screens/relief-application/application/attachmentStore'
-import { checkAnswers, formModel, type AttachmentKey } from './screens/relief-application/application/submissionDocuments'
+import { checkAnswers, formModel, questionnaireAnswers, questionnairePayload, type AttachmentKey, type QuestionnaireAnswer } from './screens/relief-application/application/submissionDocuments'
 
 export const applicationTypes: Record<Procedure, ApplicationType> = { refund: 'REFUND', compensation: 'COMPENSATION' }
 export const procedureFor = (type: string): Procedure | undefined =>
@@ -82,6 +82,9 @@ export function draftRequest(draft: Draft, applicant: ApplicationApplicant, conf
     compensationForm: draft.procedures.includes('compensation') ? {
       firstRecognizedAt: [value('incident'), value('incidentTime')].filter(Boolean).join('T'),
       incidentDescription: value('story'), additionalNotes: value('notes'), schemaVersion: config.schemaVersion, answers,
+      questionnaire: questionnairePayload((key) => (Object.keys(questionnaireAnswers) as QuestionnaireAnswer[])
+        .find((code) => questionnaireAnswers[code] === value(key)), value),
+      unauthorizedTransferConfirmed: value('unauthorizedTransferConfirmed') === '예',
     } : undefined,
   }
 }
