@@ -1,6 +1,7 @@
 import type { IncidentAnalysis } from "../../employee-service";
 import { InfoCard } from "../workspace";
 import { CheckDetails, CheckedText } from "./checked-text";
+import { TimelineText } from "./timeline-evidence";
 import css from "./review.module.css";
 
 type Events = IncidentAnalysis["events"];
@@ -26,7 +27,7 @@ export function TimelineList({ events, incidentId }: { events: Events; incidentI
   if (!shown.length) return <p>표시할 타임라인이 없습니다.</p>;
   return <ul className={css.timeline}>{shown.map((event) => <li key={event.id}>
     <time>{formatTime(event)}</time>
-    <span><CheckedText text={event.description} check={event.evidenceData} incidentId={incidentId} /></span>
+    <span><TimelineText time={formatTime(event)} text={event.description} check={event.evidenceData} incidentId={incidentId} /></span>
   </li>)}</ul>;
 }
 
