@@ -117,17 +117,22 @@ export async function restoreServerDraft(api: CustomerApi, incident: ApiIncident
     if (!draft.refundAccountSelection.account && draft.step > 7) draft.step = 7
   }
   draft.documents.attachments = { ...draft.documents.attachments }
-  const available = await api.transactions(incident.incidentId)
-  const uploaded = await api.evidence(incident.incidentId)
   const selected = incident.incidentTransactions.filter(({ reviewStatus }) => reviewStatus !== 'REJECTED').map(({ transactionId }) => transactionId)
-  const privacyConsent = ['PRIVACY', 'EXTERNAL_AI'].every((type) =>
-    incident.consents.some(({ consentType }) => consentType === type))
+  const privacyConsent = config.consentForms.filter(({ consentType }) => consentType !== 'SUBMISSION')
+    .every(({ consentType, consentVersion }) => incident.consents.some(({ consentType: type, policyVersion }) =>
+      type === consentType && (!draft.evidenceIntake || policyVersion === consentVersion)))
   const procedures = incident.applications.filter(({ status }) => status === 'DRAFT')
     .flatMap(({ applicationType }) => procedureFor(applicationType) ?? [])
   draft.procedures = options?.followUp ? [options.followUp] : procedures
   draft.privacyConsent = privacyConsent
   if (!saved && privacyConsent) draft.step = 3
   draft.documents.submissionId ||= crypto.randomUUID()
+  if (incident.incidentStatus === 'DRAFT' && draft.evidenceIntake) {
+    return { ...draft, step: privacyConsent ? 3 : 2,
+      remote: { incidentId: incident.incidentId, version: incident.version, transactions: [], checkItems: config.checkItems } }
+  }
+  const available = await api.transactions(incident.incidentId)
+  const uploaded = await api.evidence(incident.incidentId)
   const ledger = ledgerTransactions(available, accounts)
   draft.transactions = selected
   if (!accounts.some(({ accountNumber }) => accountNumber === draft.debitAccount)) {

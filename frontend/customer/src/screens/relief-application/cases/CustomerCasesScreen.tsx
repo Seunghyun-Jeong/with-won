@@ -6,6 +6,7 @@ import { applicationTypes, procedureFor } from '@/customerApplication'
 import { useNavigation } from '@/navigation'
 import { HistoryButton, HistoryFacts, HistoryLayout, HistoryLink, historyCard, historyCopy, historySecondary } from './HistoryLayout'
 import { caseDate } from './caseHistory'
+import { CustomerEvidenceScreen } from './CustomerEvidenceScreen'
 
 const statuses: Record<string, string> = {
   RECEIVED: '접수 완료', SUBMITTED: '접수 완료', IN_REVIEW: '심사 중',
@@ -25,6 +26,11 @@ type CaseAction = { type: 'supplement'; request: ApiSupplement } | { type: 'amen
 const field = 'min-h-11 w-full rounded-xl border border-[#cfdfed] bg-white px-3 py-2 text-base focus:outline-2 focus:outline-[#126ac0]'
 const statusLabel = (status: string) => statuses[status] ?? '처리 중'
 
+function evidenceTitle(file: ApiEvidence) {
+  return /^책임분담신청서와문진표-[0-9a-f]{16}\.pdf$/.test(file.originalName ?? '')
+    ? '비대면 금융사고 책임분담 신청서 및 문진표' : evidenceNames[file.documentType] ?? '제출 자료'
+}
+
 function formInfo(version: ApiFormVersion): ReliefForm | undefined {
   try { return JSON.parse(version.formData) as ReliefForm } catch { return undefined }
 }
@@ -43,6 +49,7 @@ export default function CustomerCasesScreen({ api, initialIncident, onResume, bu
   const [selected, setSelected] = useState(initialIncident)
   const [action, setAction] = useState<CaseAction>()
   const [version, setVersion] = useState<ApiFormVersion>()
+  const [preview, setPreview] = useState<ApiEvidence>()
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [working, setWorking] = useState(false)
@@ -86,25 +93,6 @@ export default function CustomerCasesScreen({ api, initialIncident, onResume, bu
     } else back()
   }
 
-  async function download(file: ApiEvidence) {
-    if (!detail || working) return
-    setWorking(true)
-    setError('')
-    try {
-      const blob = await api.download(detail.incidentId, file.evidenceFileId)
-      const url = URL.createObjectURL(blob)
-      const anchor = document.createElement('a')
-      anchor.href = url
-      anchor.download = file.originalName ?? '제출 서류'
-      anchor.click()
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-    } catch (error) {
-      setError(customerApiMessage(error))
-    } finally {
-      setWorking(false)
-    }
-  }
-
   async function uploadEvidence(file: File, documentType: string) {
     if (!detail || working || busy) return
     setWorking(true)
@@ -126,6 +114,10 @@ export default function CustomerCasesScreen({ api, initialIncident, onResume, bu
   const offered = isOpen ? applicationProcedures.filter((procedure) => !submittedProcedures.includes(procedure))
     : []
   const shownForm = version && formInfo(version)
+  if (detail && preview) {
+    return <CustomerEvidenceScreen api={api} incidentId={detail.incidentId} file={preview}
+      title={evidenceTitle(preview)} onBack={() => setPreview(undefined)} />
+  }
   return <HistoryLayout title="신청내역 조회" onBack={backToList}
     heading={action ? (action.type === 'supplement' ? '보완 자료 제출' : '접수 후 변경 요청')
       : version ? (version.versionType === 'CONFIRMED' ? '확정 신청서' : '제출 신청서')
@@ -185,8 +177,8 @@ export default function CustomerCasesScreen({ api, initialIncident, onResume, bu
             detail={`버전 ${item.versionNo}`} onClick={() => setVersion(item)} />)}
         {isOpen && detail.submittedAt && <CaseEvidenceUpload busy={Boolean(busy || working)} onUpload={uploadEvidence} />}
         {evidences.map((file) => <HistoryLink key={file.evidenceFileId}
-          title={evidenceNames[file.documentType] ?? '제출 자료'} detail={file.originalName}
-          action="다운로드" onClick={() => void download(file)} />)}
+          title={evidenceTitle(file)} detail={file.originalName}
+          action="확인" onClick={() => setPreview(file)} />)}
         {detail.refundResults.map((result) => <div key={result.refundResultId} className={historyCard}>
           <HistoryFacts rows={[
             ['환급 결과 통지', caseDate(result.noticeDate)],

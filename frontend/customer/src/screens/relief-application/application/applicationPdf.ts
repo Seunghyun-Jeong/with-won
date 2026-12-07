@@ -268,7 +268,7 @@ function fillWithWon(document: PDFDocument, font: PDFFont, packet: TestPackage, 
   addContinuation(document, font, extras)
 }
 
-export async function createApplicationPdf(procedure: Procedure, packet: TestPackage) {
+export async function createApplicationPdf(procedure: Procedure, packet: TestPackage, readOnly = false) {
   if (procedure === 'compensation' && !withWonPdfAllowed(packet)) {
     throw new Error('The WithWon form requires an unauthorized transfer.')
   }
@@ -286,6 +286,7 @@ export async function createApplicationPdf(procedure: Procedure, packet: TestPac
   const date = ['year', 'month', 'day'].map((type) => parts.find((part) => part.type === type)?.value ?? '')
   if (procedure === 'refund') fillRelief(document, font, packet, date)
   else fillWithWon(document, font, packet, date)
+  if (readOnly) document.getForm().getFields().forEach((field) => field.enableReadOnly())
   const bytes = await document.save({ updateFieldAppearances: false })
   return new Blob([new Uint8Array(bytes)], { type: 'application/pdf' })
 }

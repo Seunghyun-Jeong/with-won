@@ -75,6 +75,7 @@ export type TestPackage = PackageSnapshot & {
   followUp?: Supplements
 }
 export type TestPackages = Partial<Record<Procedure, TestPackage>>
+export type ReviewedPdfs = Partial<Record<Procedure, Blob>>
 
 export function withWonPdfAllowed(packet: TestPackage) {
   const questionnaire = packet.forms.find(({ title }) => title === documentNames.questionnaire)
@@ -161,8 +162,8 @@ export const earlierFields = [
   bankCheck,
 ]
 
-const answerChoices = ['예', '아니오', '모름', '해당 없음'] as const
-const questions = [
+export const questionnaireAnswers = { YES: '예', NO: '아니오', UNKNOWN: '모름', NA: '해당 없음' } as const
+export const questionnaireQuestions = [
   ['executed', '본인이 해당 이체를 직접 실행했나요?'],
   ['approved', '본인이 해당 이체에 동의하거나 승인했나요?'],
   ['openedLink', '사고와 관련해 문자·메신저에서 받은 링크를 열었나요?'],
@@ -173,7 +174,8 @@ const questions = [
   ['bankWarning', '이체 전에 은행으로부터 의심 거래 안내를 받았나요?'],
   ['priorApplication', '이번 사고 전 우리은행에 피해구제 또는 전자금융사고 배상을 신청했나요?'],
   ['dispute', '이번 사고와 관련해 은행과의 합의 또는 법적 분쟁이 있나요?'],
-].map(([key, label]) => field(key, label, { choices: answerChoices }))
+] as const
+const questions = questionnaireQuestions.map(([key, label]) => field(key, label, { choices: Object.values(questionnaireAnswers) }))
 
 export const documentKeys: DocumentKey[] = ['id', 'refund', 'compensation', 'questionnaire', 'police']
 

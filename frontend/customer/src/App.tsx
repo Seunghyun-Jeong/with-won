@@ -8,6 +8,7 @@ import { ScreenLayout } from './components/ScreenLayout'
 import { button } from './components/ui'
 import { customerApi, customerApiMessage, type ApiAccount, type ApiIncident, type ApplicationConfig } from './customerApi'
 import { applicationTypes, draftRequest, latestDraftForm, ledgerTransactions, procedureFor, restoreServerDraft, syncDraftEvidence } from './customerApplication'
+import { evidenceDraftRequest, uploadEvidenceApplicationPdf, waitForEvidencePrecheck } from './screens/relief-application/application/evidenceApplication'
 import { defaultCustomerContact, readCustomerContact, type CustomerContact } from './customerProfile'
 import { useCustomerSession } from './customerSession'
 import { NavigationContext, type ModalId, type ScreenId } from './navigation'
@@ -17,7 +18,7 @@ import { AllAccountsScreen } from './screens/bank/AllAccountsScreen'
 import { ApplicationCompleteScreen } from './screens/relief-application/application/ApplicationCompleteScreen'
 import { ApplicationEligibilityScreen } from './screens/relief-application/application/ApplicationEligibilityScreen'
 import { ApplyScreen } from './screens/relief-application/application/ApplyScreen'
-import { formModel, type TestPackages } from './screens/relief-application/application/submissionDocuments'
+import { formModel, type ReviewedPdfs, type TestPackages } from './screens/relief-application/application/submissionDocuments'
 import { CustomerSupportScreen } from './screens/bank/CustomerSupportScreen'
 import { EditProfileScreen } from './screens/profile/EditProfileScreen'
 import { HomeScreen } from './screens/bank/HomeScreen'
@@ -332,8 +333,10 @@ function Workspace() {
       return runRemote(async (current) => {
         const detail = await api.detail(remote.incidentId)
         if (detail.version !== remote.version) throw new Error('서버의 초안이 변경됐어요. 목록에서 다시 열어 주세요.')
-        const updatedDraft = detail.incidentStatus === 'DRAFT' ? await syncDraftEvidence(api, next) : next
-        const saved = await api.save(remote.incidentId, draftRequest(updatedDraft, applicant, config, detail.incidentStatus !== 'DRAFT'))
+        const updatedDraft = detail.incidentStatus === 'DRAFT' && !next.evidenceIntake ? await syncDraftEvidence(api, next) : next
+        const request = updatedDraft.evidenceIntake ? evidenceDraftRequest(updatedDraft, config)
+          : draftRequest(updatedDraft, applicant, config, detail.incidentStatus !== 'DRAFT')
+        const saved = await api.save(remote.incidentId, request)
         if (!current()) return
         update({ remote: { ...remote, version: saved.version }, documents: updatedDraft.documents })
         const selection = updatedDraft.refundAccountSelection
@@ -374,6 +377,7 @@ function Workspace() {
 
   const acceptConsent = (procedures: readonly Procedure[]) => {
     if (!api || !config || !accounts || !draft.documents.submissionId) return
+    const evidenceIntake = draft.evidenceIntake ?? (!draft.remote && procedures.includes('compensation'))
     const settings = config
     const ledger = accounts
     const key = draft.documents.submissionId
@@ -381,9 +385,9 @@ function Workspace() {
       const forms = settings.consentForms.filter(({ consentType }) => consentType !== 'SUBMISSION')
       const initial = draft.remote ?? await api.create(procedures.map((procedure) => applicationTypes[procedure]), key)
       if (!current()) return
-      update({ remote: { incidentId: initial.incidentId, version: initial.version, transactions: [], checkItems: settings.checkItems }, procedures })
+      update({ remote: { incidentId: initial.incidentId, version: initial.version, transactions: [], checkItems: settings.checkItems }, procedures, evidenceIntake })
       const [consent, entries] = await Promise.all([
-        api.consent(initial.incidentId, forms), api.transactions(initial.incidentId),
+        api.consent(initial.incidentId, forms), evidenceIntake ? [] : api.transactions(initial.incidentId),
       ])
       if (!current()) return
       update({
@@ -445,7 +449,7 @@ function Workspace() {
       : [],
   })
 
-  const submitApplication = (packages: TestPackages, transactionCount: number, total: number) => {
+  const submitApplication = (packages: TestPackages, transactionCount: number, total: number, pdfs?: ReviewedPdfs) => {
     if (api && draft.remote && config) {
       const { incidentId, version } = draft.remote
       const settings = config
@@ -456,7 +460,7 @@ function Workspace() {
           if (!current()) return
           setServerResult({
             incidentId, receiptNumber: incidentNumber, submittedAt, testPackages: packages,
-            summary: { procedures: draft.procedures.slice(), total, transactionCount, documentCount: 3 },
+            summary: { procedures: draft.procedures.slice(), total, transactionCount, documentCount: detail.evidenceFiles.length },
           })
           setScreen('complete')
         }
@@ -470,14 +474,20 @@ function Workspace() {
         const consent = settings.consentForms.find(({ consentType }) => consentType === 'SUBMISSION')
         if (!consent) throw new Error('신청 동의서를 불러오지 못했어요.')
         const isDraft = detail.incidentStatus === 'DRAFT'
-        const synced = isDraft ? await syncDraftEvidence(api, draft) : draft
-        const saved = await api.save(incidentId, draftRequest(synced, applicant, settings, !isDraft))
+        const compensationPdf = pdfs?.compensation
+        if (draft.evidenceIntake && !compensationPdf) throw new Error('제출할 PDF를 먼저 확인해 주세요.')
+        const synced = isDraft && !draft.evidenceIntake ? await syncDraftEvidence(api, draft) : draft
+        const request = synced.evidenceIntake ? evidenceDraftRequest(synced, settings) : draftRequest(synced, applicant, settings, !isDraft)
+        const saved = await api.save(incidentId, request)
         if (!current()) return
         update({ remote: { ...draft.remote!, version: saved.version }, documents: synced.documents })
         const ids = saved.applications.filter(({ status, applicationType }) =>
           status === 'DRAFT' && types.includes(applicationType as (typeof types)[number])).map(({ applicationId }) => applicationId)
         if (ids.length !== types.length) throw new Error('신청 절차를 확인하지 못했어요.')
-        if (isDraft) {
+        if (isDraft && synced.evidenceIntake && compensationPdf) {
+          await uploadEvidenceApplicationPdf(api, incidentId, compensationPdf)
+          await waitForEvidencePrecheck(api, incidentId, current)
+        } else if (isDraft) {
           const model = formModel(synced, applicant)
           const packet = model.packet('refund')
           const snapshot = JSON.stringify(packet.forms)
@@ -655,7 +665,11 @@ function Workspace() {
         )
       case 'complete':
         return latestResult && (
-          <ApplicationCompleteScreen submission={latestResult} {...submissionOptions(latestResult)} onBack={exitApplication} />
+          <ApplicationCompleteScreen submission={latestResult} {...submissionOptions(latestResult)} onBack={exitApplication}
+            onViewDocuments={draft.evidenceIntake && latestResult.incidentId ? () => {
+              go('submissionHistory')
+              setOpenIncident(latestResult.incidentId)
+            } : undefined} />
         )
       case 'profile':
         if (api && !serverContact) return <ScreenLayout title="내정보" variant="menu">

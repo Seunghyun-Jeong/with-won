@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { applicationProcedures, procedureNames, type Procedure } from '@/application'
 import type { ApplicationConfig } from '@/customerApi'
 import { ApplicationStepLayout, applicationButton } from './ApplicationStepLayout'
+import { evidenceApplicationSteps } from './evidenceApplication'
 
 const consentDetails = [
   ['이용 목적', '신청인과 피해 거래를 확인하고 신청서를 준비해요.'],
@@ -32,7 +33,7 @@ export function ApplicationPrivacyConsentScreen({
   if (config) {
     const forms = config.consentForms.filter(({ consentType }) => consentType !== 'SUBMISSION')
     return (
-      <ApplicationStepLayout step={2} title="신청 절차 및 정보 이용 동의" footer={
+      <ApplicationStepLayout step={2} totalSteps={selected.includes('compensation') ? evidenceApplicationSteps : undefined} title="신청 절차 및 정보 이용 동의" footer={
         <button type="button" className={applicationButton}
           disabled={busy || !selected.length || forms.length !== 2 || agreements.length !== forms.length}
           onClick={() => onContinue(selected)}>

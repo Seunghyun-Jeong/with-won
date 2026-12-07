@@ -5,6 +5,7 @@ import { ApplicationPdfActions } from './ApplicationPdfActions'
 import { ApplicationStepLayout, applicationButton } from './ApplicationStepLayout'
 import { AttachmentPreview, mutedText, secondaryButton } from './DocumentAttachments'
 import { Snapshot } from './DocumentForm'
+import { evidenceApplicationSteps } from './evidenceApplication'
 import {
   applicationNames,
   refundRequirements,
@@ -92,12 +93,14 @@ export function ApplicationCompleteScreen({
   onContinue,
   pendingCompensation = [],
   onBack,
-}: SubmissionOptions & { submission: Submission; onBack: () => void }) {
+  onViewDocuments,
+}: SubmissionOptions & { submission: Submission; onBack: () => void; onViewDocuments?: () => void }) {
   const { go } = useNavigation()
 
   return (
     <ApplicationStepLayout
-      step={11}
+      step={onViewDocuments ? evidenceApplicationSteps : 11}
+      totalSteps={onViewDocuments ? evidenceApplicationSteps : undefined}
       title="신청이 완료됐어요"
       onBack={onBack}
       footer={
@@ -110,9 +113,9 @@ export function ApplicationCompleteScreen({
           <button
             type="button"
             className={onContinue ? `${secondaryButton} w-full` : applicationButton}
-            onClick={() => go('submissionHistory')}
+            onClick={onViewDocuments ?? (() => go('submissionHistory'))}
           >
-            신청내역 조회하기
+            {onViewDocuments ? '신청서 및 제출 파일 확인' : '신청내역 조회하기'}
           </button>
         </div>
       }
@@ -121,14 +124,17 @@ export function ApplicationCompleteScreen({
         {submission.receiptNumber && (
           <p className={mutedText}>접수번호 · {displayReceiptNumber(submission.receiptNumber)}</p>
         )}
-        <SubmittedApplicationContent
-          submission={submission}
-          pendingCompensation={pendingCompensation}
-        />
-        <section aria-label="보완 자료" className="space-y-2 rounded-xl border border-[#e0e8ef] p-4">
-          <h3 className="text-sm font-bold text-[#203b57]">보완 자료</h3>
-          <SupplementFiles files={submittedSupplementFiles(submission)} />
-        </section>
+        {onViewDocuments ? (
+          <p className={mutedText}>{submission.summary?.procedures.includes('refund') ? '피해구제와 ' : ''}비대면 금융사고 책임분담 신청이 접수됐어요.</p>
+        ) : (
+          <>
+            <SubmittedApplicationContent submission={submission} pendingCompensation={pendingCompensation} />
+            <section aria-label="보완 자료" className="space-y-2 rounded-xl border border-[#e0e8ef] p-4">
+              <h3 className="text-sm font-bold text-[#203b57]">보완 자료</h3>
+              <SupplementFiles files={submittedSupplementFiles(submission)} />
+            </section>
+          </>
+        )}
       </div>
     </ApplicationStepLayout>
   )
