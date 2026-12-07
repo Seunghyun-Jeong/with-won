@@ -17,10 +17,10 @@ import { useAnalysisData, useIncidentVersion } from "./live-analysis";
 import css from "./review.module.css";
 
 type Events = IncidentAnalysis["events"];
-type SaveBody = ReviewActionBody extends infer B ? B extends unknown ? Omit<B, "version"> : never : never;
+export type SaveBody = ReviewActionBody extends infer B ? B extends unknown ? Omit<B, "version"> : never : never;
 
 // 세 화면이 같이 쓰는 로딩과 저장. 409는 최신 상태를 다시 읽고, 인증 오류는 상태 화면으로 보낸다.
-function useReviewScreen(incidentId: string) {
+export function useReviewScreen(incidentId: string) {
   const router = useRouter();
   const data = useAnalysisData(incidentId, true);
   const [incident, setIncident] = useIncidentVersion(incidentId, data.revision);
@@ -58,7 +58,7 @@ function useReviewScreen(incidentId: string) {
   return { result: data.result, loadError: data.error, incident, busy, message, save };
 }
 
-type ReviewScreen = ReturnType<typeof useReviewScreen>;
+export type ReviewScreen = ReturnType<typeof useReviewScreen>;
 
 function Shell({ incidentId, title, screen, children }: { incidentId: string; title: string; screen: ReviewScreen; children: React.ReactNode }) {
   const { loadError, message, result, incident } = screen;
@@ -82,7 +82,7 @@ function toEvent(precision: Precision, at: string, description: string): Timelin
   return { timePrecision: precision, description, occurredAt: precision === "DAY" ? `${at.slice(0, 10)}T00:00:00` : `${at}:00` };
 }
 
-function TimelineForm({ mode, busy, onSubmit, onCancel }: {
+export function TimelineForm({ mode, busy, onSubmit, onCancel }: {
   mode: TimelineMode; busy: boolean; onSubmit: (body: SaveBody) => void; onCancel: () => void;
 }) {
   const source = mode.kind === "add" ? undefined : mode.event;
@@ -166,7 +166,7 @@ export function LiveTimelineEdit({ incidentId }: { incidentId: string }) {
 // 분류 출처 이름표. 주인은 백엔드 EvidenceFile(classification_source)이고 응답에 이름이 없어 사본을 둔다. 바꾸면 같이 고친다.
 const classificationSourceLabels: Record<string, string> = { CUSTOMER: "고객 업로드", EMPLOYEE: "담당자 확정" };
 
-function ClassificationRow({ file, suggestion, canEdit, busy, onSave }: {
+export function ClassificationRow({ file, suggestion, canEdit, busy, onSave }: {
   file: NonNullable<ReviewScreen["result"]>["documents"]["evidenceFiles"][number];
   suggestion?: NonNullable<ReviewScreen["result"]>["documents"]["classifications"][number];
   canEdit: boolean; busy: boolean; onSave: (body: SaveBody) => Promise<boolean>;
@@ -210,7 +210,7 @@ export function LiveClassification({ incidentId }: { incidentId: string }) {
   </Shell>;
 }
 
-function DiscrepancyRow({ item, canEdit, busy, onSave }: {
+export function DiscrepancyRow({ item, canEdit, busy, onSave }: {
   item: IncidentAnalysis["discrepancies"][number]; canEdit: boolean; busy: boolean; onSave: (body: SaveBody) => Promise<boolean>;
 }) {
   const [confirmedValue, setConfirmedValue] = useState(item.confirmedValue ?? item.aiValue);
