@@ -31,6 +31,11 @@ public record CheckItem(String code, Kind kind, String name, Scope scope, JudgeB
         DATA,
         /** 근거 검증을 통과한 서류 태그가 있으면 해당 */
         DOC,
+        /**
+         * 근거 검증을 통과한 서류 태그가 있으면 해당, 없으면 비해당. 피해자가 숨기기 쉬운 과실(분실신고, 사본 저장, 비밀번호 메모, 잠금)은
+         * 서류 말고는 알 길이 없고 근거 없이 과실로 볼 수 없어서다(12-07 결정, 문진표 삭제와 함께).
+         */
+        DOC_ONLY,
         /** 거래의 기록과 서류를 함께 봄(EX_SELF_ORDER) */
         DOC_RECORD,
         /** 담당자가 판단 */
