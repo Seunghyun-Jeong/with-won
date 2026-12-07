@@ -17,6 +17,7 @@ import {
   SupplementEditor,
 } from './DocumentAttachments'
 import { FormEditor, Snapshot } from './DocumentForm'
+import { ResponsivePdfPreview } from './ResponsivePdfPreview'
 import { loadAttachment } from './attachmentStore'
 import {
   applicationNames,
@@ -51,6 +52,7 @@ export function ReviewedPdfActions({ procedure, file, loadFile, previewOnly = fa
   procedure: Procedure; file?: Blob; loadFile?: () => Promise<Blob>; previewOnly?: boolean
 }) {
   const title = documentNames[procedure]
+  const fitCompensation = procedure === 'compensation'
   const [generated, setGenerated] = useState<Blob>()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -84,16 +86,20 @@ export function ReviewedPdfActions({ procedure, file, loadFile, previewOnly = fa
             <Dialog.Portal>
               <Dialog.Overlay className="fixed inset-0 z-40 bg-black/55" />
               <Dialog.Content aria-describedby={undefined}
-                className="fixed left-1/2 top-1/2 z-50 flex max-h-[90dvh] w-[calc(100%-24px)] max-w-3xl -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-2xl bg-white p-4 shadow-xl">
-                <div className="flex items-center justify-between gap-2">
-                  <Dialog.Title className="font-bold">{title} PDF</Dialog.Title>
+                className={`fixed left-1/2 z-50 flex w-[calc(100%-24px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-2xl bg-white shadow-xl ${fitCompensation
+                  ? 'top-[min(50dvh,420px)] h-[calc(min(100dvh,840px)-24px)] max-w-[396px] overflow-hidden p-3'
+                  : 'top-1/2 max-h-[90dvh] max-w-3xl p-4'}`}>
+                <div className="flex shrink-0 items-center justify-between gap-2">
+                  <Dialog.Title className="min-w-0 font-bold break-keep">{title} PDF</Dialog.Title>
                   <Dialog.Close asChild>
-                    <button type="button" className={secondaryButton}>닫기</button>
+                    <button type="button" className={`${secondaryButton} shrink-0`}>닫기</button>
                   </Dialog.Close>
                 </div>
                 {url ? <>
-                  <iframe className="h-[min(70dvh,720px)] min-h-0 w-full rounded-lg border border-[#e0e8ef]"
-                    title={`${title} PDF 미리보기`} src={url} />
+                  {fitCompensation && pdf ? <ResponsivePdfPreview file={pdf} title={title} /> : (
+                    <iframe className="h-[min(70dvh,720px)] min-h-0 w-full rounded-lg border border-[#e0e8ef]"
+                      title={`${title} PDF 미리보기`} src={url} />
+                  )}
                   {!previewOnly && <a className="self-start text-sm font-semibold text-[#1264ad] underline" href={url}
                     target="_blank" rel="noreferrer">새 탭에서 열기</a>}
                 </> : error ? <div className="space-y-2">
