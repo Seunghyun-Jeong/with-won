@@ -1,5 +1,5 @@
 import { applicationProcedures, recentSubmissions, type Procedure, type Submission } from '@/application'
-import type { Attachment } from '../application/submissionDocuments'
+import { documentNames, type Attachment } from '../application/submissionDocuments'
 import { compensationDateIssue, compensationStartDate, validApplicationDate } from '../application/applicationDates'
 
 export type RefundStage = 'review' | 'submitted' | 'processing' | 'appeal' | 'decided' | 'paid' | 'ended'
@@ -74,7 +74,7 @@ const exampleForm: NonNullable<Submission['form']> = {
   directTransfer: 'no',
   evidence: [
     { title: incidentDocument, name: '사건사고사실확인원.pdf' },
-    { title: '신분증 사본', name: '신분증_사본.png' },
+    { title: documentNames.id, name: '신분증_사본.png' },
   ],
 }
 const exampleSummary = {

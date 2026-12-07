@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import * as Dialog from '@radix-ui/react-dialog'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { customerApiCode, customerApiMessage, type CustomerApi, type Precheck, type PrecheckEvidence } from '@/customerApi'
 import { mutedText, inputStyle, secondaryButton } from './DocumentAttachments'
+import { bottomSheet } from '@/components/ui'
+import { evidenceDocumentNames } from './submissionDocuments'
 
 const confirmDocuments = ['ID_CARD', 'RELIEF_APPLICATION', 'INCIDENT_CONFIRMATION']
-const documentLabels: Record<string, string> = {
-  ID_CARD: '신분증 사본', RELIEF_APPLICATION: '피해구제신청서', INCIDENT_CONFIRMATION: '사건사고사실확인원',
-}
+const documentLabel = (type: string) => evidenceDocumentNames[type as keyof typeof evidenceDocumentNames] ?? type
 const primaryButton = 'min-h-11 rounded-xl bg-[#1975ce] px-4 py-2 text-sm font-bold text-white hover:bg-[#1264ad] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#126ac0] disabled:opacity-55'
 
 // 4초마다(점검 중인 서류가 있으면 1초마다) 사전 점검을 다시 읽는다. refreshKey가 바뀌면(서류를 올리거나 지우면) 바로 다시 읽는다.
@@ -68,52 +69,138 @@ const shown = (key: string, value: string) => isAmount(key) && value ? Number(va
 
 type Values = Record<string, string>
 
-// skipBlocked: 막힌 서류의 경고를 서류 칸에 따로 붙이는 화면에서는 여기서 또 보여 주지 않는다.
-export function DocumentConfirmations({ api, incidentId, precheck, onChange, disabled, skipBlocked }: {
+type SheetTarget = { evidenceFileId: number; edit: boolean }
+
+// 앱이 서버보다 먼저 배포되면 응답에 fields가 없다. 그런 서류는 확인 창 없이 점검 문구만 보여 줘 화면이 죽지 않게 한다.
+function confirmableItems(precheck?: Precheck) {
+  const blocked = blockedDocuments(precheck)
+  return (precheck?.evidences ?? []).filter((item) => confirmDocuments.includes(item.documentType) && item.fields
+    && !blocked.some(({ evidenceFileId }) => evidenceFileId === item.evidenceFileId))
+    .sort((a, b) => confirmDocuments.indexOf(a.documentType) - confirmDocuments.indexOf(b.documentType))
+}
+
+// 서류별 확인 창을 연다. 서류가 올라오면 같은 서류 버전당 한 번만 저절로 열어 읽는 동안 로딩을 보여 주고, 닫은 뒤에는 다시 띄우지 않는다.
+// 서류 칸마다 붙일 버튼은 controls로, 창 자체는 sheet로 받아 화면에 한 번 그린다.
+export function useDocumentConfirmations({ api, incidentId, precheck, onChange, disabled }: {
+  api: CustomerApi
+  incidentId: number
+  precheck?: Precheck
+  onChange: (next: Precheck) => void
+  disabled?: boolean
+}) {
+  const [target, setTarget] = useState<SheetTarget>()
+  const opened = useRef(new Set<number>())
+  const items = useMemo(() => confirmableItems(precheck), [precheck])
+  const open = useCallback((evidenceFileId: number, edit: boolean) => {
+    const item = items.find((candidate) => candidate.evidenceFileId === evidenceFileId)
+    if (item) opened.current.add(item.evidenceVersionId)
+    setTarget({ evidenceFileId, edit })
+  }, [items])
+  useEffect(() => {
+    if (target && items.some(({ evidenceFileId }) => evidenceFileId === target.evidenceFileId)) return
+    const next = items.find((item) => item.confirmation === null && !opened.current.has(item.evidenceVersionId))
+    if (next) open(next.evidenceFileId, false)
+  }, [items, target, open])
+  const current = target && items.find(({ evidenceFileId }) => evidenceFileId === target.evidenceFileId)
+  const sheet = current && target ? <ConfirmationSheet key={`${current.evidenceFileId}:${current.evidenceVersionId}`}
+    api={api} incidentId={incidentId} item={current} startEditing={target.edit} onChange={onChange} disabled={disabled}
+    onClose={() => setTarget(undefined)} /> : null
+  const controls = (evidenceFileId: number) => {
+    const item = items.find((candidate) => candidate.evidenceFileId === evidenceFileId)
+    return item ? <ConfirmationActions item={item} disabled={disabled} onOpen={(edit) => open(item.evidenceFileId, edit)} /> : null
+  }
+  return { sheet, controls, items }
+}
+
+function ConfirmationActions({ item, onOpen, disabled }: { item: PrecheckEvidence; onOpen: (edit: boolean) => void; disabled?: boolean }) {
+  const label = documentLabel(item.documentType)
+  if (item.confirmation) {
+    return <div className="flex shrink-0 items-center gap-2">
+      <span className="rounded-md bg-[#e0f5ee] px-2 py-1 text-xs font-bold text-[#146450]">확인</span>
+      <button type="button" className={secondaryButton} disabled={disabled} aria-label={`${label} 수정`} onClick={() => onOpen(true)}>수정</button>
+    </div>
+  }
+  return <button type="button" className={secondaryButton} disabled={disabled} aria-label={`${label} 내용 확인`} onClick={() => onOpen(false)}>내용 확인</button>
+}
+
+// 서류 칸이 따로 없는 화면용. 서류마다 한 줄(이름, 상태, 버튼)과 확인 창, 점검 문구를 같이 그린다.
+export function DocumentConfirmations({ api, incidentId, precheck, onChange, disabled }: {
   api: CustomerApi
   incidentId: number
   precheck: Precheck
   onChange: (next: Precheck) => void
   disabled?: boolean
-  skipBlocked?: boolean
 }) {
-  const blocked = blockedDocuments(precheck)
-  const items = precheck.evidences.filter(({ evidenceFileId }) => !blocked.some((item) => item.evidenceFileId === evidenceFileId)).sort((a, b) =>
-    confirmDocuments.indexOf(a.documentType) - confirmDocuments.indexOf(b.documentType))
+  const { sheet, controls, items } = useDocumentConfirmations({ api, incidentId, precheck, onChange, disabled })
   return <section aria-label="서류 내용 확인" className="space-y-3">
+    {items.map((item) => <div key={item.evidenceFileId} className="flex items-center justify-between gap-2 rounded-2xl border border-[#e0e8ef] bg-white p-3">
+      <h3 className="min-w-0 font-bold text-[#203b57]">{documentLabel(item.documentType)}</h3>
+      {controls(item.evidenceFileId)}
+    </div>)}
+    <DocumentNotices precheck={precheck} />
+    {sheet}
+  </section>
+}
+
+// skipBlocked: 막힌 서류의 경고를 서류 칸에 따로 붙이는 화면에서는 여기서 또 보여 주지 않는다.
+export function DocumentNotices({ precheck, skipBlocked }: { precheck: Precheck; skipBlocked?: boolean }) {
+  const blocked = blockedDocuments(precheck)
+  const confirmable = new Set(confirmableItems(precheck).map(({ evidenceFileId }) => evidenceFileId))
+  const others = precheck.evidences.filter(({ evidenceFileId }) => !confirmable.has(evidenceFileId) && !blocked.some((item) => item.evidenceFileId === evidenceFileId))
+  return <>
     {!skipBlocked && blocked.map((item) => <div key={item.evidenceFileId} className="space-y-2">
-      <h3 className="font-bold text-[#203b57]">{documentLabels[item.documentType] ?? item.documentType}</h3>
+      <h3 className="font-bold text-[#203b57]">{documentLabel(item.documentType)}</h3>
       <BlockedNotice blocked={item} />
     </div>)}
-    {/* 앱이 서버보다 먼저 배포되면 응답에 fields가 없다. 그때는 카드 대신 점검 문구만 보여 줘 화면이 죽지 않게 한다. */}
-    {items.map((item) => {
-      if (confirmDocuments.includes(item.documentType) && item.fields) {
-        return <ConfirmationCard key={item.evidenceFileId} api={api} incidentId={incidentId} item={item} onChange={onChange} disabled={disabled} />
-      }
+    {others.map((item) => {
       const messages = [...item.reasons, ...item.notices].map(({ message }) => message)
       return messages.length ? <div key={item.evidenceFileId} className="space-y-1 rounded-xl bg-[#f4f7fa] p-3 text-sm">
         {messages.map((message) => <p key={message}>{message}</p>)}
       </div> : null
     })}
-  </section>
+  </>
 }
 
-function ConfirmationCard({ api, incidentId, item, onChange, disabled }: {
+function ConfirmationSheet({ api, incidentId, item, startEditing, onChange, disabled, onClose }: {
   api: CustomerApi
   incidentId: number
   item: PrecheckEvidence
+  startEditing: boolean
   onChange: (next: Precheck) => void
   disabled?: boolean
+  onClose: () => void
+}) {
+  const label = documentLabel(item.documentType)
+  return <Dialog.Root open onOpenChange={(next) => { if (!next) onClose() }}>
+    <Dialog.Portal>
+      <Dialog.Overlay className="fixed inset-0 z-40 bg-black/45" />
+      <Dialog.Content aria-describedby={undefined}
+        className={`${bottomSheet} space-y-3 p-4 pb-[max(16px,env(safe-area-inset-bottom))]`}>
+        <ConfirmationForm api={api} incidentId={incidentId} item={item} label={label} startEditing={startEditing} onChange={onChange}
+          disabled={disabled} onDone={onClose} />
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>
+}
+
+function ConfirmationForm({ api, incidentId, item, label, startEditing, onChange, disabled, onDone }: {
+  api: CustomerApi
+  incidentId: number
+  item: PrecheckEvidence
+  label: string
+  startEditing: boolean
+  onChange: (next: Precheck) => void
+  disabled?: boolean
+  onDone: () => void
 }) {
   // 조회가 4초마다 새 값을 가져와도 사용자가 입력한 칸은 그대로 두려고, 고친 칸만 따로 들고 있다.
-  // 서류가 다시 올라가면 evidenceVersionId가 바뀌어 카드가 새로 시작한다.
+  // 서류가 다시 올라가면 evidenceVersionId가 바뀌어 창이 새로 시작한다.
   const [typed, setTyped] = useState<{ version: number; values: Values }>({ version: item.evidenceVersionId, values: {} })
   const [manual, setManual] = useState(false)
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useState(startEditing)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const own = typed.version === item.evidenceVersionId ? typed.values : {}
-  const label = documentLabels[item.documentType] ?? item.documentType
   const confirmed = item.confirmation !== null && !editing
   const reading = item.status === 'CHECKING' && !manual && !item.confirmation
   const base: Values = item.confirmation
@@ -131,6 +218,7 @@ function ConfirmationCard({ api, incidentId, item, onChange, disabled }: {
       onChange(await api.confirmEvidence(incidentId, item.evidenceFileId, item.evidenceVersionId, values))
       setTyped({ version: item.evidenceVersionId, values: {} })
       setEditing(false)
+      onDone()
     } catch (issue) {
       const code = customerApiCode(issue)
       setError(code === 'EVIDENCE_VERSION_STALE' ? '서류가 다시 올라와서 새로 읽은 내용을 불러왔어요. 한 번 더 확인해 주세요.'
@@ -143,17 +231,22 @@ function ConfirmationCard({ api, incidentId, item, onChange, disabled }: {
     }
   }
 
-  return <div className="space-y-3 rounded-2xl border border-[#e0e8ef] bg-white p-4">
-    <div className="flex items-center justify-between gap-2">
-      <h3 className="font-bold text-[#203b57]">{label}</h3>
-      {confirmed && <span className="shrink-0 rounded-md bg-[#e0f5ee] px-2 py-1 text-xs font-bold text-[#146450]">확인함</span>}
+  return <div className="space-y-3">
+    <div className="flex items-start justify-between gap-3">
+      <Dialog.Title className="font-bold text-[#203b57]">{reading ? label : `${label} 내용이 맞나요?`}</Dialog.Title>
+      <Dialog.Close asChild><button type="button" className={`${secondaryButton} shrink-0`}>닫기</button></Dialog.Close>
     </div>
-    {reading ? <div role="status" className="space-y-2">
-      <p className={mutedText}>서류를 읽고 있어요.</p>
+    {/* 배포 서버에서 읽기가 CHECKING에 오래 머문 적이 있어, 기다리지 않고 직접 입력할 길을 남긴다. */}
+    {reading ? <div role="status" className="flex flex-col items-center gap-4 py-8 text-center">
+      <span aria-hidden="true" className="size-10 animate-spin rounded-full border-4 border-[#dbe7f3] border-t-[#1975ce]" />
+      <div className="space-y-1">
+        <p className="font-bold text-[#203b57]">서류를 읽고 있어요</p>
+        <p className={mutedText}>잠시만 기다려 주세요. 다 읽으면 내용을 보여 드릴게요.</p>
+      </div>
       <button type="button" className={secondaryButton} onClick={() => setManual(true)}>직접 입력하기</button>
     </div> : <>
-      {!confirmed && <p className="text-sm font-semibold text-[#203b57]">
-        {item.status === 'UNAVAILABLE' ? '서류를 자동으로 읽지 못했어요. 내용을 직접 입력해 주세요.' : '이 내용이 맞나요?'}
+      {!confirmed && item.status === 'UNAVAILABLE' && <p className="text-sm font-semibold text-[#203b57]">
+        서류를 자동으로 읽지 못했어요. 내용을 직접 입력해 주세요.
       </p>}
       {item.notices.map(({ message }) => <p key={message} className={mutedText}>{message}</p>)}
       {confirmed ? <dl className="space-y-1 text-sm">
@@ -178,7 +271,7 @@ function ConfirmationCard({ api, incidentId, item, onChange, disabled }: {
       </div>}
       {error && <p role="alert" className="text-sm text-[#a23a19]">{error}</p>}
       {confirmed
-        ? <button type="button" className={secondaryButton} disabled={disabled} onClick={() => setEditing(true)}>고치기</button>
+        ? <button type="button" className={secondaryButton} disabled={disabled} onClick={() => setEditing(true)}>수정</button>
         : <button type="button" className={primaryButton} disabled={busy || disabled || missing} onClick={() => void confirm()}>
           {busy ? '확인 중' : '확인'}
         </button>}

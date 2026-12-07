@@ -30,7 +30,7 @@ export function SupplementStatusScreen({
         description="요청별 제출 상태와 보완 전후 내용을 확인할 수 있어요."
       />
       <div className="space-y-4">
-        <Card title="신분증 사본 재등록" badge="제출 완료">
+        <Card title="신분증 재등록" badge="제출 완료">
           자율배상 · 브라우저 데모 제출
         </Card>
         <Notice title="자율배상 심사 재개">

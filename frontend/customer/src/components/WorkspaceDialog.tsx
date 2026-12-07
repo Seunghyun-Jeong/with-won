@@ -24,7 +24,7 @@ const dialogCopy = {
   },
   prepare: {
     title: '신청 전 필수 서류 안내',
-    description: '피해구제신청서, 사건사고사실확인원, 신분증 사본을 준비해 주세요. 공식 제출 기준과 세부 내용은 해당 금융회사 또는 경찰서에 확인해 주세요.',
+    description: '피해구제신청서, 사건사고사실확인원, 신분증을 준비해 주세요. 공식 제출 기준과 세부 내용은 해당 금융회사 또는 경찰서에 확인해 주세요.',
   },
   privacy: { title: '개인(신용)정보 수집·이용 동의서', description: consentDescription },
   ai: { title: '외부 AI 처리 동의', description: consentDescription },

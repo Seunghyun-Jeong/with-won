@@ -15,11 +15,16 @@ import {
   validAwarenessTime,
 } from './applicationDates'
 
+// 서버 서류 종류 -> 화면 이름. 서류 이름을 보여 주는 곳은 모두 여기서 가져다 쓴다.
+export const evidenceDocumentNames = {
+  ID_CARD: '신분증', RELIEF_APPLICATION: '피해구제신청서', INCIDENT_CONFIRMATION: '사건사고사실확인원',
+} as const
+
 export const documentNames = {
-  id: '신분증 사본',
-  refund: '피해구제신청서',
+  id: evidenceDocumentNames.ID_CARD,
+  refund: evidenceDocumentNames.RELIEF_APPLICATION,
   compensation: '비대면 금융사고 책임분담 신청서',
-  police: '사건사고사실확인원',
+  police: evidenceDocumentNames.INCIDENT_CONFIRMATION,
 } as const
 
 export const applicationNames = {
