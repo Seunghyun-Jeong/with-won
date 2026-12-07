@@ -190,4 +190,64 @@ class FormFieldExtractorTest {
         assertThat(r.victimAccount()).isNull();
         assertThat(r.transfers()).isEmpty();
     }
+
+    // ---- 신분증 ----
+
+    private static List<ReadLine> idCard() {
+        return List.of(
+                new ReadLine(1, new Bbox(0.172, 0.223, 0.182, 0.059), "주민등록증"),
+                new ReadLine(1, new Bbox(0.168, 0.338, 0.099, 0.054), "김우리"),
+                new ReadLine(1, new Bbox(0.165, 0.414, 0.238, 0.048), "900512-2123456"),
+                new ReadLine(1, new Bbox(0.162, 0.488, 0.299, 0.043), "서울특별시 성동구 왕십리로 123,"),
+                new ReadLine(1, new Bbox(0.155, 0.674, 0.103, 0.034), "2015. 3. 2."),
+                new ReadLine(1, new Bbox(0.338, 0.713, 0.247, 0.051), "서울특별시 성동구청장"));
+    }
+
+    @Test
+    void 신분증에서_성명_생년월일_발급일을_뽑고_주민번호는_담지_않는다() {
+        var r = FormFieldExtractor.idCard(idCard());
+
+        assertThat(r.name()).isEqualTo(new Found<>("김우리", 2));
+        assertThat(r.birthDate()).isEqualTo(new Found<>(java.time.LocalDate.of(1990, 5, 12), 3));
+        assertThat(r.issueDate()).isEqualTo(new Found<>(java.time.LocalDate.of(2015, 3, 2), 5));
+    }
+
+    @Test
+    void 일곱째_자리로_세기를_가른다() {
+        for (String[] c : new String[][] {{"900512-1", "1990"}, {"900512-5", "1990"}, {"050512-3", "2005"}, {"050512-8", "2005"}}) {
+            var lines = List.of(new ReadLine(1, new Bbox(0.1, 0.4, 0.2, 0.05), c[0] + "******"));
+
+            assertThat(FormFieldExtractor.idCard(lines).birthDate().value().getYear()).as(c[0]).isEqualTo(Integer.parseInt(c[1]));
+        }
+    }
+
+    @Test
+    void 일곱째_자리가_이상하거나_없는_날짜면_생년월일은_null이다() {
+        for (String rrn : List.of("900512-9123456", "901332-1123456", "900230-1123456")) {
+            assertThat(FormFieldExtractor.idCard(List.of(new ReadLine(1, new Bbox(0.1, 0.4, 0.2, 0.05), rrn))).birthDate()).as(rrn).isNull();
+        }
+    }
+
+    @Test
+    void 주민번호가_안_보이면_모두_null이다() {
+        var r = FormFieldExtractor.idCard(idCard().stream().filter(l -> !l.text().startsWith("900512")).toList());
+
+        assertThat(r.name()).isNull();
+        assertThat(r.birthDate()).isNull();
+        assertThat(r.issueDate()).isNull();
+    }
+
+    @Test
+    void 신분증_이름_끝의_한자_괄호는_떼고_제목은_이름으로_읽지_않는다() {
+        for (String printed : List.of("김우리(金宇利)", "김우리 (金宇利)")) {
+            var lines = idCard().stream().map(l -> l.text().equals("김우리") ? new ReadLine(l.page(), l.bbox(), printed) : l).toList();
+
+            assertThat(FormFieldExtractor.idCard(lines).name()).as(printed).isEqualTo(new Found<>("김우리", 2));
+        }
+        var noName = idCard().stream().filter(l -> !l.text().equals("김우리")).toList();
+        assertThat(FormFieldExtractor.idCard(noName).name()).isNull();
+        var license = idCard().stream().map(l -> l.text().equals("주민등록증") ? new ReadLine(1, l.bbox(), "운전면허증") : l)
+                .filter(l -> !l.text().equals("김우리")).toList();
+        assertThat(FormFieldExtractor.idCard(license).name()).isNull();
+    }
 }

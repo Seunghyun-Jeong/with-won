@@ -2,11 +2,15 @@ package com.withwon.integration.ai.service;
 
 import static com.withwon.integration.ai.service.FakeLlm.ev;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.withwon.domain.ai.PrecheckNotice;
 import com.withwon.domain.ai.PrecheckReason;
 import com.withwon.domain.ai.PrecheckStatus;
 import com.withwon.domain.evidence.DocumentType;
+import com.withwon.domain.evidence.EvidenceFile;
+import com.withwon.domain.evidence.EvidenceVersion;
 import com.withwon.integration.ai.dto.Bbox;
 import com.withwon.integration.ai.dto.EvidenceFragment;
 import com.withwon.integration.ai.dto.PrecheckAppInput;
@@ -19,7 +23,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-// 업로드 사전 점검의 판정 순서(다른 서류, 필수 칸, 앱 입력과 비교). 값은 모두 가상이고 LLM은 FakeLlm이다.
+// 업로드 사전 점검의 판정 순서(다른 서류, 앱 입력과 비교). 값은 모두 가상이고 LLM은 FakeLlm이다.
 class UploadPrecheckServiceTest {
 
     private static final LocalDateTime AT = LocalDateTime.of(2026, 11, 18, 15, 10, 30);
@@ -56,6 +60,10 @@ class UploadPrecheckServiceTest {
         texts.add("(신고내용)");
         texts.add("피해자 명의 가나은행 계좌(1111-22-333333)에서 KB다라은행 " + account + "(예금주 박사기)로 3,000,000원을 이체하게 하여 편취하였다는 신고임.");
         List<ReadLine> lines = new ArrayList<>(FormLines.police(texts.toArray(String[]::new)));
+        if (title) {
+            // 제목은 서류 위쪽에 있다(제목 영역은 첫 쪽 위 42%)
+            lines.set(0, new ReadLine(1, new Bbox(0.4, 0.02, 0.2, 0.02), "사건사고사실확인원"));
+        }
         lines.add(new ReadLine(1, new Bbox(0.10, 0.50, 0.05, 0.01), "성 명"));
         lines.add(new ReadLine(1, new Bbox(0.30, 0.50, 0.05, 0.01), "홍길순"));
         return lines;
@@ -69,21 +77,12 @@ class UploadPrecheckServiceTest {
         return "{\"documentType\": \"" + type + "\", \"reason\": \"서식이 다르다\", \"evidence\": [" + ev(1, "접수번호") + "]}";
     }
 
-    /** 필수 칸 확인 응답. 칸마다 {이름, 채워짐, 근거} */
-    private static String fieldsAnswer(String... fields) {
-        return "{\"fields\": [" + String.join(", ", fields) + "]}";
-    }
-
-    private static String field(String name, boolean filled, String... evidence) {
-        return "{\"name\": \"" + name + "\", \"filled\": " + filled + ", \"evidence\": [" + String.join(", ", evidence) + "]}";
-    }
-
     private static List<ReadLine> without(List<ReadLine> lines, String text) {
         return lines.stream().filter(l -> !l.text().equals(text)).toList();
     }
 
     private static UploadPrecheckService.Checked check(FakeLlm llm, DocumentType type, List<ReadLine> lines, PrecheckAppInput app) {
-        return new UploadPrecheckService(new ClassifyService(llm), new PrecheckFieldsService(llm)).check(type, lines, FRAGMENTS, List.of(), app);
+        return new UploadPrecheckService(new ClassifyService(llm)).check(type, lines, FRAGMENTS, List.of(), app);
     }
 
     private static List<String> codes(List<PrecheckMessage> messages) {
@@ -103,16 +102,61 @@ class UploadPrecheckServiceTest {
     }
 
     @Test
-    void 제목은_공백을_무시하고_한_줄이_제목뿐일_때만_인정한다() {
-        // 확인원 자리에 올린 신청서의 첨부서류 목록에도 "사건사고사실확인원"이 있다
+    void 제목_영역_밖의_같은_글은_제목으로_보지_않는다() {
+        // 확인원 자리에 올린 신청서의 첨부서류 목록에도 "사건사고사실확인원" 줄이 있다(아래쪽이라 제목이 아니다)
         List<ReadLine> lines = reliefOk(false);
-        lines.add(new ReadLine(1, new Bbox(0.1, 0.9, 0.1, 0.01), "첨부서류 사건사고사실확인원 1부"));
+        lines.add(new ReadLine(1, new Bbox(0.1, 0.9, 0.1, 0.01), "사건 사고 사실확인원"));
         FakeLlm llm = new FakeLlm(classifyAnswer(DocumentType.RELIEF_APPLICATION));
 
         var checked = check(llm, DocumentType.INCIDENT_CONFIRMATION, lines, APP);
 
         assertThat(llm.inputs).hasSize(1);
         assertThat(codes(checked.verdict().reasons())).containsExactly(PrecheckReason.WRONG_DOCUMENT.name());
+    }
+
+    @Test
+    void 제목이_다른_종류면_분류를_부르지_않고_바로_막는다() {
+        FakeLlm llm = new FakeLlm();
+
+        var checked = check(llm, DocumentType.INCIDENT_CONFIRMATION, reliefOk(true), APP);
+
+        assertThat(llm.inputs).isEmpty();
+        assertThat(checked.calls()).isEmpty();
+        assertThat(checked.verdict().status()).isEqualTo(PrecheckStatus.BLOCKED);
+        assertThat(codes(checked.verdict().reasons())).containsExactly(PrecheckReason.WRONG_DOCUMENT.name());
+        assertThat(checked.verdict().reasons().getFirst().message()).contains("사건사고사실확인원").contains("피해구제신청서");
+    }
+
+    @Test
+    void 다른_서식_제목이면_분류_없이_다른_서류로_막는다() {
+        FakeLlm llm = new FakeLlm();
+        List<ReadLine> lines = List.of(new ReadLine(1, new Bbox(0.3, 0.05, 0.2, 0.02), "거래내역서"));
+
+        var checked = check(llm, DocumentType.RELIEF_APPLICATION, lines, APP);
+
+        assertThat(llm.inputs).isEmpty();
+        assertThat(checked.verdict().reasons().getFirst().message()).contains("다른 서류로 보입니다");
+    }
+
+    @Test
+    void 김우리_신청서_확인원_줄로도_제목이_자기_종류로_읽히고_분류를_부르지_않는다() throws Exception {
+        for (String[] c : new String[][] {{"01_피해구제신청서_전자.pdf.txt", "RELIEF_APPLICATION"}, {"01_피해구제신청서_스캔.pdf.txt", "RELIEF_APPLICATION"}, {"02_사건사고사실확인원.pdf.txt", "INCIDENT_CONFIRMATION"}}) {
+            java.nio.file.Path file = java.nio.file.Path.of("build/ocr-kim-woori").resolve(c[0]);
+            org.junit.jupiter.api.Assumptions.assumeTrue(java.nio.file.Files.exists(file), "김우리 OCR 결과가 없어 건너뜀: " + file);
+            List<ReadLine> lines = new ArrayList<>();
+            for (String l : java.nio.file.Files.readAllLines(file)) {
+                if (!l.isBlank()) {
+                    String[] p = l.split("\t", 3);
+                    double[] b = java.util.stream.Stream.of(p[1].split(",")).mapToDouble(Double::parseDouble).toArray();
+                    lines.add(new ReadLine(Integer.parseInt(p[0]), new Bbox(b[0], b[1], b[2], b[3]), p[2]));
+                }
+            }
+            FakeLlm llm = new FakeLlm();
+
+            check(llm, DocumentType.valueOf(c[1]), lines, APP);
+
+            assertThat(llm.inputs).as(c[0]).isEmpty();
+        }
     }
 
     @Test
@@ -148,16 +192,11 @@ class UploadPrecheckServiceTest {
     }
 
     @Test
-    void 분류가_실패하면_통과로_보고_필수_칸_단계로_간다() {
-        // 분류 호출 오류. 서류 값은 정상이라 통과하고, 값이 비면 이 단계 때문에가 아니라 필수 칸 때문에 막힌다.
-        var passed = check(new FakeLlm(FakeLlm.ERROR), DocumentType.RELIEF_APPLICATION, reliefOk(false), APP);
-        var blocked = check(new FakeLlm(FakeLlm.ERROR, fieldsAnswer(field("사건번호", false))), DocumentType.INCIDENT_CONFIRMATION,
-                police(false, false, "3,000,000", "220-456-789012"), APP);
+    void 분류가_실패하면_막지_않고_통과로_본다() {
+        var checked = check(new FakeLlm(FakeLlm.ERROR), DocumentType.RELIEF_APPLICATION, reliefOk(false), APP);
 
-        assertThat(passed.verdict().status()).isEqualTo(PrecheckStatus.PASSED);
-        assertThat(blocked.verdict().status()).isEqualTo(PrecheckStatus.BLOCKED);
-        assertThat(codes(blocked.verdict().reasons())).containsExactly(PrecheckReason.MISSING_FIELDS.name());
-        assertThat(blocked.calls()).hasSize(2);
+        assertThat(checked.verdict().status()).isEqualTo(PrecheckStatus.PASSED);
+        assertThat(checked.calls()).hasSize(1);
     }
 
     @Test
@@ -165,7 +204,7 @@ class UploadPrecheckServiceTest {
         FakeLlm llm = new FakeLlm();
         var noText = List.of(new EvidenceFragment(1, ClassifyService.DOCUMENT, null, null, null));
 
-        var checked = new UploadPrecheckService(new ClassifyService(llm), new PrecheckFieldsService(llm)).check(DocumentType.RELIEF_APPLICATION,
+        var checked = new UploadPrecheckService(new ClassifyService(llm)).check(DocumentType.RELIEF_APPLICATION,
                 reliefOk(false), noText, List.of(), APP);
 
         assertThat(llm.inputs).isEmpty();
@@ -173,40 +212,42 @@ class UploadPrecheckServiceTest {
     }
 
     @Test
-    void 신청서의_이름이_비면_막고_빠진_칸_이름을_알린다() {
-        // 성명 라벨이 없고 거래 금액도 없는 신청서
+    void 필수_칸을_못_읽어도_막지_않고_통과한다() {
+        // 성명 라벨, 거래 금액이 없는 신청서와 접수번호, 발급 기관이 없는 확인원. 빈 칸은 고객이 확인 화면에서 채운다.
         Lines l = new Lines(0).add(1, 0.15, 0.25, "가나은행").add(1, 0.30, 0.25, "1111-22-333333").add(1, 0.60, 0.25, "명의인")
                 .add(1, 0.15, 0.40, "다라은행").add(1, 0.30, 0.40, "220-456-789012").add(1, 0.60, 0.40, "명의인")
                 .add(1, 0.40, 0.02, "피해구제신청서");
+        FakeLlm llm = new FakeLlm();
 
-        var checked = check(new FakeLlm(fieldsAnswer(field("이름", false), field("거래 금액", false))),
-                DocumentType.RELIEF_APPLICATION, l.lines, APP);
+        var relief = check(llm, DocumentType.RELIEF_APPLICATION, l.lines, APP);
+        var police = check(llm, DocumentType.INCIDENT_CONFIRMATION, police(true, false, "3,000,000", "220-456-789012"), APP);
 
-        assertThat(checked.verdict().status()).isEqualTo(PrecheckStatus.BLOCKED);
-        PrecheckMessage reason = checked.verdict().reasons().getFirst();
-        assertThat(reason.code()).isEqualTo(PrecheckReason.MISSING_FIELDS.name());
-        assertThat(reason.message()).contains("피해구제신청서").contains("이름").contains("거래 금액").doesNotContain("피해자 계좌");
+        assertThat(relief.verdict().status()).isEqualTo(PrecheckStatus.PASSED);
+        assertThat(relief.verdict().reasons()).isEmpty();
+        assertThat(police.verdict().status()).isEqualTo(PrecheckStatus.PASSED);
+        assertThat(police.verdict().reasons()).isEmpty();
+        assertThat(llm.inputs).isEmpty();
     }
 
     @Test
-    void 신청서에_거래가_하나도_없으면_막는다() {
+    void 이체를_하나도_못_읽으면_거래_비교와_서류에_없음_안내를_하지_않는다() {
         Lines l = new Lines(0).add(1, 0.10, 0.10, "성명").add(1, 0.30, 0.10, "홍길순").add(1, 0.40, 0.02, "피해구제신청서");
 
-        var checked = check(new FakeLlm(fieldsAnswer(field("피해자 계좌", false), field("거래 금액", false))),
-                DocumentType.RELIEF_APPLICATION, l.lines, APP);
+        var checked = check(new FakeLlm(), DocumentType.RELIEF_APPLICATION, l.lines, APP);
 
-        assertThat(checked.verdict().status()).isEqualTo(PrecheckStatus.BLOCKED);
-        assertThat(checked.verdict().reasons().getFirst().message()).contains("피해자 계좌").contains("이체 거래");
+        assertThat(checked.verdict().status()).isEqualTo(PrecheckStatus.PASSED);
+        assertThat(checked.verdict().notices()).isEmpty();
     }
 
     @Test
-    void 확인원의_사건번호가_비면_막고_고객이_할_일을_알린다() {
-        var checked = check(new FakeLlm(fieldsAnswer(field("사건번호", false))), DocumentType.INCIDENT_CONFIRMATION,
-                police(true, false, "3,000,000", "220-456-789012"), APP);
+    void 이체_금액만_못_읽으면_금액은_비교하지_않고_계좌는_비교한다() {
+        Lines l = FormLines.formPage(new Lines(0), 1, "박사기");
+        l.add(1, 0.40, 0.02, "피해구제신청서");
 
-        assertThat(checked.verdict().status()).isEqualTo(PrecheckStatus.BLOCKED);
-        assertThat(checked.verdict().reasons().getFirst().message())
-                .isEqualTo("사건사고사실확인원에서 다음 칸을 읽지 못했습니다: 사건번호. 사진이 흐리거나 잘렸다면 다시 올려 주세요.");
+        var checked = check(new FakeLlm(), DocumentType.RELIEF_APPLICATION, l.lines, APP);
+
+        assertThat(checked.verdict().status()).isEqualTo(PrecheckStatus.PASSED);
+        assertThat(codes(checked.verdict().notices())).doesNotContain(PrecheckNotice.TRANSFER_AMOUNT_MISMATCH.name());
     }
 
     @Test
@@ -322,303 +363,94 @@ class UploadPrecheckServiceTest {
         assertThat(checked.verdict().reasons().getFirst().message()).doesNotContain("서식이 다르다").doesNotContain("접수번호");
     }
 
-    // ---- 필수 칸을 정규식이 못 찾았을 때 LLM으로 확인 ----
-
-    /** 정규식은 못 찾고(하이픈 앞뒤 공백) "접수번호" 라벨은 있는 줄 */
-    private static final String SPLIT_CASE = "사건 접수번호 서울가나경찰서 2026 - 005678";
-
-    private static List<ReadLine> policeWithSplitCase() {
-        List<ReadLine> lines = new ArrayList<>(police(true, false, "3,000,000", "220-456-789012"));
-        lines.add(new ReadLine(1, new Bbox(0.10, 0.50, 0.40, 0.01), SPLIT_CASE));
-        return lines;
-    }
-
-    /** 마스킹된 글이 줄 글과 같고 fragment ID가 줄 번호인 입력(AiJobService.precheck와 같은 번호 체계) */
-    private static List<EvidenceFragment> fragmentsOf(List<ReadLine> lines) {
-        List<EvidenceFragment> fragments = new ArrayList<>();
-        for (int i = 0; i < lines.size(); i++) {
-            fragments.add(new EvidenceFragment(i + 1, ClassifyService.DOCUMENT, null, null, lines.get(i).text()));
-        }
-        return fragments;
-    }
-
-    private static UploadPrecheckService.Checked checkLines(FakeLlm llm, DocumentType type, List<ReadLine> lines, PrecheckAppInput app) {
-        return new UploadPrecheckService(new ClassifyService(llm), new PrecheckFieldsService(llm))
-                .check(type, lines, fragmentsOf(lines), List.of(), app);
-    }
-
-    private static int seqOf(List<ReadLine> lines, String text) {
-        for (int i = 0; i < lines.size(); i++) {
-            if (lines.get(i).text().equals(text)) {
-                return i + 1;
-            }
-        }
-        throw new AssertionError("줄이 없음: " + text);
-    }
-
-    private static List<ReadLine> replaceText(List<ReadLine> lines, String from, String to) {
-        return lines.stream().map(l -> l.text().equals(from) ? new ReadLine(l.page(), l.bbox(), to) : l).toList();
-    }
-
     @Test
-    void 정규식이_필수_칸을_다_찾으면_LLM을_부르지_않는다() {
-        FakeLlm llm = new FakeLlm();
+    void 분류가_일시적으로_실패하면_큐가_다시_돌리도록_실패를_돌려준다() {
+        var temporary = check(new FakeLlm(FakeLlm.TEMPORARY), DocumentType.RELIEF_APPLICATION, reliefOk(false), APP);
+        var permanent = check(new FakeLlm(FakeLlm.ERROR), DocumentType.RELIEF_APPLICATION, reliefOk(false), APP);
 
-        var relief = check(llm, DocumentType.RELIEF_APPLICATION, reliefOk(true), APP);
-        var police = check(llm, DocumentType.INCIDENT_CONFIRMATION, policeOk(), APP);
-
-        assertThat(llm.inputs).isEmpty();
-        assertThat(relief.calls()).isEmpty();
-        assertThat(police.calls()).isEmpty();
-    }
-
-    @Test
-    void 못_찾은_칸만_묻는다() {
-        FakeLlm llm = new FakeLlm(fieldsAnswer(field("발급기관", false)));
-        // 사건번호는 정규식이 찾고 발급기관 줄만 없다
-        List<ReadLine> lines = without(policeOk(), "서울가나경찰서장");
-
-        check(llm, DocumentType.INCIDENT_CONFIRMATION, lines, APP);
-
-        assertThat(llm.inputs).hasSize(1);
-        assertThat(llm.inputs.getFirst()).contains("- 발급기관").doesNotContain("- 사건번호");
-    }
-
-    @Test
-    void 신청서는_이름만_못_찾았으면_이름만_묻는다() {
-        FakeLlm llm = new FakeLlm(fieldsAnswer(field("이름", false)));
-
-        check(llm, DocumentType.RELIEF_APPLICATION, without(reliefOk(true), "성 명"), APP);
-
-        assertThat(llm.inputs.getFirst()).contains("- 이름").doesNotContain("- 피해자 계좌").doesNotContain("- 거래 금액");
-    }
-
-    @Test
-    void 라벨이_있는_줄을_근거로_들면_통과한다() {
-        List<ReadLine> lines = policeWithSplitCase();
-        FakeLlm llm = new FakeLlm(fieldsAnswer(field("사건번호", true, ev(seqOf(lines, SPLIT_CASE), "접수번호 서울가나경찰서"))));
-
-        var checked = checkLines(llm, DocumentType.INCIDENT_CONFIRMATION, lines, APP);
-
-        assertThat(checked.verdict().status()).isEqualTo(PrecheckStatus.PASSED);
-        assertThat(checked.verdict().reasons()).isEmpty();
-        assertThat(checked.calls()).hasSize(1);
-        assertThat(checked.calls().getFirst().promptVersion()).isEqualTo(PrecheckFieldsService.PROMPT_VERSION);
-    }
-
-    @Test
-    void 다른_번호_줄을_근거로_들면_검증된_인용문이어도_막는다() {
-        // 진짜 Claude가 낸 응답: 마스킹이 번호를 모두 가려 발급번호 줄을 사건번호의 근거로 들었다
-        List<ReadLine> lines = new ArrayList<>(police(true, false, "3,000,000", "220-456-789012"));
-        lines.add(new ReadLine(1, new Bbox(0.075, 0.037, 0.113, 0.012), "제2026-04817호"));
-        FakeLlm llm = new FakeLlm(fieldsAnswer(field("사건번호", true, ev(seqOf(lines, "제2026-04817호"), "제2026-04817호"))));
-
-        var checked = checkLines(llm, DocumentType.INCIDENT_CONFIRMATION, lines, APP);
-
-        assertThat(checked.verdict().status()).isEqualTo(PrecheckStatus.BLOCKED);
-        assertThat(codes(checked.verdict().reasons())).containsExactly(PrecheckReason.MISSING_FIELDS.name());
-        assertThat(checked.verdict().reasons().getFirst().message()).contains("사건번호");
-    }
-
-    @Test
-    void 라벨은_있어도_번호_값이_없으면_막는다() {
-        // 진짜 Claude가 낸 응답: 번호 없는 "접수번호 경찰서 (날짜)" 줄을 채워진 칸의 근거로 들었다
-        String noValue = "사건 접수번호 서울한빛경찰서 (2026.11.18)";
-        List<ReadLine> lines = new ArrayList<>(police(true, false, "3,000,000", "220-456-789012"));
-        lines.add(new ReadLine(1, new Bbox(0.10, 0.50, 0.40, 0.01), noValue));
-        FakeLlm llm = new FakeLlm(fieldsAnswer(field("사건번호", true, ev(seqOf(lines, noValue), "사건 접수번호 서울한빛경찰서"))));
-
-        var checked = checkLines(llm, DocumentType.INCIDENT_CONFIRMATION, lines, APP);
-
-        assertThat(checked.verdict().status()).isEqualTo(PrecheckStatus.BLOCKED);
-    }
-
-    @Test
-    void 번호_값이_있는_근거는_통과한다() {
-        String withValue = "사건 접수번호 서울한빛경찰서 2026-012874";
-        List<ReadLine> lines = new ArrayList<>(police(true, false, "3,000,000", "220-456-789012"));
-        lines.add(new ReadLine(1, new Bbox(0.10, 0.50, 0.40, 0.01), withValue));
-        FakeLlm llm = new FakeLlm(fieldsAnswer(field("사건번호", true, ev(seqOf(lines, withValue), "2026-012874"))));
-
-        assertThat(checkLines(llm, DocumentType.INCIDENT_CONFIRMATION, lines, APP).verdict().status()).isEqualTo(PrecheckStatus.PASSED);
-    }
-
-    @Test
-    void 이름_칸_오른쪽이_다른_라벨뿐이면_막는다() {
-        List<ReadLine> lines = replaceText(reliefOk(true), "성 명", "성명");
-        lines = new ArrayList<>(without(lines, "홍길순"));
-        lines.add(new ReadLine(1, new Bbox(0.30, 0.10, 0.10, 0.012), "생년월일"));
-        FakeLlm llm = new FakeLlm(fieldsAnswer(field("이름", true, ev(seqOf(lines, "성명"), "성명"))));
-
-        assertThat(checkLines(llm, DocumentType.RELIEF_APPLICATION, lines, APP).verdict().status()).isEqualTo(PrecheckStatus.BLOCKED);
-    }
-
-    @Test
-    void 라벨은_다른_줄이어도_같은_행의_줄을_근거로_들면_통과한다() {
-        List<ReadLine> lines = new ArrayList<>(police(true, false, "3,000,000", "220-456-789012"));
-        lines.add(new ReadLine(1, new Bbox(0.10, 0.50, 0.10, 0.01), "사건 접수번호"));
-        lines.add(new ReadLine(1, new Bbox(0.40, 0.50, 0.30, 0.01), "서울가나경찰서 2026 - 005678"));
-        FakeLlm llm = new FakeLlm(fieldsAnswer(field("사건번호", true, ev(seqOf(lines, "서울가나경찰서 2026 - 005678"), "2026 - 005678"))));
-
-        var checked = checkLines(llm, DocumentType.INCIDENT_CONFIRMATION, lines, APP);
-
-        assertThat(checked.verdict().status()).isEqualTo(PrecheckStatus.PASSED);
-    }
-
-    @Test
-    void 라벨과_같은_행이_아닌_줄이면_막는다() {
-        List<ReadLine> lines = new ArrayList<>(police(true, false, "3,000,000", "220-456-789012"));
-        lines.add(new ReadLine(1, new Bbox(0.10, 0.50, 0.10, 0.01), "사건 접수번호"));
-        lines.add(new ReadLine(1, new Bbox(0.40, 0.60, 0.30, 0.01), "서울가나경찰서 2026 - 005678"));
-        FakeLlm llm = new FakeLlm(fieldsAnswer(field("사건번호", true, ev(seqOf(lines, "서울가나경찰서 2026 - 005678"), "2026 - 005678"))));
-
-        var checked = checkLines(llm, DocumentType.INCIDENT_CONFIRMATION, lines, APP);
-
-        assertThat(checked.verdict().status()).isEqualTo(PrecheckStatus.BLOCKED);
-    }
-
-    @Test
-    void 신청서_표_칸은_라벨과_값이_다른_줄이어도_같은_행이면_통과한다() {
-        // "성 명 :"은 정규식이 라벨로 못 읽는다. 값 줄(홍길순)이 라벨 줄과 같은 행이다.
-        List<ReadLine> lines = replaceText(reliefOk(true), "성 명", "성 명 :");
-        FakeLlm llm = new FakeLlm(fieldsAnswer(field("이름", true, ev(seqOf(lines, "홍길순"), "홍길순"))));
-
-        var checked = checkLines(llm, DocumentType.RELIEF_APPLICATION, lines, APP);
-
-        assertThat(checked.verdict().status()).isEqualTo(PrecheckStatus.PASSED);
-    }
-
-    @Test
-    void LLM이_채워졌다고_한_칸은_앱_입력과_비교하지_않는다() {
-        // 이름 칸을 LLM이 확인했다. 값이 없으니 앱의 다른 이름과도 비교하지 않는다.
-        PrecheckAppInput app = new PrecheckAppInput("김우리", List.of("1111-22-333333"), APP.selected());
-        List<ReadLine> lines = replaceText(reliefOk(true), "성 명", "성 명 :");
-        FakeLlm llm = new FakeLlm(fieldsAnswer(field("이름", true, ev(seqOf(lines, "성 명 :"), "성 명"))));
-
-        var checked = checkLines(llm, DocumentType.RELIEF_APPLICATION, lines, app);
-
-        assertThat(checked.verdict().status()).isEqualTo(PrecheckStatus.PASSED);
-        assertThat(codes(checked.verdict().notices())).doesNotContain(PrecheckNotice.NAME_MISMATCH.name());
-    }
-
-    @Test
-    void 채워졌다고_했어도_인용문이_원문에_없으면_막는다() {
-        List<ReadLine> lines = policeWithSplitCase();
-        FakeLlm llm = new FakeLlm(fieldsAnswer(field("사건번호", true, ev(seqOf(lines, SPLIT_CASE), "원문에 없는 글"))));
-
-        var checked = checkLines(llm, DocumentType.INCIDENT_CONFIRMATION, lines, APP);
-
-        assertThat(checked.verdict().status()).isEqualTo(PrecheckStatus.BLOCKED);
-        assertThat(codes(checked.verdict().reasons())).containsExactly(PrecheckReason.MISSING_FIELDS.name());
-        assertThat(checked.verdict().reasons().getFirst().message()).contains("사건번호");
-    }
-
-    @Test
-    void 채워지지_않았다고_하면_막는다() {
-        FakeLlm llm = new FakeLlm(fieldsAnswer(field("사건번호", false)));
-
-        var checked = checkLines(llm, DocumentType.INCIDENT_CONFIRMATION, policeWithSplitCase(), APP);
-
-        assertThat(checked.verdict().status()).isEqualTo(PrecheckStatus.BLOCKED);
-        assertThat(codes(checked.verdict().reasons())).containsExactly(PrecheckReason.MISSING_FIELDS.name());
-    }
-
-    @Test
-    void 일부만_확인되면_확인되지_않은_칸만_막는다() {
-        List<ReadLine> lines = without(policeWithSplitCase(), "서울가나경찰서장");
-        FakeLlm llm = new FakeLlm(fieldsAnswer(
-                field("사건번호", true, ev(seqOf(lines, SPLIT_CASE), "접수번호 서울가나경찰서")), field("발급기관", false)));
-
-        var checked = checkLines(llm, DocumentType.INCIDENT_CONFIRMATION, lines, APP);
-
-        assertThat(checked.verdict().status()).isEqualTo(PrecheckStatus.BLOCKED);
-        assertThat(checked.verdict().reasons().getFirst().message()).contains("발급기관").doesNotContain("사건번호");
-    }
-
-    @Test
-    void 필수_칸_확인_호출이_실패하면_막지_않고_점검_불가로_넘긴다() {
-        List<ReadLine> lines = police(true, false, "3,000,000", "220-456-789012");
-        String broken = "JSON이 아님";
-
-        var refused = check(new FakeLlm(FakeLlm.REFUSE), DocumentType.INCIDENT_CONFIRMATION, lines, APP);
-        var error = check(new FakeLlm(FakeLlm.ERROR), DocumentType.INCIDENT_CONFIRMATION, lines, APP);
-        var format = check(new FakeLlm(broken, broken, broken), DocumentType.INCIDENT_CONFIRMATION, lines, APP);
-
-        for (var checked : List.of(refused, error, format)) {
-            assertThat(checked.verdict().status()).isEqualTo(PrecheckStatus.UNAVAILABLE);
-            assertThat(checked.verdict().reasons()).isEmpty();
-            assertThat(codes(checked.verdict().notices())).containsExactly(PrecheckNotice.AUTO_CHECK_UNAVAILABLE.name());
-            assertThat(checked.calls()).isNotEmpty();
-        }
-        assertThat(format.calls()).hasSize(1 + LlmTask.FORMAT_RETRIES);
-    }
-
-    @Test
-    void 칸_이름이_목록에_없으면_형식_오류로_다시_요청한다() {
-        List<ReadLine> lines = policeWithSplitCase();
-        String quoted = ev(seqOf(lines, SPLIT_CASE), "접수번호 서울가나경찰서");
-        FakeLlm llm = new FakeLlm(fieldsAnswer(field("없는 칸", true, quoted)), fieldsAnswer(field("사건번호", true, quoted)));
-
-        var checked = checkLines(llm, DocumentType.INCIDENT_CONFIRMATION, lines, APP);
-
-        assertThat(llm.inputs).hasSize(2);
-        assertThat(llm.inputs.get(1)).contains("지난 답의 형식 오류");
-        assertThat(checked.verdict().status()).isEqualTo(PrecheckStatus.PASSED);
-    }
-
-    @Test
-    void 다른_서류로_막혔으면_필수_칸을_묻지_않는다() {
-        // 이름 칸도 비어 있지만 분류가 먼저 막는다
-        FakeLlm llm = new FakeLlm(classifyAnswer(DocumentType.INCIDENT_CONFIRMATION));
-
-        var checked = check(llm, DocumentType.RELIEF_APPLICATION, without(reliefOk(false), "성 명"), APP);
-
-        assertThat(codes(checked.verdict().reasons())).containsExactly(PrecheckReason.WRONG_DOCUMENT.name());
-        assertThat(llm.inputs).hasSize(1);
-        assertThat(checked.calls()).hasSize(1);
-    }
-
-    @Test
-    void 마스킹된_줄이_하나도_없으면_필수_칸도_묻지_않고_점검_불가로_넘긴다() {
-        FakeLlm llm = new FakeLlm();
-        var noText = List.of(new EvidenceFragment(1, ClassifyService.DOCUMENT, null, null, null));
-
-        var checked = new UploadPrecheckService(new ClassifyService(llm), new PrecheckFieldsService(llm)).check(
-                DocumentType.INCIDENT_CONFIRMATION, police(true, false, "3,000,000", "220-456-789012"), noText, List.of(), APP);
-
-        assertThat(llm.inputs).isEmpty();
-        assertThat(checked.verdict().status()).isEqualTo(PrecheckStatus.UNAVAILABLE);
-    }
-
-    @Test
-    void 분류와_필수_칸_확인이_일시적으로_실패하면_큐가_다시_돌리도록_실패를_돌려준다() {
-        var classify = check(new FakeLlm(FakeLlm.TEMPORARY), DocumentType.RELIEF_APPLICATION, reliefOk(false), APP);
-        var fields = check(new FakeLlm(FakeLlm.TEMPORARY), DocumentType.INCIDENT_CONFIRMATION,
-                police(true, false, "3,000,000", "220-456-789012"), APP);
-        var permanent = check(new FakeLlm(FakeLlm.ERROR), DocumentType.INCIDENT_CONFIRMATION,
-                police(true, false, "3,000,000", "220-456-789012"), APP);
-
-        for (var checked : List.of(classify, fields)) {
-            assertThat(checked.transientFailure()).isNotNull();
-            assertThat(checked.verdict().status()).isEqualTo(PrecheckStatus.UNAVAILABLE);
-        }
+        assertThat(temporary.transientFailure()).isNotNull();
+        assertThat(temporary.verdict().status()).isEqualTo(PrecheckStatus.UNAVAILABLE);
         assertThat(permanent.transientFailure()).isNull();
     }
 
     @Test
-    void 작업_fingerprint는_필수_칸_프롬프트_버전을_포함한다() {
-        assertThat(UploadPrecheckService.inputVersion()).contains(PrecheckFieldsService.PROMPT_VERSION);
+    void 작업_fingerprint는_점검_규칙과_분류_프롬프트_버전을_포함한다() {
+        assertThat(UploadPrecheckService.inputVersion()).contains(UploadPrecheckService.RULES_VERSION).contains(ClassifyService.PROMPT_VERSION);
+    }
+
+    // ---- 신분증 ----
+
+    private static List<ReadLine> idCard(String title) {
+        return List.of(new ReadLine(1, new Bbox(0.17, 0.22, 0.18, 0.05), title),
+                new ReadLine(1, new Bbox(0.17, 0.34, 0.10, 0.05), "김우리"),
+                new ReadLine(1, new Bbox(0.17, 0.41, 0.24, 0.05), "900512-2123456"));
     }
 
     @Test
-    void 점검_대상은_신청서와_확인원뿐이다() {
-        assertThat(UploadPrecheckService.isTarget("RELIEF_APPLICATION")).isTrue();
-        assertThat(UploadPrecheckService.isTarget("INCIDENT_CONFIRMATION")).isTrue();
+    void 신분증은_종류별_제목이_있으면_LLM을_부르지_않고_통과한다() {
+        for (String title : List.of("주민등록증", "주민 등록증", "운전면허증", "자동차운전면허증", "여권", "외국인등록증")) {
+            FakeLlm llm = new FakeLlm();
+
+            var checked = check(llm, DocumentType.ID_CARD, idCard(title), APP);
+
+            assertThat(checked.verdict().status()).as(title).isEqualTo(PrecheckStatus.PASSED);
+            assertThat(llm.inputs).as(title).isEmpty();
+        }
+    }
+
+    @Test
+    void 신분증은_앱_입력과_비교하지_않아_안내가_없다() {
+        PrecheckAppInput other = new PrecheckAppInput("다른이름", List.of("9999-88-777777"), APP.selected());
+
+        var checked = check(new FakeLlm(), DocumentType.ID_CARD, idCard("주민등록증"), other);
+
+        assertThat(checked.verdict().notices()).isEmpty();
+    }
+
+    @Test
+    void 신분증_제목이_없고_분류가_다른_종류로_검증되면_막는다() {
+        FakeLlm llm = new FakeLlm(classifyAnswer(DocumentType.INCIDENT_CONFIRMATION));
+
+        var checked = check(llm, DocumentType.ID_CARD, idCard("신분 확인"), APP);
+
+        assertThat(checked.verdict().status()).isEqualTo(PrecheckStatus.BLOCKED);
+        assertThat(codes(checked.verdict().reasons())).containsExactly(PrecheckReason.WRONG_DOCUMENT.name());
+        assertThat(checked.verdict().reasons().getFirst().message()).contains("신분증").contains("사건사고사실확인원");
+    }
+
+    @Test
+    void 신분증_자리에_올린_신청서는_제목으로_바로_막는다() {
+        FakeLlm llm = new FakeLlm(classifyAnswer(DocumentType.RELIEF_APPLICATION));
+
+        var checked = check(llm, DocumentType.ID_CARD, reliefOk(true), APP);
+
+        assertThat(codes(checked.verdict().reasons())).containsExactly(PrecheckReason.WRONG_DOCUMENT.name());
+        assertThat(llm.inputs).isEmpty();
+    }
+
+    @Test
+    void 점검_대상은_필수_서류_셋뿐이다() {
+        List<DocumentType> targets = List.of(DocumentType.ID_CARD, DocumentType.RELIEF_APPLICATION, DocumentType.INCIDENT_CONFIRMATION);
         for (DocumentType type : DocumentType.values()) {
-            if (type != DocumentType.RELIEF_APPLICATION && type != DocumentType.INCIDENT_CONFIRMATION) {
-                assertThat(UploadPrecheckService.isTarget(type.name())).as(type.name()).isFalse();
-            }
+            assertThat(UploadPrecheckService.isTarget(type.name())).as(type.name()).isEqualTo(targets.contains(type));
         }
         assertThat(UploadPrecheckService.isTarget("APPLICATION")).isFalse();
+    }
+
+    @Test
+    void 앱이_만들어_올린_신청서_PDF는_점검_대상이_아니다() {
+        assertThat(UploadPrecheckService.isTarget(version("RELIEF_APPLICATION", "신청서 원본.pdf"))).isTrue();
+        assertThat(UploadPrecheckService.isTarget(version("RELIEF_APPLICATION", "피해구제신청서-0123456789abcdef.pdf"))).isFalse();
+        assertThat(UploadPrecheckService.isTarget(version("ID_CARD", "신분증.jpg"))).isTrue();
+        assertThat(UploadPrecheckService.isTarget(version("EVIDENCE", "x.jpg"))).isFalse();
+    }
+
+    private static EvidenceVersion version(String documentType, String originalName) {
+        EvidenceFile file = mock(EvidenceFile.class);
+        when(file.getDocumentType()).thenReturn(documentType);
+        EvidenceVersion version = mock(EvidenceVersion.class);
+        when(version.getEvidenceFile()).thenReturn(file);
+        when(version.getOriginalName()).thenReturn(originalName);
+        return version;
     }
 }

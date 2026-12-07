@@ -13,7 +13,12 @@ import com.withwon.domain.application.ApplicationRepository;
 import com.withwon.domain.evidence.EvidenceFileRepository;
 import com.withwon.domain.evidence.DocumentType;
 import com.withwon.domain.incident.Incident;
+import com.withwon.integration.ai.dto.CustomerConfirmation;
 import com.withwon.domain.incident.IncidentRepository;
+import com.withwon.domain.ai.PrecheckStatus;
+import com.withwon.integration.ai.dto.PrecheckMessage;
+import com.withwon.integration.ai.dto.UploadPrecheckReport;
+import com.withwon.integration.ai.service.UploadPrecheckQueryService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -42,6 +47,7 @@ class CustomerIncidentSubmitServiceTest {
     private ApplicationRepository applicationRepository;
     private ApplicationFormVersionRepository formVersionRepository;
     private EvidenceFileRepository evidenceFileRepository;
+    private UploadPrecheckQueryService precheck;
     private CustomerIncidentSubmitService service;
     private Incident incident;
     private Application application;
@@ -52,6 +58,8 @@ class CustomerIncidentSubmitServiceTest {
         applicationRepository = mock(ApplicationRepository.class);
         formVersionRepository = mock(ApplicationFormVersionRepository.class);
         evidenceFileRepository = mock(EvidenceFileRepository.class);
+        precheck = mock(UploadPrecheckQueryService.class);
+        when(precheck.read(7L, 10L)).thenReturn(new UploadPrecheckReport(true, true, List.of()));
         when(evidenceFileRepository.existsByIncident_IdAndDocumentType(10L, "PRIVACY_CONSENT"))
                 .thenReturn(true);
         service = new CustomerIncidentSubmitService(
@@ -118,7 +126,7 @@ class CustomerIncidentSubmitServiceTest {
         var config = new CustomerApplicationProperties();
         config.setSchemaVersion("test-schema");
         var modernService = new CustomerIncidentSubmitService(incidentRepository, applicationRepository,
-                formVersionRepository, evidenceFileRepository, consents, config);
+                formVersionRepository, evidenceFileRepository, consents, config, precheck);
         when(incidentRepository.findCustomerIncidentForUpdate(10L, 7L)).thenReturn(Optional.of(incident));
         when(incident.isDraft()).thenReturn(true);
         when(application.getApplicationType()).thenReturn("COMPENSATION");
@@ -142,7 +150,7 @@ class CustomerIncidentSubmitServiceTest {
     void replayingSubmissionKeepsAnyLaterSavedDraft() {
         var consents = mock(ApplicationConsentRepository.class);
         var modernService = new CustomerIncidentSubmitService(incidentRepository, applicationRepository,
-                formVersionRepository, evidenceFileRepository, consents, new CustomerApplicationProperties());
+                formVersionRepository, evidenceFileRepository, consents, new CustomerApplicationProperties(), precheck);
         when(incidentRepository.findCustomerIncidentForUpdate(10L, 7L)).thenReturn(Optional.of(incident));
         when(applicationRepository.findAllBySubmitKey("submit-1")).thenReturn(List.of(application));
         when(application.getSubmitRequestHash()).thenReturn("20");
@@ -158,7 +166,7 @@ class CustomerIncidentSubmitServiceTest {
     void returnsMissingDocumentWhenOnlyAGeneratedReliefPdfIsAttached() {
         var consents = mock(ApplicationConsentRepository.class);
         var modernService = new CustomerIncidentSubmitService(incidentRepository, applicationRepository,
-                formVersionRepository, evidenceFileRepository, consents, new CustomerApplicationProperties());
+                formVersionRepository, evidenceFileRepository, consents, new CustomerApplicationProperties(), precheck);
         when(incidentRepository.findCustomerIncidentForUpdate(10L, 7L)).thenReturn(Optional.of(incident));
         when(incident.isDraft()).thenReturn(true);
         when(consents.existsByIncident_IdAndConsentType(10L, CustomerConsentPolicy.PRIVACY)).thenReturn(true);
@@ -184,7 +192,7 @@ class CustomerIncidentSubmitServiceTest {
     void stillRequiresAnExplicitSubmissionAgreement() {
         var consents = mock(ApplicationConsentRepository.class);
         var modernService = new CustomerIncidentSubmitService(incidentRepository, applicationRepository,
-                formVersionRepository, evidenceFileRepository, consents, new CustomerApplicationProperties());
+                formVersionRepository, evidenceFileRepository, consents, new CustomerApplicationProperties(), precheck);
         when(incidentRepository.findCustomerIncidentForUpdate(10L, 7L)).thenReturn(Optional.of(incident));
         var request = new SubmitIncidentRequest(List.of(20L), new SubmitIncidentRequest.SubmissionConsent("2026-12-07-v2", false), 3L);
 
@@ -199,7 +207,7 @@ class CustomerIncidentSubmitServiceTest {
         var config = new CustomerApplicationProperties();
         config.setSchemaVersion("test-schema");
         var modernService = new CustomerIncidentSubmitService(incidentRepository, applicationRepository,
-                formVersionRepository, evidenceFileRepository, consents, config);
+                formVersionRepository, evidenceFileRepository, consents, config, precheck);
 
         var compensation = mock(Application.class);
         when(compensation.getId()).thenReturn(21L);
@@ -236,6 +244,88 @@ class CustomerIncidentSubmitServiceTest {
         verify(incident).submit(any());
         verify(consents, times(2)).save(argThat(consent ->
                 policy.consentVersion().equals(consent.getPolicyVersion()) && policy.content().equals(consent.getPolicyText())));
+    }
+
+    private static UploadPrecheckReport.Item item(DocumentType type, long fileId, PrecheckStatus status, boolean confirmed,
+                                                 List<PrecheckMessage> reasons) {
+        var confirmation = confirmed ? new CustomerConfirmation(java.time.LocalDateTime.of(2026, 12, 7, 10, 0), List.of()) : null;
+        return new UploadPrecheckReport.Item(fileId, fileId * 10, type.name(), status, status.canProceed() && confirmed, reasons,
+                List.of(), List.of(), confirmation);
+    }
+
+    /** 서류 세 종류를 첫 제출 조건(draft, 동의, 첨부)으로 만든 뒤 사전 점검 조회 결과만 바꿔 제출한다. */
+    private InvalidApplicationDocumentsException submitWithPrecheck(List<UploadPrecheckReport.Item> items, boolean canProceed) {
+        var consents = mock(ApplicationConsentRepository.class);
+        var modernService = new CustomerIncidentSubmitService(incidentRepository, applicationRepository,
+                formVersionRepository, evidenceFileRepository, consents, new CustomerApplicationProperties(), precheck);
+        when(incidentRepository.findCustomerIncidentForUpdate(10L, 7L)).thenReturn(Optional.of(incident));
+        when(incident.isDraft()).thenReturn(true);
+        when(consents.existsByIncident_IdAndConsentType(10L, CustomerConsentPolicy.PRIVACY)).thenReturn(true);
+        when(consents.existsByIncident_IdAndConsentType(10L, CustomerConsentPolicy.EXTERNAL_AI)).thenReturn(true);
+        attachRequiredDocuments();
+        when(precheck.read(7L, 10L)).thenReturn(new UploadPrecheckReport(true, canProceed, items));
+        var request = new SubmitIncidentRequest(List.of(20L), new SubmitIncidentRequest.SubmissionConsent("2026-12-07-v2", true), 3L);
+
+        var exception = assertThrows(InvalidApplicationDocumentsException.class,
+                () -> modernService.submit(7L, 10L, request, "submit-1"));
+        verify(incidentRepository, never()).clearSavedCustomerDraft(7L);
+        verifyNoInteractions(formVersionRepository);
+        return exception;
+    }
+
+    @Test
+    void blocksFirstSubmissionWhenADocumentIsNotConfirmed() {
+        var exception = submitWithPrecheck(List.of(
+                item(DocumentType.RELIEF_APPLICATION, 1, PrecheckStatus.PASSED, true, List.of()),
+                item(DocumentType.INCIDENT_CONFIRMATION, 2, PrecheckStatus.UNAVAILABLE, false, List.of()),
+                item(DocumentType.ID_CARD, 3, PrecheckStatus.CHECKING, false, List.of())), false);
+
+        assertEquals(List.of(
+                new InvalidApplicationDocumentsException.Issue(DocumentType.INCIDENT_CONFIRMATION, 2L, null,
+                        "NOT_CONFIRMED", "서류 내용을 확인해 주세요."),
+                new InvalidApplicationDocumentsException.Issue(DocumentType.ID_CARD, 3L, null,
+                        "NOT_CONFIRMED", "서류 내용을 확인해 주세요.")), exception.issues());
+    }
+
+    @Test
+    void blocksFirstSubmissionWithThePrecheckReasonOfAWrongOrUnreadableDocument() {
+        var exception = submitWithPrecheck(List.of(
+                item(DocumentType.RELIEF_APPLICATION, 1, PrecheckStatus.BLOCKED, true,
+                        List.of(new PrecheckMessage("WRONG_DOCUMENT", "다른 서류로 보입니다"))),
+                item(DocumentType.INCIDENT_CONFIRMATION, 2, PrecheckStatus.BLOCKED, false,
+                        List.of(new PrecheckMessage("UNREADABLE", "글자를 읽지 못했어요"))),
+                item(DocumentType.ID_CARD, 3, PrecheckStatus.PASSED, true, List.of())), false);
+
+        assertEquals(List.of(
+                new InvalidApplicationDocumentsException.Issue(DocumentType.RELIEF_APPLICATION, 1L, null,
+                        "WRONG_DOCUMENT", "다른 서류로 보입니다"),
+                new InvalidApplicationDocumentsException.Issue(DocumentType.INCIDENT_CONFIRMATION, 2L, null,
+                        "UNREADABLE", "글자를 읽지 못했어요")), exception.issues());
+    }
+
+    @Test
+    void reportsARequiredTypeMissingFromThePrecheckReport() {
+        var exception = submitWithPrecheck(List.of(
+                item(DocumentType.RELIEF_APPLICATION, 1, PrecheckStatus.PASSED, true, List.of()),
+                item(DocumentType.INCIDENT_CONFIRMATION, 2, PrecheckStatus.PASSED, true, List.of())), false);
+
+        assertEquals(List.of(new InvalidApplicationDocumentsException.Issue(
+                DocumentType.ID_CARD, null, null, "MISSING_DOCUMENT", "필수 서류를 첨부해 주세요.")), exception.issues());
+    }
+
+    @Test
+    void submitsWhenEveryDocumentIsConfirmedAndNotOnAReplay() {
+        var consents = mock(ApplicationConsentRepository.class);
+        var modernService = new CustomerIncidentSubmitService(incidentRepository, applicationRepository,
+                formVersionRepository, evidenceFileRepository, consents, new CustomerApplicationProperties(), precheck);
+        when(incidentRepository.findCustomerIncidentForUpdate(10L, 7L)).thenReturn(Optional.of(incident));
+        when(applicationRepository.findAllBySubmitKey("submit-1")).thenReturn(List.of(application));
+        when(application.getSubmitRequestHash()).thenReturn("20");
+
+        modernService.submit(7L, 10L, request(), "submit-1");
+
+        // 이미 제출된 요청을 다시 보내는 경우는 점검을 보지 않는다
+        verifyNoInteractions(precheck);
     }
 
     private void attachRequiredDocuments() {

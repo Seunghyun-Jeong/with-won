@@ -10,7 +10,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.regex.Pattern;
 
-final class ApplicationDocumentCheck {
+public final class ApplicationDocumentCheck {
     private static final Pattern RELIEF_TITLE = Pattern.compile("(?:전기통신금융사기)?피해구제신청서(?:사본)?");
     private static final Pattern POLICE_TITLE = Pattern.compile("사건사고사실확인[원서](?:사본)?");
     private static final Pattern ID_TITLE = Pattern.compile("(?:주민등록증|(?:자동차)?운전면허증|여권|외국인등록증|국내거소신고증|영주증|청소년증|국가보훈등록증|장애인등록증)"
@@ -71,6 +71,15 @@ final class ApplicationDocumentCheck {
                 : wrongDocument(DocumentType.ID_CARD, null);
     }
 
+    /**
+     * 서류 첫 쪽 위쪽의 제목으로 본 서류 종류. 제목 영역(첫 쪽 위 42%) 안의 줄 하나나 이어진 두 줄이 제목이고, 못 찾으면 null이다.
+     * 다른 서식(책임분담신청서, 거래내역서 등)이면 EVIDENCE다. 사전 점검(UploadPrecheckService)도 이 판정을 쓴다.
+     */
+    public static DocumentType titleOf(List<ReadLine> lines) {
+        Title title = readTitle(lines);
+        return title == null ? null : title.type();
+    }
+
     private static Title readTitle(List<ReadLine> lines) {
         int firstPage = lines.stream().mapToInt(ReadLine::page).min().orElse(1);
         var top = lines.stream().filter(line -> line.page() == firstPage && line.bbox().y() <= 0.42)
@@ -91,9 +100,15 @@ final class ApplicationDocumentCheck {
         String title = compact(text);
         if (RELIEF_TITLE.matcher(title).matches()) return new Title(DocumentType.RELIEF_APPLICATION, "피해구제신청서");
         if (POLICE_TITLE.matcher(title).matches()) return new Title(DocumentType.INCIDENT_CONFIRMATION, "사건사고사실확인원");
-        if (ID_TITLE.matcher(title).matches() || PASSPORT_MRZ.matcher(title).find()) return new Title(DocumentType.ID_CARD, "신분증");
+        if (isIdTitle(text)) return new Title(DocumentType.ID_CARD, "신분증");
         if (OTHER_TITLE.matcher(title).matches()) return new Title(DocumentType.EVIDENCE, text.strip());
         return null;
+    }
+
+    /** 줄 하나가 신분증 제목(주민등록증, 운전면허증, 여권 등)이나 여권 MRZ인지. 사전 점검(UploadPrecheckService)도 같은 목록을 쓴다. */
+    public static boolean isIdTitle(String text) {
+        String title = compact(text);
+        return ID_TITLE.matcher(title).matches() || PASSPORT_MRZ.matcher(title).find();
     }
 
     private static String compact(String text) {

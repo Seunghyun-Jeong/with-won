@@ -2,6 +2,7 @@ package com.withwon.integration.ai.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -23,14 +24,21 @@ import com.withwon.domain.evidence.EvidenceFile;
 import com.withwon.domain.evidence.EvidenceVersion;
 import com.withwon.domain.incident.Incident;
 import com.withwon.domain.incident.IncidentRepository;
+import com.withwon.integration.ai.dto.ConfirmationField;
+import com.withwon.integration.ai.dto.CustomerConfirmation;
+import com.withwon.integration.ai.dto.Bbox;
 import com.withwon.integration.ai.dto.PrecheckMessage;
 import com.withwon.integration.ai.dto.PrecheckVerdict;
+import com.withwon.integration.ai.dto.ReadLine;
+import com.withwon.integration.ai.dto.ReadResult;
 import com.withwon.integration.ai.dto.UploadPrecheckReport;
 import com.withwon.integration.ai.dto.UploadPrecheckReport.Item;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
@@ -48,6 +56,7 @@ class UploadPrecheckQueryServiceTest {
     private AiJobRepository jobRepository;
     private UploadPrecheckQueryService service;
     private final List<EvidenceVersion> latest = new ArrayList<>();
+    private final Map<Long, EvidenceVersion> byId = new HashMap<>();
     private final List<AiJob> jobs = new ArrayList<>();
 
     @BeforeEach
@@ -78,6 +87,14 @@ class UploadPrecheckQueryServiceTest {
         when(version.getMimeType()).thenReturn(mime);
         when(version.getSha256()).thenReturn("sha-" + versionId);
         latest.add(version);
+        byId.put(versionId, version);
+    }
+
+    /** 고객이 서류 버전의 내용을 확인한 상태로 만든다. */
+    private void confirmed(long versionId) {
+        var confirmation = new CustomerConfirmation(LocalDateTime.of(2026, 12, 7, 10, 0),
+                List.of(new CustomerConfirmation.Field("name", "성명", "홍길순", false)));
+        when(byId.get(versionId).getCustomerConfirmation()).thenReturn(confirmation.toJson());
     }
 
     private void readFailed(long versionId, JobError error) {
@@ -121,7 +138,7 @@ class UploadPrecheckQueryServiceTest {
     }
 
     @Test
-    void 대상_두_종류만_서류_파일마다_보인다() {
+    void 필수_서류_세_종류만_서류_파일마다_보인다() {
         version(1, 101, "RELIEF_APPLICATION", "PENDING", PDF);
         version(2, 102, "INCIDENT_CONFIRMATION", "PENDING", PDF);
         version(3, 103, "ID_CARD", "DONE", PDF);
@@ -130,9 +147,22 @@ class UploadPrecheckQueryServiceTest {
         UploadPrecheckReport report = service.read(CUSTOMER, INCIDENT);
 
         assertThat(report.externalAiConsented()).isTrue();
-        assertThat(report.evidences()).extracting(Item::evidenceFileId).containsExactly(1L, 2L);
-        assertThat(report.evidences()).extracting(Item::evidenceVersionId).containsExactly(101L, 102L);
-        assertThat(report.evidences()).extracting(Item::documentType).containsExactly("RELIEF_APPLICATION", "INCIDENT_CONFIRMATION");
+        assertThat(report.evidences()).extracting(Item::evidenceFileId).containsExactly(1L, 2L, 3L);
+        assertThat(report.evidences()).extracting(Item::evidenceVersionId).containsExactly(101L, 102L, 103L);
+        assertThat(report.evidences()).extracting(Item::documentType)
+                .containsExactly("RELIEF_APPLICATION", "INCIDENT_CONFIRMATION", "ID_CARD");
+    }
+
+    @Test
+    void 앱이_만들어_올린_신청서_PDF는_점검과_확인_대상에서_뺀다() {
+        version(1, 101, "RELIEF_APPLICATION", "DONE", PDF);
+        when(latest.get(0).getOriginalName()).thenReturn("피해구제신청서-0123456789abcdef.pdf");
+        version(2, 102, "RELIEF_APPLICATION", "DONE", PDF);
+        when(latest.get(1).getOriginalName()).thenReturn("신청서 원본.pdf");
+
+        UploadPrecheckReport report = service.read(CUSTOMER, INCIDENT);
+
+        assertThat(report.evidences()).extracting(Item::evidenceFileId).containsExactly(2L);
     }
 
     @Test
@@ -167,7 +197,7 @@ class UploadPrecheckQueryServiceTest {
     }
 
     @Test
-    void 장애로_읽기나_점검에_실패하면_점검_불가이고_넘어갈_수_있다() {
+    void 장애로_읽기나_점검에_실패하면_점검_불가이고_확인하기_전에는_넘어갈_수_없다() {
         version(1, 101, "RELIEF_APPLICATION", "FAILED", PDF);
         readFailed(101, JobError.READ_ERROR);
         version(2, 102, "INCIDENT_CONFIRMATION", "FAILED", PDF);
@@ -179,12 +209,22 @@ class UploadPrecheckQueryServiceTest {
 
         assertThat(report.evidences()).allSatisfy(item -> {
             assertThat(item.status()).isEqualTo(PrecheckStatus.UNAVAILABLE);
-            assertThat(item.canProceed()).isTrue();
             assertThat(item.notices()).extracting(PrecheckMessage::code).containsExactly(PrecheckNotice.AUTO_CHECK_UNAVAILABLE.name());
             // 내부 오류 내용은 고객에게 내보내지 않는다
             assertThat(item.notices().getFirst().message()).doesNotContain("내부 오류");
+            // 읽기 실패여도 고객이 직접 입력할 수 있게 칸은 비어 있는 채로 준다
+            assertThat(item.fields()).isNotEmpty().extracting(ConfirmationField::value).containsOnlyNulls();
         });
-        assertThat(report.canProceed()).isTrue();
+    }
+
+    @Test
+    void 점검_불가인_서류도_고객이_확인하면_넘어갈_수_있다() {
+        version(1, 101, "RELIEF_APPLICATION", "FAILED", PDF);
+        readFailed(101, JobError.READ_ERROR);
+
+        assertThat(service.read(CUSTOMER, INCIDENT).evidences().getFirst().canProceed()).isFalse();
+        confirmed(101);
+        assertThat(service.read(CUSTOMER, INCIDENT).evidences().getFirst().canProceed()).isTrue();
     }
 
     @Test
@@ -194,38 +234,104 @@ class UploadPrecheckQueryServiceTest {
                 List.of(new PrecheckMessage(PrecheckNotice.NAME_MISMATCH.name(), "이름이 다릅니다"))));
         version(2, 102, "INCIDENT_CONFIRMATION", "DONE", PDF);
         precheckDone(102, new PrecheckVerdict(PrecheckStatus.BLOCKED,
-                List.of(new PrecheckMessage(PrecheckReason.MISSING_FIELDS.name(), "사건번호를 읽지 못했습니다")), List.of()));
+                List.of(new PrecheckMessage(PrecheckReason.WRONG_DOCUMENT.name(), "다른 서류로 보입니다")), List.of()));
 
         UploadPrecheckReport report = service.read(CUSTOMER, INCIDENT);
 
         Item passed = report.evidences().get(0);
         assertThat(passed.status()).isEqualTo(PrecheckStatus.PASSED);
-        assertThat(passed.canProceed()).isTrue();
         assertThat(passed.notices()).containsExactly(new PrecheckMessage("NAME_MISMATCH", "이름이 다릅니다"));
         Item blocked = report.evidences().get(1);
         assertThat(blocked.status()).isEqualTo(PrecheckStatus.BLOCKED);
         assertThat(blocked.canProceed()).isFalse();
-        assertThat(blocked.reasons()).containsExactly(new PrecheckMessage("MISSING_FIELDS", "사건번호를 읽지 못했습니다"));
+        assertThat(blocked.reasons()).containsExactly(new PrecheckMessage("WRONG_DOCUMENT", "다른 서류로 보입니다"));
         assertThat(report.canProceed()).isFalse();
     }
 
     @Test
-    void 대상_서류가_모두_갈_수_있을_때만_다음_버튼이_켜진다() {
+    void 통과해도_고객이_확인하기_전에는_서류별로도_전체로도_넘어갈_수_없다() {
+        version(1, 101, "RELIEF_APPLICATION", "DONE", PDF);
+        precheckDone(101, new PrecheckVerdict(PrecheckStatus.PASSED, List.of(), List.of()));
+
+        UploadPrecheckReport report = service.read(CUSTOMER, INCIDENT);
+
+        assertThat(report.evidences().getFirst().status()).isEqualTo(PrecheckStatus.PASSED);
+        assertThat(report.evidences().getFirst().confirmation()).isNull();
+        assertThat(report.evidences().getFirst().canProceed()).isFalse();
+        assertThat(report.canProceed()).isFalse();
+    }
+
+    @Test
+    void 확인했어도_점검이_막았으면_넘어갈_수_없고_점검_중이면_넘어갈_수_있다() {
+        version(1, 101, "RELIEF_APPLICATION", "DONE", PDF);
+        precheckDone(101, new PrecheckVerdict(PrecheckStatus.BLOCKED,
+                List.of(new PrecheckMessage(PrecheckReason.WRONG_DOCUMENT.name(), "다른 서류로 보입니다")), List.of()));
+        confirmed(101);
+        version(2, 102, "INCIDENT_CONFIRMATION", "PENDING", PDF);
+
+        assertThat(service.read(CUSTOMER, INCIDENT).evidences()).extracting(Item::canProceed).containsExactly(false, false);
+        confirmed(102);
+        UploadPrecheckReport report = service.read(CUSTOMER, INCIDENT);
+
+        assertThat(report.evidences()).extracting(Item::status).containsExactly(PrecheckStatus.BLOCKED, PrecheckStatus.CHECKING);
+        // 점검이 끝나지 않았어도 확인했으면 넘어간다. 나중에 다른 서류로 끝나면 위처럼 막힌다.
+        assertThat(report.evidences()).extracting(Item::canProceed).containsExactly(false, true);
+    }
+
+    @Test
+    void 필수_서류_세_종류가_모두_있고_모두_확인했을_때만_다음_버튼이_켜진다() {
         assertThat(service.read(CUSTOMER, INCIDENT).canProceed()).isFalse();
 
         version(1, 101, "RELIEF_APPLICATION", "DONE", PDF);
         precheckDone(101, new PrecheckVerdict(PrecheckStatus.PASSED, List.of(), List.of()));
-        assertThat(service.read(CUSTOMER, INCIDENT).canProceed()).isTrue();
+        confirmed(101);
+        version(2, 102, "INCIDENT_CONFIRMATION", "DONE", PDF);
+        precheckDone(102, new PrecheckVerdict(PrecheckStatus.PASSED, List.of(), List.of()));
+        confirmed(102);
+        // 신분증 종류가 아예 없다
+        assertThat(service.read(CUSTOMER, INCIDENT).canProceed()).isFalse();
 
-        version(2, 102, "INCIDENT_CONFIRMATION", "PENDING", PDF);
+        version(3, 103, "ID_CARD", "DONE", PDF);
+        precheckDone(103, new PrecheckVerdict(PrecheckStatus.PASSED, List.of(), List.of()));
+        assertThat(service.read(CUSTOMER, INCIDENT).canProceed()).isFalse();
+
+        confirmed(103);
+        UploadPrecheckReport report = service.read(CUSTOMER, INCIDENT);
+        assertThat(report.canProceed()).isTrue();
+        assertThat(report.evidences()).allSatisfy(item -> assertThat(item.canProceed()).isTrue());
+        assertThat(report.evidences().getFirst().confirmation().fields()).extracting(CustomerConfirmation.Field::value).containsExactly("홍길순");
+    }
+
+    @Test
+    void 필수_서류가_없으면_갈_수_없다() {
+        version(4, 104, "EVIDENCE", "DONE", PDF);
+
+        assertThat(service.read(CUSTOMER, INCIDENT).evidences()).isEmpty();
         assertThat(service.read(CUSTOMER, INCIDENT).canProceed()).isFalse();
     }
 
     @Test
-    void 대상_서류가_없으면_갈_수_없다() {
+    void 읽은_줄에서_칸_값을_계산해_주고_못_읽은_칸은_null이다() {
         version(3, 103, "ID_CARD", "DONE", PDF);
+        var lines = List.of(new ReadLine(1, new Bbox(0.17, 0.34, 0.10, 0.05), "김우리"),
+                new ReadLine(1, new Bbox(0.17, 0.41, 0.24, 0.05), "900512-2123456"));
+        when(latest.getFirst().getExtractedChunks()).thenReturn(ChunkJson.extracted(new ReadResult(lines, "PDF_TEXT", 0)));
 
-        assertThat(service.read(CUSTOMER, INCIDENT).evidences()).isEmpty();
-        assertThat(service.read(CUSTOMER, INCIDENT).canProceed()).isFalse();
+        var fields = service.read(CUSTOMER, INCIDENT).evidences().getFirst().fields();
+
+        assertThat(fields).extracting(ConfirmationField::key, ConfirmationField::value)
+                .containsExactly(tuple("name", "김우리"), tuple("birthDate", "1990-05-12"), tuple("issueDate", null));
+    }
+
+    @Test
+    void 동의가_없어도_칸_구조는_주지만_확인할_수_없는_상태다() {
+        when(consents.existsByIncident_IdAndConsentType(INCIDENT, ConsentType.EXTERNAL_AI.name())).thenReturn(false);
+        version(3, 103, "ID_CARD", "PENDING", PDF);
+        confirmed(103);
+
+        Item item = service.read(CUSTOMER, INCIDENT).evidences().getFirst();
+
+        assertThat(item.status()).isEqualTo(PrecheckStatus.NOT_CONSENTED);
+        assertThat(item.canProceed()).isFalse();
     }
 }

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { analysisHref, analysisScreens, type AnalysisScreen } from "../../analysis-routes";
-import { documentTypeLabel, employeeRequest, errorState, getEmployeeIncident, getIncidentAnalysis, jobTypeLabel, type IncidentAnalysis } from "../../employee-service";
+import { documentTypeLabel, employeeRequest, type CustomerConfirmation, errorState, getEmployeeIncident, getIncidentAnalysis, jobTypeLabel, type IncidentAnalysis } from "../../employee-service";
 import styles from "../../page.module.css";
 import { ActionLink, InfoCard, WorkspaceTitle } from "../workspace";
 import work from "../workspace.module.css";
@@ -12,7 +12,7 @@ import { DiscrepancyList, SummarySentences, TimelineList } from "./analysis-find
 import css from "./review.module.css";
 
 export type ReviewData = {
-  evidenceFiles: { evidenceFileId: number; documentType: string | null; classificationSource: string | null; evidenceVersionId: number; fileName: string; mimeType: string }[];
+  evidenceFiles: { evidenceFileId: number; documentType: string | null; classificationSource: string | null; evidenceVersionId: number; fileName: string; mimeType: string; customerConfirmation: CustomerConfirmation | null }[];
   classifications: { evidenceFileId: number; suggestedType: string; reason: string | null; decided: boolean }[];
 };
 export const jobLabels: Record<string, string> = { QUEUED: "대기", RUNNING: "분석 중", DONE: "완료", FAILED: "실패" };

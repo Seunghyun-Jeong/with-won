@@ -1,6 +1,7 @@
 package com.withwon.employee.review.service;
 
 import com.withwon.domain.ai.AiEvidenceRepository;
+import com.withwon.domain.evidence.DocumentType;
 import com.withwon.domain.evidence.EvidenceFile;
 import com.withwon.domain.evidence.EvidenceVersion;
 import com.withwon.domain.incident.EmployeeIncidentAccessService;
@@ -10,9 +11,12 @@ import com.withwon.domain.transaction.OutgoingTransactionProjection;
 import com.withwon.domain.transaction.TransactionRepository;
 import com.withwon.employee.review.controller.ReviewDataResponse;
 import com.withwon.employee.transaction.controller.ConfirmedTransactionResponse;
+import com.withwon.integration.ai.dto.CustomerConfirmation;
 import com.withwon.integration.ai.service.AnalysisQueryService;
 import com.withwon.integration.ai.service.AnalysisQueryService.Classified;
 import com.withwon.integration.ai.service.AnalysisQueryService.DocChecked;
+import com.withwon.integration.ai.service.ConfirmationFields;
+import com.withwon.integration.ai.service.UploadPrecheckService;
 import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.List;
@@ -59,7 +63,7 @@ public class ReviewDataService {
         return new ReviewDataResponse(
                 latest.stream().map(v -> new ReviewDataResponse.EvidenceFileItem(v.getEvidenceFile().getId(),
                         v.getEvidenceFile().getDocumentType(), v.getEvidenceFile().getClassificationSource(), v.getId(),
-                        v.getOriginalName(), v.getMimeType())).toList(),
+                        v.getOriginalName(), v.getMimeType(), customerConfirmation(v))).toList(),
                 latest.stream().filter(v -> classified.containsKey(v.getId())).map(v -> {
                     Classified c = classified.get(v.getId());
                     return new ReviewDataResponse.Classification(v.getEvidenceFile().getId(), v.getId(), c.version().getId(),
@@ -68,6 +72,24 @@ public class ReviewDataService {
                                     .equals(v.getEvidenceFile().getClassificationSource()));
                 }).toList(),
                 documentChecks(incidentId, latest), List.of(), List.of(), null);
+    }
+
+    /**
+     * 고객이 확인한 값에 서류 원본에서 읽은 값(ocrValue)을 붙인다. OCR 값은 저장하지 않고 extracted_chunks로 다시 계산한다.
+     * 확인한 뒤 담당자가 종류를 확인 대상이 아닌 것으로 고쳤으면 계산할 칸이 없어 ocrValue는 null이다.
+     */
+    private static ReviewDataResponse.CustomerConfirmation customerConfirmation(EvidenceVersion version) {
+        CustomerConfirmation confirmation = CustomerConfirmation.fromJson(version.getCustomerConfirmation());
+        if (confirmation == null) {
+            return null;
+        }
+        String type = version.getEvidenceFile().getDocumentType();
+        Map<String, String> ocr = new HashMap<>();
+        if (UploadPrecheckService.isTarget(type)) {
+            ConfirmationFields.of(DocumentType.valueOf(type), version.getExtractedChunks()).forEach(f -> ocr.put(f.key(), f.value()));
+        }
+        return new ReviewDataResponse.CustomerConfirmation(confirmation.confirmedAt(), confirmation.fields().stream()
+                .map(f -> new ReviewDataResponse.ConfirmedField(f.key(), f.label(), f.value(), f.edited(), ocr.get(f.key()))).toList());
     }
 
     private ReviewDataResponse transactionSection(Incident incident, Long incidentId) {

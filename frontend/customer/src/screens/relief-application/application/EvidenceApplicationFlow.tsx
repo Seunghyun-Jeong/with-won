@@ -8,6 +8,7 @@ import type { ApplicationApplicant } from '@/customerProfile'
 import { useNavigation } from '@/navigation'
 import { CustomerEvidencePreview } from '../cases/CustomerCaseDocuments'
 import { ApplicationStepLayout, applicationButton } from './ApplicationStepLayout'
+import { BlockedNotice, blockedDocuments, DocumentConfirmations, documentsConfirmed, documentsPendingNotice, usePrecheck } from './DocumentConfirmation'
 import { documentRowLayout, secondaryButton } from './DocumentAttachments'
 import { ReviewedPdfActions } from './DocumentSubmissionFlow'
 import { evidenceCompensationRows, evidenceNarrative, evidenceOccurrenceDate, evidencePacket, evidenceTotalSteps,
@@ -63,6 +64,7 @@ export function EvidenceApplicationFlow({ draft, applicant, api, update, save, o
   const [error, setError] = useState('')
   const [documentIssues, setDocumentIssues] = useState<EvidenceDocumentIssue[]>([])
   const [reload, setReload] = useState(0)
+  const [precheck, setPrecheck] = usePrecheck(api, incidentId, files?.map(({ evidenceFileId }) => evidenceFileId).join(',') ?? '')
   const action = useRef(false)
   const errorFeedback = useRef<HTMLDivElement>(null)
   const documentFeedback = useRef<HTMLDivElement>(null)
@@ -155,16 +157,18 @@ export function EvidenceApplicationFlow({ draft, applicant, api, update, save, o
   }
 
   function openSubmission() {
-    if (!documentsReady) return
+    if (!documentsReady || !confirmed) return
     setError('')
     setDocumentIssues([])
     update({ step: evidenceReviewStep })
   }
 
   const documentsReady = Boolean(files && evidenceSourceKey(files))
+  const confirmed = documentsConfirmed(precheck)
+  const blocked = blockedDocuments(precheck)
   const transfers = requestsRefund ? rows.map(({ transfer }) => transfer) : compensationTransfers
   const total = transfers.reduce((sum, item) => sum + item.amount, 0)
-  const canSubmit = reviewing && documentsReady && Boolean(consent)
+  const canSubmit = reviewing && documentsReady && confirmed && Boolean(consent)
   const title = reviewing ? '신청서와 첨부 서류를 제출해 주세요' : '제출할 서류를 첨부해 주세요'
   const previous = reviewing ? editFiles : () => update({ step: evidenceUploadStep - 1 })
 
@@ -249,6 +253,8 @@ export function EvidenceApplicationFlow({ draft, applicant, api, update, save, o
                     }
                   })}>삭제</button>}
               </div>
+              {blocked.filter(({ evidenceFileId }) => evidenceFileId === file.evidenceFileId)
+                .map((item) => <BlockedNotice key={item.evidenceFileId} blocked={item} className="basis-full" />)}
             </li>
           )
         })}
@@ -267,11 +273,13 @@ export function EvidenceApplicationFlow({ draft, applicant, api, update, save, o
           {uploading && files && !documentsReady && <p id="required-attachments" className={copy}>
             필수 서류 3가지를 첨부해 주세요.
           </p>}
+          {documentsReady && !confirmed && <p id="documents-unconfirmed" className={copy} role="status">{documentsPendingNotice}</p>}
           <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2.5">
             <button className={secondaryButton} type="button" disabled={disabled} onClick={() => void save()}>임시 저장</button>
-            <button className={applicationButton} type="button" disabled={disabled || (reviewing ? !canSubmit : !documentsReady)}
+            <button className={applicationButton} type="button" disabled={disabled || (reviewing ? !canSubmit : !documentsReady || !confirmed)}
               aria-describedby={reviewing && consent ? 'submission-consent'
-                : uploading && files && !documentsReady ? 'required-attachments' : undefined}
+                : uploading && files && !documentsReady ? 'required-attachments'
+                  : documentsReady && !confirmed ? 'documents-unconfirmed' : undefined}
               onClick={reviewing ? submitDocuments : openSubmission}>
               {reviewing ? '동의하고 제출' : '제출'}
             </button>
@@ -306,8 +314,9 @@ export function EvidenceApplicationFlow({ draft, applicant, api, update, save, o
             {groups.map((group) => {
               const uploaded = files.filter((file) => belongsToGroup(file, group))
               const issues = documentIssues.filter(({ documentType }) => documentType === group.type)
-              const status = issues.length ? '확인 필요' : uploaded.length ? `첨부 ${uploaded.length}개` : group.required ? '필수' : '선택'
-              const statusClass = issues.length ? 'bg-[#fff1d2] text-[#8d321d]' : uploaded.length ? 'bg-[#e0f5ee] text-[#146450]'
+              const needsCheck = issues.length > 0 || blocked.some(({ documentType }) => documentType === group.type)
+              const status = needsCheck ? '확인 필요' : uploaded.length ? `첨부 ${uploaded.length}개` : group.required ? '필수' : '선택'
+              const statusClass = needsCheck ? 'bg-[#fff1d2] text-[#8d321d]' : uploaded.length ? 'bg-[#e0f5ee] text-[#146450]'
                 : group.required ? 'bg-[#fff1d2] text-[#7d5005]' : 'bg-[#f4f7fa] text-[#586572]'
               return (
                 <div key={group.type} className="rounded-2xl border border-[#e0e8ef] bg-white">
@@ -330,6 +339,9 @@ export function EvidenceApplicationFlow({ draft, applicant, api, update, save, o
             })}
           </section>
         ) : !error && <p className={copy} role="status">첨부 파일을 불러오고 있어요.</p>}
+        {uploading && files && precheck && (
+          <DocumentConfirmations api={api} incidentId={incidentId} precheck={precheck} disabled={disabled} onChange={setPrecheck} skipBlocked />
+        )}
       </div>
     </ApplicationStepLayout>
   )

@@ -85,6 +85,12 @@ export type SupplementRequestSummary = {
   }[];
 };
 
+// 고객이 서류에서 읽은 값을 확인하며 고친 결과. 확인하지 않았으면 null이다. ocrValue는 서류에서 읽은 원래 값이다.
+export type CustomerConfirmation = {
+  confirmedAt: string;
+  fields: { key: string; label: string; value: string; edited: boolean; ocrValue: string | null }[];
+};
+
 export const conflictMessage = "다른 곳에서 사건이 바뀌었습니다. 다시 불러왔으니 확인 후 다시 저장해 주세요.";
 
 export type IncidentInclude = "NOTES" | "APPLICATION_VERSIONS" | "SUPPLEMENTS" | "DECISIONS" | "REPORTS";

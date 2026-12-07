@@ -11,15 +11,14 @@ import org.junit.jupiter.api.Test;
 class PrecheckStatusTest {
 
     @Test
-    void 통과와_점검_불가만_다음으로_갈_수_있다() {
+    void 점검이_막지_않는_상태는_통과_점검_중_점검_불가다() {
         List<PrecheckStatus> proceed = Arrays.stream(PrecheckStatus.values()).filter(PrecheckStatus::canProceed).toList();
 
-        assertThat(proceed).containsExactlyInAnyOrder(PrecheckStatus.PASSED, PrecheckStatus.UNAVAILABLE);
+        assertThat(proceed).containsExactlyInAnyOrder(PrecheckStatus.PASSED, PrecheckStatus.CHECKING, PrecheckStatus.UNAVAILABLE);
     }
 
     @Test
-    void 점검_중_막힘_동의_없음은_갈_수_없다() {
-        assertThat(PrecheckStatus.CHECKING.canProceed()).isFalse();
+    void 막힘_동의_없음은_갈_수_없다() {
         assertThat(PrecheckStatus.BLOCKED.canProceed()).isFalse();
         assertThat(PrecheckStatus.NOT_CONSENTED.canProceed()).isFalse();
     }

@@ -21,6 +21,7 @@ import com.withwon.domain.transaction.TransactionReviewProjection;
 import com.withwon.domain.customer.Customer;
 import com.withwon.employee.review.controller.ReviewDataResponse;
 import com.withwon.integration.ai.dto.ClassifySuggestion;
+import com.withwon.integration.ai.dto.CustomerConfirmation;
 import com.withwon.integration.ai.dto.DocumentCheck;
 import com.withwon.integration.ai.service.AnalysisQueryService;
 import com.withwon.integration.ai.service.AnalysisQueryService.Classified;
@@ -79,14 +80,40 @@ class ReviewDataServiceTest {
         ReviewDataResponse response = service.get(7L, INCIDENT, "EVIDENCE");
 
         assertThat(response.evidenceFiles()).containsExactly(
-                new ReviewDataResponse.EvidenceFileItem(5, "EVIDENCE", "CUSTOMER", 11, "n.pdf", "application/pdf"),
-                new ReviewDataResponse.EvidenceFileItem(6, "INCIDENT_CONFIRMATION", "EMPLOYEE", 12, "n.pdf", "application/pdf"),
-                new ReviewDataResponse.EvidenceFileItem(7, "RELIEF_APPLICATION", "CUSTOMER", 13, "n.pdf", "application/pdf"));
+                new ReviewDataResponse.EvidenceFileItem(5, "EVIDENCE", "CUSTOMER", 11, "n.pdf", "application/pdf", null),
+                new ReviewDataResponse.EvidenceFileItem(6, "INCIDENT_CONFIRMATION", "EMPLOYEE", 12, "n.pdf", "application/pdf", null),
+                new ReviewDataResponse.EvidenceFileItem(7, "RELIEF_APPLICATION", "CUSTOMER", 13, "n.pdf", "application/pdf", null));
         assertThat(response.evidenceFiles()).extracting(ReviewDataResponse.EvidenceFileItem::fileName,
                 ReviewDataResponse.EvidenceFileItem::mimeType).containsOnly(org.assertj.core.groups.Tuple.tuple("n.pdf", "application/pdf"));
         assertThat(response.classifications()).containsExactly(
                 new ReviewDataResponse.Classification(5, 11, 21, "INCIDENT_CONFIRMATION", "제목이 확인원이다", "VERIFIED", evidence, false),
                 new ReviewDataResponse.Classification(6, 12, 22, "INCIDENT_CONFIRMATION", "제목이 확인원이다", "VERIFIED", "[]", true));
+    }
+
+    @Test
+    void 고객이_확인한_서류는_확인_내용에_서류_원본에서_읽은_값을_붙여_주고_확인하지_않은_서류는_null이다() {
+        EvidenceVersion idCard = latestVersion(8, 14, "ID_CARD", "CUSTOMER");
+        idCard.completeExtraction("{\"kind\":\"LINE\",\"reader\":\"PDF_TEXT\",\"fragments\":["
+                + "{\"seq\":1,\"page\":1,\"bbox\":{\"x\":0.17,\"y\":0.34,\"w\":0.1,\"h\":0.05},\"text\":\"김우리\"},"
+                + "{\"seq\":2,\"page\":1,\"bbox\":{\"x\":0.17,\"y\":0.41,\"w\":0.24,\"h\":0.05},\"text\":\"900512-2123456\"}]}", "{}");
+        LocalDateTime confirmedAt = LocalDateTime.of(2026, 12, 7, 10, 0);
+        idCard.confirmByCustomer(new CustomerConfirmation(confirmedAt, List.of(
+                new CustomerConfirmation.Field("name", "성명", "김우리", false),
+                new CustomerConfirmation.Field("birthDate", "생년월일", "1990-05-13", true),
+                new CustomerConfirmation.Field("issueDate", "발급일", "2015-03-02", true))).toJson());
+        EvidenceVersion unconfirmed = latestVersion(9, 15, "RELIEF_APPLICATION", "CUSTOMER");
+        when(evidences.findLatestVersions(INCIDENT)).thenReturn(List.of(idCard, unconfirmed));
+        when(queries.classifications(INCIDENT)).thenReturn(Map.of());
+
+        ReviewDataResponse response = service.get(7L, INCIDENT, "EVIDENCE");
+
+        assertThat(response.evidenceFiles().get(1).customerConfirmation()).isNull();
+        var confirmation = response.evidenceFiles().get(0).customerConfirmation();
+        assertThat(confirmation.confirmedAt()).isEqualTo(confirmedAt);
+        assertThat(confirmation.fields()).containsExactly(
+                new ReviewDataResponse.ConfirmedField("name", "성명", "김우리", false, "김우리"),
+                new ReviewDataResponse.ConfirmedField("birthDate", "생년월일", "1990-05-13", true, "1990-05-12"),
+                new ReviewDataResponse.ConfirmedField("issueDate", "발급일", "2015-03-02", true, null));
     }
 
     private static final String ISSUE_EVIDENCE = "[{\"evidenceVersionId\":10,\"seq\":3,\"quote\":\"빈 칸\",\"verified\":true}]";
