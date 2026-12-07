@@ -7,7 +7,7 @@ import { applicationTypes, procedureFor } from '@/customerApplication'
 import { useNavigation } from '@/navigation'
 import { NotFoundPage } from '@/screens/NotFoundPage'
 import { CaseDetailScreen } from './CaseDetailScreen'
-import { CustomerCaseForm, CustomerCaseMaterials, CustomerEvidenceScreen, isApplicationPdf } from './CustomerCaseDocuments'
+import { CustomerCaseForm, CustomerCaseMaterials, CustomerEvidenceScreen, SubmittedCompensationPdf, isApplicationPdf, isCompensationPdf } from './CustomerCaseDocuments'
 import { CaseFacts, HistoryButton, HistoryFacts, HistoryLayout, HistoryLink, HistoryNotice, historyCard, historyCopy, historySecondary } from './HistoryLayout'
 import { SubmissionHistoryScreen } from './SubmissionHistoryScreen'
 import { caseDate, type ReliefCase } from './caseHistory'
@@ -26,10 +26,9 @@ type CaseView = { page: 'materials' | 'requests' }
 const field = 'min-h-11 w-full rounded-xl border border-[#cfdfed] bg-white px-3 py-2 text-base focus:outline-2 focus:outline-[#126ac0]'
 const emptyActivities = {}
 
-export default function CustomerCasesScreen({ api, initialIncident, initialMaterials, onResume, busy }: {
+export default function CustomerCasesScreen({ api, initialIncident, onResume, busy }: {
   api: CustomerApi
   initialIncident?: number
-  initialMaterials?: boolean
   onResume: (id: number, followUp?: Procedure) => Promise<boolean>
   busy?: boolean
 }) {
@@ -38,7 +37,7 @@ export default function CustomerCasesScreen({ api, initialIncident, initialMater
   const [listError, setListError] = useState('')
   const [selected, setSelected] = useState(initialIncident)
   const [loaded, setLoaded] = useState<{ detail: ApiIncidentDetail; files: ApiEvidence[]; results: ApiOutcome[] }>()
-  const [path, setPath] = useState<CaseView[]>(initialMaterials && initialIncident ? [{ page: 'materials' }] : [])
+  const [path, setPath] = useState<CaseView[]>([])
   const [error, setError] = useState('')
   const [missingIncident, setMissingIncident] = useState<number>()
   const [message, setMessage] = useState('')
@@ -283,16 +282,19 @@ export default function CustomerCasesScreen({ api, initialIncident, initialMater
               results: outcomeProcedures,
               supplementSubmitted: Boolean(submittedRequest && item.request === 'review'),
               continueLabel: pendingProcedure ? `${procedureNames[pendingProcedure]} 이어서 준비하기` : '작성 이어가기',
-              documents: files.filter((file) => isApplicationPdf(file) && file.mimeType === 'application/pdf').map((file) => (
-                <section key={file.evidenceFileId} aria-label={`${evidenceTitle(file)} PDF`} className={`${historyCard} space-y-2`}>
-                  <h3 className="text-sm font-bold text-[#203b57]">{evidenceTitle(file)} PDF</h3>
-                  {file.documentType === 'RELIEF_APPLICATION' && file.originalName && <p className={historyCopy}>{file.originalName}</p>}
-                  <div className="grid grid-cols-2 gap-2">
-                    <button type="button" className={historySecondary} onClick={() => showEvidence(file)}>PDF 읽기</button>
-                    <button type="button" className={historySecondary} disabled={working} onClick={() => void download(detail, file)}>PDF 다운로드</button>
-                  </div>
-                </section>
-              )),
+              documents: <>
+                {files.filter((file) => isApplicationPdf(file) && !isCompensationPdf(file) && file.mimeType === 'application/pdf').map((file) => (
+                  <section key={file.evidenceFileId} aria-label={`${evidenceTitle(file)} PDF`} className={`${historyCard} space-y-2`}>
+                    <h3 className="text-sm font-bold text-[#203b57]">{evidenceTitle(file)} PDF</h3>
+                    {file.documentType === 'RELIEF_APPLICATION' && file.originalName && <p className={historyCopy}>{file.originalName}</p>}
+                    <div className="grid grid-cols-2 gap-2">
+                      <button type="button" className={historySecondary} onClick={() => showEvidence(file)}>PDF 읽기</button>
+                      <button type="button" className={historySecondary} disabled={working} onClick={() => void download(detail, file)}>PDF 다운로드</button>
+                    </div>
+                  </section>
+                ))}
+                <SubmittedCompensationPdf key={detail.incidentId} api={api} detail={detail} file={files.find(isCompensationPdf)} />
+              </>,
             }}
             supplementSection={<>
               {feedback}

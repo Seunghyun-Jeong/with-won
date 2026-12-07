@@ -1,4 +1,5 @@
 import { selectedTransactions, steps, type Draft, type Procedure, type Transaction } from '@/application'
+import type { ApplicationApplicant } from '@/customerProfile'
 import type { ApiEvidence, ApplicationConfig, DraftRequest, EvidenceApplication, EvidenceTransfer, ReliefForm } from '@/customerApi'
 import { awarenessDateLabel, awarenessTimeLabel } from './applicationDates'
 import { documentNames, type SnapshotSection, type TestPackage } from './submissionDocuments'
@@ -166,7 +167,7 @@ export function submittedEvidencePacket(form: ReliefForm | undefined, submittedA
   }, details?.unauthorizedTransferConfirmed, [], submittedAt)
 }
 
-export function evidenceDraftRequest(draft: Draft, config: ApplicationConfig): DraftRequest {
+export function evidenceDraftRequest(draft: Draft, config: ApplicationConfig, applicant: ApplicationApplicant): DraftRequest {
   if (!draft.remote) throw new Error('서버 신청 정보를 다시 열어 주세요.')
   const { remote, ...customerDraft } = draft
   const data = draft.extractedApplication
@@ -179,7 +180,14 @@ export function evidenceDraftRequest(draft: Draft, config: ApplicationConfig): D
   const refund = evidenceRefundAccount(draft)
   const police = data?.police
   const form: ReliefForm = {
-    applicant: relief ? { name: relief.name, birthDate: relief.birth, address: relief.address, phone: relief.mobile, email: relief.email } : undefined,
+    applicant: {
+      name: applicant.name || relief?.name || '',
+      birthDate: applicant.birthDate || relief?.birth || undefined,
+      address: applicant.address || relief?.address,
+      phone: applicant.phone || relief?.mobile,
+      email: applicant.email || relief?.email,
+      telephone: applicant.telephone || undefined,
+    },
     victimAccountTransfers: scoped.map(({ transaction, transfer }) => ({
       financialInstitution: relief?.debitBank || '우리은행', branch: relief?.branch ?? '', assetType: '원화',
       accountInfo: transaction.account, holderName: relief?.name ?? '', transferredAt: transfer.at || undefined, amount: transfer.amount,

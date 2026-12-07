@@ -47,8 +47,8 @@ type PdfReviewInput = { procedure: Procedure; packet: PackageSnapshot; signature
 type PdfReview = { packages: TestPackages; files: ReviewedPdfs }
 type PdfReviewState = { input: string; attempt: number } & ({ review: PdfReview } | { error: string })
 
-export function ReviewedPdfActions({ procedure, file, loadFile }: {
-  procedure: Procedure; file?: Blob; loadFile?: () => Promise<Blob>
+export function ReviewedPdfActions({ procedure, file, loadFile, previewOnly = false }: {
+  procedure: Procedure; file?: Blob; loadFile?: () => Promise<Blob>; previewOnly?: boolean
 }) {
   const title = documentNames[procedure]
   const [generated, setGenerated] = useState<Blob>()
@@ -94,22 +94,22 @@ export function ReviewedPdfActions({ procedure, file, loadFile }: {
                 {url ? <>
                   <iframe className="h-[min(70dvh,720px)] min-h-0 w-full rounded-lg border border-[#e0e8ef]"
                     title={`${title} PDF 미리보기`} src={url} />
-                  <a className="self-start text-sm font-semibold text-[#1264ad] underline" href={url}
-                    target="_blank" rel="noreferrer">새 탭에서 열기</a>
+                  {!previewOnly && <a className="self-start text-sm font-semibold text-[#1264ad] underline" href={url}
+                    target="_blank" rel="noreferrer">새 탭에서 열기</a>}
                 </> : error ? <div className="space-y-2">
                   <p className={mutedText} role="alert">{error}</p>
-                  <button type="button" className={secondaryButton} onClick={() => openPreview(true)}>PDF 다시 만들기</button>
+                  {!previewOnly && <button type="button" className={secondaryButton} onClick={() => openPreview(true)}>PDF 다시 만들기</button>}
                 </div> : <p className={mutedText} role="status">PDF 준비 중</p>}
               </Dialog.Content>
             </Dialog.Portal>
           )}
         </Dialog.Root>
-        {url ? (
+        {!previewOnly && (url ? (
           <a className={`${secondaryButton} inline-flex items-center`} href={url}
             download={`${title}.pdf`}>PDF 다운로드</a>
         ) : (
           <button type="button" className={secondaryButton} disabled>PDF 다운로드</button>
-        )}
+        ))}
       </div>
     </section>
   )

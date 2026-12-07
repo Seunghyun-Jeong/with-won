@@ -94,10 +94,10 @@ export function ApplicationCompleteScreen({
   onContinue,
   pendingCompensation = [],
   onBack,
-  onViewDocuments,
+  onFinish,
   onViewProgress,
   totalSteps = steps.length,
-}: SubmissionOptions & { submission: Submission; onBack: () => void; onViewDocuments?: () => void; onViewProgress?: () => void; totalSteps?: number }) {
+}: SubmissionOptions & { submission: Submission; onBack: () => void; onFinish?: () => void; onViewProgress?: () => void; totalSteps?: number }) {
   const { go } = useNavigation()
   const procedures = applicationProcedures.filter((procedure) => submission.summary?.procedures.includes(procedure))
 
@@ -121,9 +121,9 @@ export function ApplicationCompleteScreen({
           >
             신청 진행 현황 보기
           </button>
-          {onViewDocuments && (
-            <button type="button" className={`${secondaryButton} w-full`} onClick={onViewDocuments}>
-              신청서 및 제출 파일 확인
+          {onFinish && (
+            <button type="button" className={`${secondaryButton} w-full`} onClick={onFinish}>
+              완료하기
             </button>
           )}
         </div>
@@ -139,7 +139,7 @@ export function ApplicationCompleteScreen({
           ]} />
           <p className={mutedText}>제출한 서류와 피해 거래의 심사 진행 상황은 신청 진행 현황에서 확인할 수 있어요.</p>
         </section>
-        {!onViewDocuments && (
+        {!onFinish && (
           <>
             <SubmittedApplicationContent submission={submission} pendingCompensation={pendingCompensation} />
             <section aria-label="보완 자료" className="space-y-2 rounded-xl border border-[#e0e8ef] p-4">

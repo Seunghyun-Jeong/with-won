@@ -17,6 +17,27 @@ export function formTitle(detail: ApiIncidentDetail, form: ApiFormVersion) {
   return procedureFor(application?.applicationType ?? '') === 'compensation' ? '자율배상 신청서' : '피해구제 신청서'
 }
 
+export function isCompensationPdf(file: ApiEvidence) {
+  return file.mimeType === 'application/pdf' && /^책임분담신청서(?:와문진표)?-[0-9a-f]{16}\.pdf$/.test(file.originalName ?? '')
+}
+
+export function SubmittedCompensationPdf({ api, detail, file }: { api: CustomerApi; detail: ApiIncidentDetail; file?: ApiEvidence }) {
+  const application = detail.applications.find(({ applicationType }) => applicationType === 'COMPENSATION')
+  const form = detail.applicationFormVersions
+    .filter(({ applicationId, versionType }) => applicationId === application?.applicationId &&
+      (versionType === 'SUBMITTED' || versionType === 'CONFIRMED'))
+    .sort((left, right) => right.versionNo - left.versionNo)[0]
+  const data = form && formInfo(form)
+  const packet = submittedEvidencePacket(data, caseTimestamp(detail.submittedAt))
+  const loadFile = packet ? async () => {
+    const { createApplicationPdf } = await import('../application/applicationPdf')
+    return createApplicationPdf('compensation', packet)
+  } : file ? () => api.download(detail.incidentId, file.evidenceFileId) : undefined
+
+  return loadFile && <ReviewedPdfActions key={form?.formVersionId ?? file?.evidenceFileId}
+    procedure="compensation" previewOnly loadFile={loadFile} />
+}
+
 export function CustomerCaseMaterials({ item, detail, files, onFile, onForm, onBack, onRequests, upload, feedback }: {
   item: ReliefCase
   detail: ApiIncidentDetail
