@@ -8,6 +8,7 @@ type ScreenLayoutProps = {
   largeTitle?: boolean
   variant?: 'home' | 'menu' | 'submission'
   onBack?: () => void
+  backDisabled?: boolean
   backIcon?: ReactNode
   headerAction?: ReactNode
   footer?: ReactNode
@@ -36,6 +37,7 @@ export function ScreenLayout({
   largeTitle,
   variant,
   onBack,
+  backDisabled,
   backIcon,
   headerAction,
   footer,
@@ -86,7 +88,8 @@ export function ScreenLayout({
               type="button"
               aria-label="이전 화면"
               onClick={onBack ?? back}
-              className={`absolute flex size-11 items-center justify-center rounded-xl focus-visible:ring-2 focus-visible:ring-blue-600 ${isSubmission ? 'left-[clamp(8px,3vw,13px)]' : 'left-2'}`}
+              disabled={backDisabled}
+              className={`absolute flex size-11 items-center justify-center rounded-xl focus-visible:ring-2 focus-visible:ring-blue-600 disabled:opacity-50 ${isSubmission ? 'left-[clamp(8px,3vw,13px)]' : 'left-2'}`}
             >
               {backIcon ?? <Icon name="back" size={21} />}
             </button>

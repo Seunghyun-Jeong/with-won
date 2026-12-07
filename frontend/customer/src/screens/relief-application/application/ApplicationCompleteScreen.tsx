@@ -1,4 +1,4 @@
-import { applicationProcedures, displayReceiptNumber, type Procedure, type Submission } from '@/application'
+import { applicationProcedures, displayReceiptNumber, steps, type Procedure, type Submission } from '@/application'
 import { useNavigation } from '@/navigation'
 import { submittedSupplementFiles, SupplementFiles } from '../supplement/CaseSupplementSection'
 import { ApplicationPdfActions } from './ApplicationPdfActions'
@@ -93,12 +93,14 @@ export function ApplicationCompleteScreen({
   pendingCompensation = [],
   onBack,
   onViewDocuments,
-}: SubmissionOptions & { submission: Submission; onBack: () => void; onViewDocuments?: () => void }) {
+  totalSteps = steps.length,
+}: SubmissionOptions & { submission: Submission; onBack: () => void; onViewDocuments?: () => void; totalSteps?: number }) {
   const { go } = useNavigation()
 
   return (
     <ApplicationStepLayout
-      step={11}
+      step={totalSteps}
+      totalSteps={totalSteps}
       title="신청이 완료됐어요"
       onBack={onBack}
       footer={

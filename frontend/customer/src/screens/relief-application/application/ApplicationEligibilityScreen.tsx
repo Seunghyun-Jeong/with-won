@@ -43,7 +43,7 @@ function EligibilityQuestion({
   )
 }
 
-export function ApplicationEligibilityScreen({ start }: { start: () => void }) {
+export function ApplicationEligibilityScreen({ start, totalSteps }: { start: () => void; totalSteps?: number }) {
   const { back } = useNavigation()
   const [paymentStop, setPaymentStop] = useState<Answer>()
   const [investment, setInvestment] = useState<Answer>()
@@ -69,6 +69,7 @@ export function ApplicationEligibilityScreen({ start }: { start: () => void }) {
   return (
     <ApplicationStepLayout
       step={1}
+      totalSteps={totalSteps}
       title="신청 자격을 먼저 확인할게요"
       footer={
         <button

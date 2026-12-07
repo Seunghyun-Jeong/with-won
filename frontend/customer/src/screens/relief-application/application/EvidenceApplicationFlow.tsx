@@ -8,7 +8,7 @@ import { compensationDateIssue } from './applicationDates'
 import { ApplicationStepLayout, applicationButton } from './ApplicationStepLayout'
 import { secondaryButton } from './DocumentAttachments'
 import { ReviewedPdfActions } from './ReviewedPdfActions'
-import { evidenceNarrative, evidencePacket, evidenceQuestionnaireStep, evidenceRefundAccount, evidenceReviewStep,
+import { evidenceApplicationSteps, evidenceNarrative, evidencePacket, evidenceQuestionnaireStep, evidenceRefundAccount, evidenceReviewStep,
   evidenceUploadStep, isGeneratedApplication, matchEvidenceTransactions, type EvidenceAnswer } from './evidenceApplication'
 import { questionnaireAnswers, questionnaireQuestions, type ReviewedPdfs, type TestPackage, type TestPackages } from './submissionDocuments'
 
@@ -39,7 +39,7 @@ export function EvidenceApplicationFlow({ draft, api, update, save, onSubmit, co
   consent?: string
   busy?: boolean
 }) {
-  const { back, setModal } = useNavigation()
+  const { setModal } = useNavigation()
   const incidentId = draft.remote!.incidentId
   const [files, setFiles] = useState<ApiEvidence[]>()
   const [review, setReview] = useState<Review>()
@@ -53,6 +53,7 @@ export function EvidenceApplicationFlow({ draft, api, update, save, onSubmit, co
   const answers = draft.evidenceQuestionnaire ?? {}
   const requestsCompensation = draft.procedures.includes('compensation')
   const requestsRefund = draft.procedures.includes('refund')
+  const steps = evidenceApplicationSteps(draft.procedures)
   const reviewing = draft.step === evidenceReviewStep && Boolean(source) && (!requestsCompensation || Boolean(review))
   const answering = draft.step === evidenceQuestionnaireStep && Boolean(source)
   const rows = matchEvidenceTransactions(draft)
@@ -179,9 +180,12 @@ export function EvidenceApplicationFlow({ draft, api, update, save, onSubmit, co
   }
 
   return (
-    <ApplicationStepLayout step={reviewing ? evidenceReviewStep : answering ? evidenceQuestionnaireStep : evidenceUploadStep}
+    <ApplicationStepLayout step={reviewing ? steps.review : answering ? steps.questionnaire : evidenceUploadStep}
+      totalSteps={steps.totalSteps}
       title={reviewing ? '신청 내용을 확인해 주세요' : answering ? '비대면 금융사고 문진표' : '신청에 필요한 서류를 올려 주세요'}
-      onBack={disabled ? undefined : reviewing && requestsCompensation ? editAnswers : reviewing || answering ? editFiles : back}
+      onBack={reviewing && requestsCompensation ? editAnswers : reviewing || answering ? editFiles
+        : () => update({ step: evidenceUploadStep - 1 })}
+      backDisabled={disabled}
       onExit={disabled ? undefined : () => setModal('exit')}
       footer={reviewing ? (
         <button className={applicationButton} type="button" disabled={disabled || !canSubmit}
