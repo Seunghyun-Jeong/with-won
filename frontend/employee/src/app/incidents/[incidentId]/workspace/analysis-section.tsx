@@ -1,21 +1,61 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { analysisHref } from "../../../analysis-routes";
-import { jobTypeLabel } from "../../../employee-service";
+import { errorState, getAiJob, jobTypeLabel } from "../../../employee-service";
 import { CheckedText } from "../../review-ui/checked-text";
+import { jobLabels } from "../../review-ui/live-analysis";
 import { caseSectionHref, type CaseSection } from "./case-sections";
+import { ReanalysisDialog } from "./reanalysis-dialog";
 import { TimelineSection } from "./timeline-section";
-import { PageTitle, shortWon, type CaseData } from "./workspace-shared";
+import { Message, PageTitle, shortWon, type CaseData } from "./workspace-shared";
 import css from "./case-workspace.module.css";
 import styles from "./analysis-section.module.css";
 
-export const reviewStatusLabels: Record<string, string> = { PENDING: "직원 검토 전", APPROVED: "직원 승인", DISMISSED: "직원 무시" };
-
 type CheckLine = { text: string; to: CaseSection; toLabel: string };
+
+const pollMs = 3000;
+
+// 팝업에서 요청한 재분석 작업이 끝날 때까지 상태를 확인하고, 끝나면 분석 결과를 다시 읽는다.
+function useWatchedJob(jobId: number | undefined, onFinished: () => void) {
+  const router = useRouter();
+  const [status, setStatus] = useState<{ jobId: number; text: string; error: boolean }>();
+
+  useEffect(() => {
+    if (jobId === undefined) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = () => {
+      getAiJob(jobId, controller.signal).then((job) => {
+        const failed = job.jobStatus === "FAILED";
+        setStatus({ jobId, error: failed,
+          text: `AI 재분석 ${jobLabels[job.jobStatus] ?? job.jobStatus}${failed && job.failureReason ? ` · ${job.failureReason}` : ""}` });
+        if (job.jobStatus === "QUEUED" || job.jobStatus === "RUNNING") timer = setTimeout(poll, pollMs);
+        else onFinished();
+      }).catch((problem: unknown) => {
+        if (controller.signal.aborted) return;
+        if (errorState(problem) === "session") router.replace("/incidents/status?state=session");
+        else setStatus({ jobId, text: "재분석 진행 상태를 확인하지 못했습니다. 화면을 새로 열어 주세요.", error: true });
+      });
+    };
+    poll();
+    return () => { controller.abort(); clearTimeout(timer); };
+    // onFinished는 렌더마다 새로 만들어진다. 같은 작업을 다시 조회하지 않게 jobId만 기준으로 한다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jobId, router]);
+
+  // 이전 작업의 상태 문구가 새 작업에 잠깐 보이지 않게 지금 지켜보는 작업 것만 돌려준다.
+  return status?.jobId === jobId ? status : undefined;
+}
 
 export function AnalysisSection({ data }: { data: CaseData }) {
   const { incidentId, summary, analysis, documents, analysisError } = data;
+  const [reanalysisOpen, setReanalysisOpen] = useState(false);
+  const [watchedJob, setWatchedJob] = useState<number>();
+  const jobStatus = useWatchedJob(watchedJob, data.reload);
+  const pendingChanges = analysis?.changes.length ?? 0;
   const damage = summary.damageSummary;
   const version = summary.analysisSummary;
   const sentences = analysis?.summary?.data.sentences ?? [];
@@ -33,7 +73,13 @@ export function AnalysisSection({ data }: { data: CaseData }) {
   ] : [];
 
   return <div className={styles.page}>
-    <PageTitle title="AI 사건 분석 종합" description="사건의 핵심 내용과 확인할 근거를 한눈에 살펴보세요." />
+    <PageTitle title="AI 사건 분석 종합" description="사건의 핵심 내용과 확인할 근거를 한눈에 살펴보세요."
+      action={summary.permissions.canEdit && <div className={css.actions}>
+        {/* 재분석 결과는 바로 반영되지 않고 변경안으로 쌓인다. 검토할 변경안이 있을 때만 이동 버튼을 보인다. */}
+        {pendingChanges > 0 && <Link href={analysisHref(incidentId, "approval")} className={css.outline}>변경안 검토 ({pendingChanges})</Link>}
+        <button type="button" className={css.primary} onClick={() => setReanalysisOpen(true)}>AI 재분석</button>
+      </div>} />
+    {jobStatus && <Message message={jobStatus} />}
 
     <section className={styles.metrics} aria-label="사건 규모">
       <div><span>신고 피해액</span><strong>{damage ? shortWon(damage.claimedAmount) : "—"}</strong></div>
@@ -80,13 +126,10 @@ export function AnalysisSection({ data }: { data: CaseData }) {
 
     <TimelineSection data={data} />
 
-    <div className={css.footerBar}>
-      <span>{version ? `AI 분석 버전 ${version.versionNo} · ${reviewStatusLabels[version.reviewStatus] ?? version.reviewStatus}` : "AI 분석 결과 없음"}</span>
-      {summary.permissions.canEdit && <div className={css.actions}>
-        <Link href={analysisHref(incidentId, "reanalysis")} className={css.secondary}>AI 재분석</Link>
-        <Link href={analysisHref(incidentId, "approval")} className={css.primary}>
-          변경안 검토{analysis && analysis.changes.length > 0 ? ` (${analysis.changes.length})` : ""}</Link>
-      </div>}
-    </div>
+    {reanalysisOpen && <ReanalysisDialog data={data} onClose={() => setReanalysisOpen(false)} onRequested={(jobId) => {
+      setReanalysisOpen(false);
+      setWatchedJob(jobId);
+      data.reload();
+    }} />}
   </div>;
 }

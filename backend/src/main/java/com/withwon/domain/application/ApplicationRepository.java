@@ -37,6 +37,28 @@ public interface ApplicationRepository extends JpaRepository<Application, Long> 
             """, nativeQuery = true)
     List<Long> findRefundsDueForFssDecision(@Param("seconds") long seconds);
 
+    /**
+     * 모의 금융감독원 결정은 받았지만 확정 피해 계좌의 환급액이 빠진 기존 건. 제출 즉시 저장 로직 도입 전 데이터도
+     * 스케줄러가 보정할 수 있게 계좌별 결과가 하나라도 없는 환급 신청을 찾는다.
+     */
+    @Query(value = """
+            SELECT DISTINCT a.id FROM applications a
+            WHERE a.application_type = 'REFUND'
+              AND a.status IN ('REFUND_CONFIRMED', 'BRANCH_PAID', 'REFUNDED')
+              AND EXISTS (
+                    SELECT 1
+                    FROM incident_transactions it
+                    JOIN transactions t ON t.id = it.transaction_id
+                    WHERE it.incident_id = a.incident_id
+                      AND it.review_status = 'CONFIRMED'
+                      AND NOT EXISTS (
+                            SELECT 1 FROM refund_result_records r
+                            WHERE r.incident_id = a.incident_id
+                              AND r.fraud_bank_code = t.counterparty_bank
+                              AND r.fraud_account_number = t.counterparty_account))
+            """, nativeQuery = true)
+    List<Long> findRefundsMissingDecisionAmounts();
+
     /** 영업점 통지 뒤 seconds초가 지난 환급 신청. 통지는 상태 변경 없이 별도 이력으로 남긴다. */
     @Query(value = """
             SELECT a.id FROM applications a
@@ -47,4 +69,22 @@ public interface ApplicationRepository extends JpaRepository<Application, Long> 
                   <= NOW(6) - INTERVAL :seconds SECOND
             """, nativeQuery = true)
     List<Long> findRefundsDueForBranchPayment(@Param("seconds") long seconds);
+
+    /**
+     * 영업점 지급 통지(APPROVED → PAYOUT_PENDING) 뒤 seconds초가 지났고 아직 지급 완료를 받지 않은 자율배상 신청.
+     * 통지 이력이 없는 옛 데이터는 최근 결정 시각을 대신 써서 영원히 대기하지 않게 한다.
+     */
+    @Query(value = """
+            SELECT a.id FROM applications a
+            WHERE a.application_type = 'COMPENSATION'
+              AND a.status = 'PAYOUT_PENDING'
+              AND NOT EXISTS (SELECT 1 FROM status_history p
+                              WHERE p.application_id = a.id AND p.event_type = 'COMPENSATION_BRANCH_PAID')
+              AND COALESCE(
+                    (SELECT MAX(h.created_at) FROM status_history h
+                     WHERE h.application_id = a.id AND h.event_type = 'APPLICATION_STATUS' AND h.to_status = 'PAYOUT_PENDING'),
+                    (SELECT MAX(d.created_at) FROM decisions d WHERE d.application_id = a.id))
+                  <= NOW(6) - INTERVAL :seconds SECOND
+            """, nativeQuery = true)
+    List<Long> findCompensationsDueForBranchPayment(@Param("seconds") long seconds);
 }

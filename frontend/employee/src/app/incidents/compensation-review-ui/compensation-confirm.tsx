@@ -224,10 +224,10 @@ export function CompensationConfirm({ incidentId }: { incidentId: string }) {
     try {
       if (application.status === "APPROVED") {
         await queueCompensationPayout(application.applicationId, incident.version);
-        setMessage("배상 대기로 변경했습니다.");
+        setMessage("영업점에 지급을 통지했습니다. 지급 결과를 기다립니다.");
       } else if (application.status === "PAYOUT_PENDING") {
         await completeCompensationPayout(application.applicationId, incident.version);
-        setMessage("모의 입금을 완료했습니다.");
+        setMessage("자율배상 절차를 종료했습니다.");
       }
       reload();
     } catch (error) {
@@ -374,7 +374,7 @@ export function CompensationConfirm({ incidentId }: { incidentId: string }) {
         <span className={css.count}>{publicReason.length} / {maxReasonLength}</span>
       </label>
       {reviewing ? <div className={css.confirmBox}>
-        <p>{decisionType === "APPROVE" ? "승인 뒤 배상 대기와 모의 입금을 순서대로 진행합니다." : "반려 결정이 기록되면 자율배상 절차가 종료됩니다."}</p>
+        <p>{decisionType === "APPROVE" ? "승인 뒤 영업점 지급 통지, 지급 완료 수신, 절차 종료 순서로 진행합니다." : "반려 결정이 기록되면 자율배상 절차가 종료됩니다."}</p>
         <p>결정 유형: {decisionLabels[decisionType]}</p>
         {decisionType === "APPROVE" && calculation && <p>배상액: {formatWon(calculation.compensationAmount)}</p>}
         <p>판단 사유: {reason}</p>
@@ -399,7 +399,7 @@ export function CompensationConfirm({ incidentId }: { incidentId: string }) {
       {(application.status === "APPROVED" || application.status === "PAYOUT_PENDING") &&
         <div className={styles.actions}>
           <button className={styles.primary} type="button" disabled={busy} onClick={advancePayout}>
-            {working === "payout" ? "처리하는 중" : application.status === "APPROVED" ? "배상 대기 등록" : "모의 지급 실행"}
+            {working === "payout" ? "처리하는 중" : application.status === "APPROVED" ? "영업점에 통지 보내기" : "절차 종료"}
           </button>
         </div>}
     </section>}

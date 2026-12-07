@@ -51,6 +51,8 @@ export type IncidentSummary = {
   // 등록된 계좌별 환급 결과. 담당 여부와 상관없이 항상 온다.
   refund?: RefundResult[];
   refundBranchNotified?: boolean;
+  // 자율배상 영업점 지급 완료 수신 여부. 담당자가 절차를 종료하기 전까지 신청 상태는 PAYOUT_PENDING으로 남는다.
+  compensationBranchPaid?: boolean;
   notes?: { noteId: number; employeeId: number; content: string; createdAt: string }[] | null;
   // 신청서 제출본. 신청 id 오름차순, versionNo 내림차순으로 온다. formData는 JSON 문자열이다.
   applicationFormVersions?: {
@@ -382,6 +384,7 @@ export function notifyRefundBranch(incidentId: string, version: number) {
   return advanceApplication(`employee/incidents/${encodeURIComponent(incidentId)}/refund/branch-notice`, version);
 }
 
+// 자율배상도 환급과 같다: 영업점 지급 통지(queue) → 지급 완료 수신(서버 모의 응답, 이때 입금) → 절차 종료(complete).
 export function queueCompensationPayout(applicationId: number, version: number) {
   return advanceApplication(`employee/applications/${applicationId}/payout/queue`, version);
 }
@@ -451,8 +454,9 @@ export function getCompensationCheckItems(applicationId: number, signal: AbortSi
 }
 
 export type CompensationReviewBody = {
-  items: { itemCode: string; incidentTransactionId: number | null; employeeResult: CheckStatus; reason: string }[];
-  complete: boolean; reason: string; version: number;
+  // 사유는 서버에서 선택값이다. 사건 화면은 배상액 계산 때 판단만 함께 저장한다.
+  items: { itemCode: string; incidentTransactionId: number | null; employeeResult: CheckStatus; reason?: string }[];
+  complete: boolean; reason?: string; version: number;
 };
 export type CompensationReviewResult = {
   updatedItems: { itemCode: string; incidentTransactionId: number | null; employeeResult: CheckStatus }[];

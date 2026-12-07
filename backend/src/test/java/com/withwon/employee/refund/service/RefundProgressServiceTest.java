@@ -8,8 +8,13 @@ import com.withwon.domain.assignment.StatusHistoryRepository;
 import com.withwon.domain.employee.Employee;
 import com.withwon.domain.incident.EmployeeIncidentAccessService;
 import com.withwon.domain.incident.Incident;
+import com.withwon.domain.refund.RefundResultRecord;
+import com.withwon.domain.refund.RefundResultRecordRepository;
 import com.withwon.domain.review.ReviewStateConflictException;
+import com.withwon.domain.transaction.OutgoingTransactionProjection;
+import com.withwon.domain.transaction.TransactionRepository;
 import jakarta.persistence.EntityManager;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -35,7 +40,10 @@ class RefundProgressServiceTest {
     private final StatusHistoryRepository histories = mock(StatusHistoryRepository.class);
     private final TransactionTemplate transactions = mock(TransactionTemplate.class);
     private final EntityManager em = mock(EntityManager.class);
-    private final RefundProgressService service = new RefundProgressService(access, applications, histories, transactions, em);
+    private final RefundResultRecordRepository refundResults = mock(RefundResultRecordRepository.class);
+    private final TransactionRepository bankTransactions = mock(TransactionRepository.class);
+    private final RefundProgressService service = new RefundProgressService(access, applications, histories, transactions, em,
+            refundResults, bankTransactions);
     private final Incident incident = mock(Incident.class);
 
     @BeforeEach
@@ -138,5 +146,36 @@ class RefundProgressServiceTest {
         service.advanceDue(5);
 
         assertEquals("REFUND_CONFIRMED", second.getStatus());
+    }
+
+    @Test
+    void 금감원_결정을_받으면_계좌별_환급액을_확정_피해액의_정해진_비율로_저장한다() {
+        Application submitted = new Application(incident, "REFUND", "FSS_SUBMITTED");
+        Employee assignee = mock(Employee.class);
+        when(assignee.getId()).thenReturn(7L);
+        when(incident.getAssignedEmployee()).thenReturn(assignee);
+        when(applications.findRefundsDueForFssDecision(5)).thenReturn(List.of(1L));
+        when(applications.findRefundsDueForBranchPayment(5)).thenReturn(List.of());
+        when(applications.findById(1L)).thenReturn(Optional.of(submitted));
+        // 같은 계좌로 간 두 거래는 합쳐서 한 계좌의 피해액으로 본다: 7,000,000 + 600,005 = 7,600,005원 → 30%는 2,280,001원(원 미만 버림)
+        OutgoingTransactionProjection first = tx("011", "0898494294537", 7_000_000);
+        OutgoingTransactionProjection second = tx("011", "0898494294537", 600_005);
+        when(bankTransactions.findConfirmed(10L)).thenReturn(List.of(first, second));
+        when(refundResults.findByIncident_IdAndFraudBankCodeAndFraudAccountNumber(10L, "011", "0898494294537")).thenReturn(Optional.empty());
+
+        service.advanceDue(5);
+
+        assertEquals("REFUND_CONFIRMED", submitted.getStatus());
+        ArgumentCaptor<RefundResultRecord> saved = ArgumentCaptor.forClass(RefundResultRecord.class);
+        verify(refundResults).save(saved.capture());
+        assertEquals(0, BigDecimal.valueOf(2_280_001).compareTo(saved.getValue().getRefundAmount()));
+    }
+
+    private static OutgoingTransactionProjection tx(String bank, String account, long amount) {
+        OutgoingTransactionProjection tx = mock(OutgoingTransactionProjection.class);
+        when(tx.getCounterpartyBank()).thenReturn(bank);
+        when(tx.getCounterpartyAccount()).thenReturn(account);
+        when(tx.getAmount()).thenReturn(BigDecimal.valueOf(amount));
+        return tx;
     }
 }

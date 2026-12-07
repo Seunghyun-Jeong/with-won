@@ -83,6 +83,13 @@ public class StatusHistory {
         return history;
     }
 
+    // 자율배상 영업점 지급 완료 수신. 고객 화면이 쓰는 신청 상태(PAYOUT_PENDING)는 그대로 두고 수신 사실만 이력으로 남긴다.
+    public static StatusHistory forCompensationBranchPaid(Incident incident, Long applicationId) {
+        StatusHistory history = forApplication(incident, applicationId, null, "PAYOUT_PENDING", "PAYOUT_PENDING");
+        history.eventType = "COMPENSATION_BRANCH_PAID";
+        return history;
+    }
+
     public Long getApplicationId() {
         return applicationId;
     }

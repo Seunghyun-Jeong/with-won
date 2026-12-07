@@ -110,4 +110,29 @@ class CompensationCheckItemServiceTest {
         assertThat(txLine.incidentTransactionId()).isEqualTo(INCIDENT_TRANSACTION);
         assertThat(line(lines, "EX_PRIOR_RELIEF", false).incidentTransactionId()).isNull();
     }
+
+    // 화면 AI 제안은 확인 필요 없이 해당/비해당이다. 담당자 판단 항목도 비해당으로 시작한다.
+    @Test
+    void AI_제안은_확인_필요_없이_근거가_없으면_비해당이다() {
+        var docItem = com.withwon.integration.ai.dto.CheckItems.ALL.stream().filter(i -> i.code().equals("FT_GAVE_ID")).findFirst().orElseThrow();
+        var selfOrder = com.withwon.integration.ai.dto.CheckItems.ALL.stream().filter(i -> i.code().equals("EX_SELF_ORDER")).findFirst().orElseThrow();
+        var lawsuit = com.withwon.integration.ai.dto.CheckItems.ALL.stream().filter(i -> i.code().equals("EX_LAWSUIT")).findFirst().orElseThrow();
+        var tag = new com.withwon.integration.ai.dto.TagItem("EX_SELF_ORDER", selfOrder.kind(), null);
+
+        assertThat(CompensationCheckItemService.suggestionOf(docItem, line("FT_GAVE_ID", CompJudgeService.Status.NEEDS_CHECK, List.of())))
+                .isEqualTo(CompJudgeService.Status.NOT_APPLIES);
+        assertThat(CompensationCheckItemService.suggestionOf(docItem, line("FT_GAVE_ID", CompJudgeService.Status.APPLIES, List.of())))
+                .isEqualTo(CompJudgeService.Status.APPLIES);
+        // 접속 기록을 못 읽어 판정은 NEEDS_CHECK여도 검증된 서류 근거가 있으면 해당, 없으면 비해당이다.
+        assertThat(CompensationCheckItemService.suggestionOf(selfOrder, line("EX_SELF_ORDER", CompJudgeService.Status.NEEDS_CHECK, List.of(tag))))
+                .isEqualTo(CompJudgeService.Status.APPLIES);
+        assertThat(CompensationCheckItemService.suggestionOf(selfOrder, line("EX_SELF_ORDER", CompJudgeService.Status.NEEDS_CHECK, List.of())))
+                .isEqualTo(CompJudgeService.Status.NOT_APPLIES);
+        assertThat(CompensationCheckItemService.suggestionOf(lawsuit, line("EX_LAWSUIT", CompJudgeService.Status.NEEDS_CHECK, List.of())))
+                .isEqualTo(CompJudgeService.Status.NOT_APPLIES);
+    }
+
+    private static CompJudgeService.Line line(String code, CompJudgeService.Status status, List<com.withwon.integration.ai.dto.TagItem> tags) {
+        return new CompJudgeService.Line(code, null, status, false, tags, null, null);
+    }
 }

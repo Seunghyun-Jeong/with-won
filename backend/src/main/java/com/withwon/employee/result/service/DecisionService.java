@@ -23,6 +23,7 @@ import com.withwon.domain.review.ReviewRequestInvalidException;
 import com.withwon.domain.review.ReviewTargetNotFoundException;
 import com.withwon.employee.result.controller.DecisionRequest;
 import com.withwon.employee.result.controller.DecisionResponse;
+import com.withwon.employee.refund.service.RefundProgressService;
 import com.withwon.integration.ai.service.EvidenceRefService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
@@ -54,6 +55,7 @@ public class DecisionService {
     private final AccountRepository accounts;
     private final NotificationRepository notifications;
     private final RefundCompletionService refundCompletion;
+    private final RefundProgressService refundProgress;
     private final AuditLogRepository auditLogs;
     private final EvidenceRefService evidenceRefs;
     private final ObjectMapper objectMapper;
@@ -62,7 +64,8 @@ public class DecisionService {
     public DecisionService(ApplicationRepository applications, EmployeeIncidentAccessService access,
             DecisionRepository decisions, CompensationCalculationRepository calculations,
             TransactionRepository transactions, AccountRepository accounts, NotificationRepository notifications,
-            RefundCompletionService refundCompletion, AuditLogRepository auditLogs, EvidenceRefService evidenceRefs,
+            RefundCompletionService refundCompletion, RefundProgressService refundProgress,
+            AuditLogRepository auditLogs, EvidenceRefService evidenceRefs,
             ObjectMapper objectMapper, EntityManager em) {
         this.applications = applications;
         this.access = access;
@@ -72,6 +75,7 @@ public class DecisionService {
         this.accounts = accounts;
         this.notifications = notifications;
         this.refundCompletion = refundCompletion;
+        this.refundProgress = refundProgress;
         this.auditLogs = auditLogs;
         this.evidenceRefs = evidenceRefs;
         this.objectMapper = objectMapper;
@@ -133,6 +137,8 @@ public class DecisionService {
         String type = request.decisionType();
         if (Decision.TYPE_SUBMIT_TO_FSS.equals(type)) {
             application.submitToFss();
+            // 현재는 외부 연동 대신 확정 피해액의 30%를 금융감독원 모의 환급금으로 즉시 저장한다.
+            refundProgress.recordMockRefundAmounts(incident, employeeId);
         } else if (Decision.TYPE_REJECT.equals(type)) {
             application.reject(now);
         } else {
