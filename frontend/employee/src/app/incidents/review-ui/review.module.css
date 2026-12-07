@@ -1293,20 +1293,22 @@
   .compareGrid { grid-template-columns: 1fr; }
 }
 .checkBadge {
-  position: relative;
   display: inline-block;
 }
-.checkBadge > button {
+.evidenceTrigger {
+  position: relative;
+}
+.evidenceTrigger > button {
   padding: 0;
   border: 0;
   background: none;
-  font: inherit;
-  cursor: help;
-}
-.unverifiedMark {
-  background: none;
   color: inherit;
-  text-decoration: underline wavy var(--amber);
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+.evidenceTrigger > button:hover, .evidenceTrigger > button:focus-visible {
+  text-decoration: underline dotted;
   text-underline-offset: 3px;
 }
 .checkPopup {
@@ -1374,6 +1376,9 @@
   display: block;
   width: 100%;
   height: auto;
+}
+.checkPreviewsLarge .linePreview {
+  max-height: 70vh;
 }
 .lineHighlight {
   position: absolute;

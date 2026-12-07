@@ -9,4 +9,6 @@ public interface ApplicationConsentRepository extends JpaRepository<ApplicationC
     List<ApplicationConsent> findAllByIncident_IdOrderByAgreedAtDesc(Long incidentId);
 
     boolean existsByIncident_IdAndConsentType(Long incidentId, String consentType);
+
+    boolean existsByIncident_IdAndConsentTypeAndPolicyVersion(Long incidentId, String consentType, String policyVersion);
 }

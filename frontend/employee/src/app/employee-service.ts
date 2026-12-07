@@ -47,7 +47,7 @@ export type IncidentSummary = {
   deadline?: string | null;
   damageSummary?: { claimedAmount: number; claimedCount: number; confirmedAmount: number; confirmedCount: number } | null;
   // 담당이 아닌 직원에게는 null로 온다.
-  applications?: { applicationId: number; applicationType: "REFUND" | "COMPENSATION"; status: string }[] | null;
+  applications?: { applicationId: number; applicationType: "REFUND" | "COMPENSATION"; status: string; terminal: boolean }[] | null;
   // 등록된 계좌별 환급 결과. 담당 여부와 상관없이 항상 온다.
   refund?: RefundResult[];
   notes?: { noteId: number; employeeId: number; content: string; createdAt: string }[] | null;
@@ -340,7 +340,10 @@ export function countAssignedToEmployee({ content, employeeProfile }: EmployeeIn
 }
 
 export function assignEmployeeIncident(incidentId: string) {
-  return employeeRequest(`employee/incidents/${encodeURIComponent(incidentId)}/assign`, { method: "POST" });
+  return employeeRequest(`employee/incidents/${encodeURIComponent(incidentId)}/assign`, {
+    method: "POST",
+    headers: { "Idempotency-Key": crypto.randomUUID() },
+  });
 }
 
 export async function login(loginId: string, password: string) {
@@ -367,6 +370,28 @@ export type DecisionResponse = {
   decisionId: number; applicationStatus: string; compensationAmount: number | null; depositTransactionId: number | null;
   incidentStatus: string; version: number;
 };
+
+export type ApplicationProgressResponse = {
+  applicationStatus: string; incidentStatus: string; depositTransactionId: number | null; version: number;
+};
+
+function advanceApplication(path: string, version: number) {
+  return employeeRequest<ApplicationProgressResponse>(path, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version }),
+  });
+}
+
+export function completeRefund(incidentId: string, version: number) {
+  return advanceApplication(`employee/incidents/${encodeURIComponent(incidentId)}/refund-results/complete`, version);
+}
+
+export function queueCompensationPayout(applicationId: number, version: number) {
+  return advanceApplication(`employee/applications/${applicationId}/payout/queue`, version);
+}
+
+export function completeCompensationPayout(applicationId: number, version: number) {
+  return advanceApplication(`employee/applications/${applicationId}/payout/complete`, version);
+}
 
 // 자율배상 승인(APPROVE)만 calculationId를 보낸다.
 export function decideApplication(applicationId: number, idempotencyKey: string, body: {

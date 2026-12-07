@@ -15,6 +15,8 @@ import { demandAccounts, type DemoAccount } from '@/screens/bank/demoAccounts'
 import { ApplicationPrivacyConsentScreen } from './ApplicationPrivacyConsentScreen'
 import { ApplicationStepLayout, applicationButton } from './ApplicationStepLayout'
 import { DocumentSubmissionFlow } from './DocumentSubmissionFlow'
+import { EvidenceApplicationFlow } from './EvidenceApplicationFlow'
+import { evidenceApplicationSteps, evidenceUploadStep } from './evidenceApplication'
 import { FieldInput } from './DocumentForm'
 import { ApplicationDatePicker } from './ApplicationDatePicker'
 import {
@@ -25,13 +27,13 @@ import {
   earliestAwarenessDate,
   validApplicationDate,
 } from './applicationDates'
-import { applicantFormValues, earlierFields, type TestPackages } from './submissionDocuments'
+import { applicantFormValues, earlierFields, type ReviewedPdfs, type TestPackages } from './submissionDocuments'
 
 type ApplyScreenProps = {
   draft: Draft
   update: (value: Partial<Draft>) => void
   save: SaveApplicationDraft
-  submitApplication: (packages: TestPackages, transactionCount: number, total: number) => void
+  submitApplication: (packages: TestPackages, transactionCount: number, total: number, pdfs?: ReviewedPdfs) => void
   submitted: TestPackages
   applicant: ApplicationApplicant
   accounts?: ApiAccount[]
@@ -133,6 +135,7 @@ export function ApplyScreen({
   const [historyError, setHistoryError] = useState(false)
   const [historyAttempt, setHistoryAttempt] = useState(0)
   const { step } = draft
+  const evidenceIntake = Boolean(api && (draft.evidenceIntake ?? !draft.remote))
   useEffect(() => {
     if (!api || step !== 7) return
     const controller = new AbortController()
@@ -235,7 +238,9 @@ export function ApplyScreen({
                 name="debit-account"
                 label={title}
                 checked={draft.debitAccount === number}
-                onChange={() => update({ debitAccount: number, transactions: [] })}
+                onChange={() => {
+                  if (draft.debitAccount !== number) update({ debitAccount: number, transactions: [], extractedApplication: undefined, evidenceQuestionnaire: undefined })
+                }}
               >
                 우리은행 {number}
                 {status && ` · ${status}`}
@@ -263,6 +268,8 @@ export function ApplyScreen({
                   checked={draft.transactions.includes(index)}
                   onChange={() =>
                     update({
+                      extractedApplication: undefined,
+                      evidenceQuestionnaire: undefined,
                       transactions: draft.transactions.includes(index)
                         ? draft.transactions.filter((value) => value !== index)
                         : [...draft.transactions, index],
@@ -461,11 +468,18 @@ export function ApplyScreen({
         accepted={draft.privacyConsent}
         config={config}
         procedures={draft.procedures}
+        evidenceIntake={evidenceIntake}
         busy={busy}
         locked={Boolean(draft.remote)}
         onContinue={onConsent ?? (() => update({ privacyConsent: true, step: Math.max(3, step) }))}
       />
     )
+  }
+
+  if (api && draft.remote && draft.evidenceIntake && step >= evidenceUploadStep) {
+    return <EvidenceApplicationFlow key={draft.remote.incidentId} draft={draft} api={api} update={update} save={save}
+      onSubmit={submitApplication} busy={busy}
+      consent={config?.consentForms.find(({ consentType }) => consentType === 'SUBMISSION')?.content} />
   }
 
   if (step >= 8) {
@@ -477,6 +491,7 @@ export function ApplyScreen({
   return (
     <ApplicationStepLayout
       step={step}
+      totalSteps={evidenceIntake ? evidenceApplicationSteps(draft.procedures).totalSteps : undefined}
       title={titles[step - 3]}
       onBack={back}
       onExit={() => setModal('exit')}

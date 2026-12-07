@@ -1,5 +1,6 @@
 package com.withwon.customer.incident.controller;
 
+import com.withwon.integration.ai.service.ApplicationEvidenceExtractor.Transfer;
 import jakarta.validation.constraints.NotNull;
 
 import java.util.List;
@@ -11,6 +12,7 @@ public record UpdateIncidentDraftRequest(
         ReliefApplicationFormRequest reliefApplicationForm,
         String transactionSelectionMode,
         List<Long> transactionIds,
+        List<Long> compensationTransactionIds,
         CompensationForm compensationForm,
         Map<String, Object> customerDraft,
         Long refundAccountSourceVersionId,
@@ -18,17 +20,23 @@ public record UpdateIncidentDraftRequest(
 ) {
 
     public record CompensationForm(String firstRecognizedAt, String incidentDescription, String additionalNotes,
-                                   String schemaVersion, List<CheckAnswer> answers) {}
+                                   String schemaVersion, List<CheckAnswer> answers,
+                                   Map<String, String> questionnaire, List<Transfer> evidenceTransfers) {
+        public CompensationForm(String firstRecognizedAt, String incidentDescription, String additionalNotes,
+                                String schemaVersion, List<CheckAnswer> answers) {
+            this(firstRecognizedAt, incidentDescription, additionalNotes, schemaVersion, answers, null, null);
+        }
+    }
     public record CheckAnswer(String itemCode, String answer) {}
 
     public UpdateIncidentDraftRequest(List<String> applicationTypes,
                                       String incidentDescription,
                                       Long version) {
-        this(applicationTypes, incidentDescription, null, null, null, null, null, null, version);
+        this(applicationTypes, incidentDescription, null, null, null, null, null, null, null, version);
     }
 
     public UpdateIncidentDraftRequest(List<String> applicationTypes, String incidentDescription,
                                       ReliefApplicationFormRequest form, Long version) {
-        this(applicationTypes, incidentDescription, form, null, null, null, null, null, version);
+        this(applicationTypes, incidentDescription, form, null, null, null, null, null, null, version);
     }
 }

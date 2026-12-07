@@ -1,6 +1,7 @@
 package com.withwon.domain.application;
 
 import com.withwon.domain.incident.Incident;
+import com.withwon.domain.review.ReviewStateConflictException;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -106,15 +107,16 @@ public class Application {
     }
 
     public void submit(LocalDateTime submittedAt, String submitKey, String requestHash) {
+        requireStatus("DRAFT");
         this.status = "REVIEW";
         this.submittedAt = submittedAt;
         this.submitKey = submitKey;
         this.submitRequestHash = requestHash;
     }
 
-    // EMP-23: 보완 요청이 걸린 신청 절차만 대기 상태로 전이한다(직원-44 상태 머신의 "보완 대기").
-    // 이 리터럴은 직원-44 상태 머신이 별도로 구현될 때 거기서 쓰는 값과 맞춰야 한다.
+    // 보완 요청이 걸린 신청 절차만 대기 상태로 전이한다.
     public void markAwaitingSupplement() {
+        requireStatus("REVIEW");
         this.status = "AWAITING_SUPPLEMENT";
     }
 
@@ -124,32 +126,71 @@ public class Application {
 
     // EMP-25: 철회 요청(직원-33)이 승인되면 해당 신청 절차만 끝난다(직원-34, 직원-44의 "철회(끝)").
     public void withdraw() {
+        requireStatus("REVIEW", "AWAITING_SUPPLEMENT");
         this.status = "WITHDRAWN";
     }
 
-    // EMP-32: 환급 심사 결정. 환급은 금감원 제출이나 반려에서 끝난다(직원-34). 이 리터럴도 직원-44 상태 머신과 맞춰야 한다.
-    public void submitToFss(LocalDateTime closedAt) {
+    // 금감원 제출은 심사 결정이며, 환급 절차의 종료는 환급금 확정·환급 완료 뒤에 판정한다.
+    public void submitToFss() {
+        requireStatus("REVIEW");
         this.status = "FSS_SUBMITTED";
-        this.closedAt = closedAt;
     }
 
     // EMP-32: 반려는 환급, 자율배상 모두 해당 절차를 끝낸다.
     public void reject(LocalDateTime closedAt) {
+        requireStatus("REVIEW");
         this.status = "REJECTED";
         this.closedAt = closedAt;
     }
 
-    // EMP-32: 자율배상 승인·모의 입금이 끝나면 배상 완료로 절차를 끝낸다(직원-42).
+    public void confirmRefundAmount(LocalDateTime confirmedAt, boolean noRefund) {
+        requireStatus("FSS_SUBMITTED", "REFUND_CONFIRMED");
+        this.status = "REFUND_CONFIRMED";
+        this.closedAt = noRefund ? confirmedAt : null;
+    }
+
+    public void completeRefund(LocalDateTime completedAt) {
+        requireStatus("REFUND_CONFIRMED");
+        if (closedAt != null) throw new ReviewStateConflictException("환급금 0원으로 종료된 신청입니다.");
+        this.status = "REFUNDED";
+        this.closedAt = completedAt;
+    }
+
+    public void approveCompensation() {
+        requireStatus("REVIEW");
+        this.status = "APPROVED";
+    }
+
+    public void awaitCompensationPayout() {
+        requireStatus("APPROVED");
+        this.status = "PAYOUT_PENDING";
+    }
+
     public void completeCompensation(LocalDateTime closedAt) {
+        requireStatus("PAYOUT_PENDING");
         this.status = "COMPLETED";
         this.closedAt = closedAt;
     }
 
-    private static final java.util.Set<String> TERMINAL_STATUSES =
-            java.util.Set.of("FSS_SUBMITTED", "REJECTED", "WITHDRAWN", "COMPLETED");
+    /** 아직 후속 환급·지급이 시작되지 않은 결정을 정정할 때만 심사 상태로 되돌린다. */
+    public void prepareDecisionRevision() {
+        requireStatus("FSS_SUBMITTED", "APPROVED", "REJECTED");
+        this.status = "REVIEW";
+        this.closedAt = null;
+    }
 
-    /** 직원-44 상태 머신이 따로 구현되기 전까지, 이 신청 절차가 더 진행되지 않는 끝난 상태인지를 EMP-32가 판단하는 임시 기준. */
+    private static final java.util.Set<String> TERMINAL_STATUSES =
+            java.util.Set.of("REJECTED", "WITHDRAWN", "REFUNDED", "COMPLETED");
+
+    /** 0원 환급은 별도 상태 없이 확정 시각을 종료 기준으로 사용한다. */
     public boolean isTerminal() {
-        return TERMINAL_STATUSES.contains(status);
+        return TERMINAL_STATUSES.contains(status) || ("REFUND_CONFIRMED".equals(status) && closedAt != null);
+    }
+
+    private void requireStatus(String... allowed) {
+        for (String value : allowed) {
+            if (value.equals(status)) return;
+        }
+        throw new ReviewStateConflictException("현재 신청 상태에서는 변경할 수 없습니다: " + status);
     }
 }

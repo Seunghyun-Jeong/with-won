@@ -83,13 +83,14 @@ function VersionPreview({ incidentId, evidenceVersionId, seqs }: { incidentId: s
 }
 
 // 팝업을 열 때만 그려지므로 원본은 그때만 불러온다. 서류 버전마다 하나씩, 위치를 알 수 없는 근거는 문구만 둔다.
-export function EvidencePreviews({ incidentId, evidence }: { incidentId: string; evidence: Ref[] }) {
+// size="large"는 모달용으로 쪽 상자 높이 제한을 팝업보다 크게 잡는다.
+export function EvidencePreviews({ incidentId, evidence, size }: { incidentId: string; evidence: Ref[]; size?: "large" }) {
   const bySeqs = new Map<number, number[]>();
   for (const { evidenceVersionId, seq } of evidence) {
     if (evidenceVersionId !== null && seq !== null) bySeqs.set(evidenceVersionId, [...bySeqs.get(evidenceVersionId) ?? [], seq]);
   }
   const hasUnlocated = evidence.some(({ evidenceVersionId, seq }) => evidenceVersionId === null || seq === null);
-  return <span className={css.checkPreviews}>
+  return <span className={`${css.checkPreviews} ${size === "large" ? css.checkPreviewsLarge : ""}`}>
     {[...bySeqs].map(([versionId, seqs]) => <VersionPreview key={versionId} incidentId={incidentId} evidenceVersionId={versionId} seqs={seqs} />)}
     {hasUnlocated && <span>{noLocation}</span>}
   </span>;

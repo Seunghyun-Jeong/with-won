@@ -29,6 +29,7 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 @Service
 public class CustomerIncidentSubmitService {
@@ -135,9 +136,6 @@ public class CustomerIncidentSubmitService {
                     throw new IllegalArgumentException("Required evidence is missing: " + document.name());
                 }
             }
-            if (incident.isDraft() && !prechecks.read(customerId, incidentId).canProceed()) {
-                throw new IllegalArgumentException("Evidence precheck must be completed before submission.");
-            }
         } else if (!evidenceFileRepository.existsByIncident_IdAndDocumentType(incidentId, DocumentType.PRIVACY_CONSENT.name())) {
             throw new IllegalArgumentException("Submission consent is required.");
         }
@@ -147,9 +145,15 @@ public class CustomerIncidentSubmitService {
             ApplicationFormVersion draft = formVersionRepository
                     .findTopByApplication_IdOrderByVersionNoDesc(application.getId())
                     .orElseThrow(() -> new IllegalArgumentException("Each application requires a saved form."));
-            validateRequiredFormFields(draft.getFormData());
+            JsonNode form = validateRequiredFormFields(draft.getFormData(), application.getApplicationType());
+            if (submissionPolicy != null && incident.isDraft() && application == selected.getFirst()) {
+                var report = prechecks.read(customerId, incidentId);
+                if (!(usesUploadedDocuments(form) ? report.canProceedWithVariants() : report.canProceed())) {
+                    throw new IllegalArgumentException("Evidence precheck must be completed before submission.");
+                }
+            }
             if (submissionPolicy != null && "COMPENSATION".equals(application.getApplicationType())) {
-                validateCompensation(draft);
+                validateCompensation(draft.getSchemaVersion(), form);
             }
             int nextVersion = draft.getVersionNo() + 1;
             ApplicationFormVersion submitted = formVersionRepository.save(new ApplicationFormVersion(
@@ -171,18 +175,33 @@ public class CustomerIncidentSubmitService {
                 .map(Application::getId).toList(), submittedAt, null, incident.getVersion());
     }
 
-    private void validateCompensation(ApplicationFormVersion draft) {
-        if (!config.getSchemaVersion().equals(draft.getSchemaVersion())) {
+    private void validateCompensation(String schemaVersion, JsonNode form) {
+        if (!config.getSchemaVersion().equals(schemaVersion)) {
             throw new IllegalArgumentException("Please use the current compensation questionnaire.");
         }
-        try {
-            JsonNode form = objectMapper.readTree(draft.getFormData());
-            requireText(form.path("compensationForm"), "firstRecognizedAt");
-            for (var item : checkItems.findEnabledConfigItems(draft.getSchemaVersion())) {
-                if (Boolean.TRUE.equals(item.getRequired())) requireText(form, item.getItemCode());
-            }
-        } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
-            throw new IllegalArgumentException("Compensation form data is invalid.", exception);
+        JsonNode compensation = form.path("compensationForm");
+        if (usesUploadedDocuments(form)) {
+            requireNonEmptyArray(compensation, "evidenceTransfers");
+            validateQuestionnaire(compensation.path("questionnaire"));
+            return;
+        }
+        requireText(compensation, "firstRecognizedAt");
+        for (var item : checkItems.findEnabledConfigItems(schemaVersion)) {
+            if (Boolean.TRUE.equals(item.getRequired())) requireText(form, item.getItemCode());
+        }
+    }
+
+    private void validateQuestionnaire(JsonNode questionnaire) {
+        var questions = Set.of("executed", "approved", "openedLink", "remoteApp", "sharedAccess",
+                "savedCredentials", "screenLock", "bankWarning", "priorApplication", "dispute");
+        var answers = Set.of("YES", "NO", "UNKNOWN", "NA");
+        if (!questionnaire.isObject() || questionnaire.size() != questions.size()
+                || questions.stream().anyMatch(key -> !answers.contains(questionnaire.path(key).asText()))) {
+            throw new IllegalArgumentException("Each WithWon questionnaire question requires one valid answer.");
+        }
+        if (!"NO".equals(questionnaire.path("executed").asText())
+                || !"NO".equals(questionnaire.path("approved").asText())) {
+            throw new IllegalArgumentException("The WithWon form requires an unauthorized transfer.");
         }
     }
     private String withSubmissionMetadata(String formData, Incident incident, LocalDateTime submittedAt) {
@@ -205,16 +224,24 @@ public class CustomerIncidentSubmitService {
         }
     }
 
-    private void validateRequiredFormFields(String formData) {
+    private static boolean usesUploadedDocuments(JsonNode form) {
+        return "EVIDENCE_ONLY".equals(form.path("transactionSelectionMode").asText())
+                || form.path("customerDraft").path("evidenceIntake").asBoolean();
+    }
+
+    private JsonNode validateRequiredFormFields(String formData, String applicationType) {
         try {
             JsonNode form = objectMapper.readTree(formData);
             if (form == null || !"EVIDENCE_ONLY".equals(form.path("transactionSelectionMode").asText())) {
                 requireNonEmptyArray(form, "victimAccountTransfers");
                 requireNonEmptyArray(form, "fraudAccountDeposits");
             }
-            requireObject(form, "refundAssetAccount");
+            if (!usesUploadedDocuments(form) || "REFUND".equals(applicationType)) {
+                requireObject(form, "refundAssetAccount");
+                requireText(form, "refundAccountNumber");
+            }
             requireText(form, "applicationReason");
-            requireText(form, "refundAccountNumber");
+            return form;
         } catch (IllegalArgumentException e) {
             throw e;
         } catch (Exception e) {

@@ -101,19 +101,20 @@ const analysisLabels: Record<AnalysisStatus, string> = {
 // applications.status 한국어 이름. Application.java가 아직 쓰는 옛 값(REVIEW 등)도 넣었다. 없는 값은 원래 값을 그대로 보여 준다.
 const applicationStatusLabels: Record<string, string> = {
   DRAFT: "임시 저장", SUBMITTED: "서류 제출", DOC_REVIEW: "서류 검토", SUPPLEMENT_REQUESTED: "보완 요청", REJECTED: "반려",
-  FSS_SUBMITTED: "금감원 이관", OBJECTION_PERIOD: "이의제기 기간", CLAIM_EXTINGUISHED: "채권 소멸",
+  FSS_SUBMITTED: "금감원 이관", REFUND_CONFIRMED: "환급금 확정", OBJECTION_PERIOD: "이의제기 기간", CLAIM_EXTINGUISHED: "채권 소멸",
   REFUND_NOTIFIED: "환급금 통지", REFUNDED: "환급 완료",
   TX_CONFIRMED: "피해거래 확정", UNDER_REVIEW: "심사 중", WAITING_REFUND_RESULT: "환급 결과 대기",
   CALCULATING: "배상액 계산", DECIDED: "최종 결정", PAID: "지급", CLOSED: "종결",
-  REVIEW: "심사 중", AWAITING_SUPPLEMENT: "보완 대기", WITHDRAWN: "철회", COMPLETED: "완료",
+  REVIEW: "심사 중", AWAITING_SUPPLEMENT: "보완 대기", WITHDRAWN: "철회",
+  APPROVED: "배상 승인", PAYOUT_PENDING: "배상 대기", COMPLETED: "배상 완료",
 };
 
 // 백엔드 결정·확정 API는 신청 상태를 검사하지 않아 자율배상 화면들이 이 목록으로 막는다.
-export const compensationClosedStatuses = ["COMPLETED", "REJECTED", "WITHDRAWN"];
+export const compensationClosedStatuses = ["APPROVED", "PAYOUT_PENDING", "COMPLETED", "REJECTED", "WITHDRAWN"];
 
 // 백엔드 결정 API는 신청 상태를 검사하지 않아 환급 화면들이 이 목록으로 막는다.
 // 금감원 제출 뒤 단계는 결정이 이미 끝났고 계좌별 환급 결과를 등록하는 단계다.
-export const refundAfterSubmissionStatuses = ["FSS_SUBMITTED", "OBJECTION_PERIOD", "CLAIM_EXTINGUISHED", "REFUND_NOTIFIED", "REFUNDED"];
+export const refundAfterSubmissionStatuses = ["FSS_SUBMITTED", "REFUND_CONFIRMED", "OBJECTION_PERIOD", "CLAIM_EXTINGUISHED", "REFUND_NOTIFIED", "REFUNDED"];
 export const refundClosedStatuses = ["REJECTED", "WITHDRAWN"];
 
 export function applicationStatusLabel(status: string | undefined) {

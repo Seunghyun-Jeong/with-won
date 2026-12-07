@@ -2,6 +2,10 @@
   max-width: 720px;
 }
 
+.embeddedPanel h2 { margin: 0 0 18px; }
+.sent { display: grid; gap: 12px; }
+.sent p { margin: 0; }
+
 .form, .summary {
   display: grid;
   gap: 16px;

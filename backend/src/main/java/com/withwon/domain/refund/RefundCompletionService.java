@@ -43,12 +43,17 @@ public class RefundCompletionService {
     }
 
     /**
-     * 자율배상 계산·승인을 더 진행해도 되는지(EMP-31/32 게이트). 등록이 다 됐거나, 환급이 반려·철회로 끝나
+     * 자율배상 계산·승인을 더 진행해도 되는지(EMP-31/32 게이트). 환급금이 확정되고 등록이 다 됐거나, 환급이 반려·철회로 끝나
      * 더 등록할 게 없는 경우(직원-37 "환급금을 0으로 본다")에 true다.
      */
     @Transactional(readOnly = true)
     public boolean isSatisfied(long incidentId) {
-        return isCompleted(incidentId) || isRefundRejectedOrWithdrawn(incidentId);
+        var refund = applications.findAllByIncident_IdOrderByIdAsc(incidentId).stream()
+                .filter(a -> APPLICATION_TYPE_REFUND.equals(a.getApplicationType())).findFirst();
+        if (refund.isEmpty()) return isCompleted(incidentId);
+        String status = refund.get().getStatus();
+        if ("REJECTED".equals(status) || "WITHDRAWN".equals(status)) return true;
+        return ("REFUND_CONFIRMED".equals(status) || "REFUNDED".equals(status)) && isCompleted(incidentId);
     }
 
     /** 환급이 반려·철회로 끝났으면 실제 등록값과 상관없이 뗄 환급금이 없다(직원-37). 계산에서 환급금을 0으로 쓸 때도 이 값을 쓴다. */

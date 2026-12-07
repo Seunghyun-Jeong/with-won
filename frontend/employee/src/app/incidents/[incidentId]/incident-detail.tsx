@@ -69,7 +69,7 @@ function LiveSummary({ incidentId, analysis, failed, timelineHref }: { incidentI
   if (failed) return <p role="alert">AI 분석 결과를 불러오지 못했습니다.</p>;
   if (!analysis) return <p role="status">AI 분석 결과를 불러오는 중입니다.</p>;
   return <>
-    <SummarySentences summary={analysis.summary} incidentId={incidentId} />
+    <SummarySentences summary={analysis.summary} />
     <div className={detail.timelineList}><TimelineList events={analysis.events} incidentId={incidentId} /><TextLink href={timelineHref}>타임라인 편집</TextLink></div>
   </>;
 }

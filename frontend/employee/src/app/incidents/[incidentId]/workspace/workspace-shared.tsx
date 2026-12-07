@@ -25,12 +25,12 @@ export function Badge({ tone, children }: { tone: Tone; children: ReactNode }) {
   return <span className={css.badge} data-tone={tone}>{children}</span>;
 }
 
-export function PageTitle({ title, description, core, action }: {
-  title: string; description: string; core?: boolean; action?: ReactNode;
+export function PageTitle({ title, description, action }: {
+  title: string; description: string; action?: ReactNode;
 }) {
   return <div className={css.titleRow}>
     <div>
-      <h1>{title}{core && <span className={css.coreTag}>핵심 화면</span>}</h1>
+      <h1>{title}</h1>
       <p>{description}</p>
     </div>
     {action}

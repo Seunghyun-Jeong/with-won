@@ -21,8 +21,6 @@ import css from "./case-review.module.css";
 const decisionLabels: Record<string, string> = { SUBMIT_TO_FSS: "금감원 제출", APPROVE: "승인", REJECT: "반려" };
 // 모르는 값은 코드를 그대로 보여 줘 데이터 불일치가 드러나게 한다.
 const decisionLabel = (decisionType: string) => decisionLabels[decisionType] ?? decisionType;
-// 백엔드 Application.isTerminal과 같은 기준이다. 사건은 모든 신청 절차가 끝나면 종결된다.
-const finishedStatuses = ["FSS_SUBMITTED", "REJECTED", "WITHDRAWN", "COMPLETED"];
 const outcomeInclude: IncidentInclude[] = ["DECISIONS"];
 const historyInclude: IncidentInclude[] = ["NOTES", "SUPPLEMENTS", "DECISIONS"];
 
@@ -74,7 +72,7 @@ export function CaseOutcomeConfirm({ incidentId }: { incidentId: string }) {
 
   const { applications, decisions = [] } = incident;
   const closed = incident.incident.status === "CLOSED";
-  const unfinished = applications.filter(({ status }) => !finishedStatuses.includes(status));
+  const unfinished = applications.filter(({ terminal }) => !terminal);
   // 같은 신청의 결정은 versionNo 내림차순으로 오므로 처음 만나는 것이 최신이다.
   const latestOf = (applicationId: number) => decisions.find((decision) => decision.applicationId === applicationId);
 

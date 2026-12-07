@@ -25,7 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 심사 결과 정정(EMP-36, 직원-43). 기존 결과(decisions 행)는 그대로 두고 previous_decision_id로 그 행을 가리키는 새 행을
- * 더한다 — 결정을 새로 만드는 로직 자체는 EMP-32와 같아 DecisionService.apply를 그대로 쓴다. 모의 입금(EMP-32 자율배상 승인)이
+ * 더한다 — 결정을 새로 만드는 로직 자체는 EMP-32와 같아 DecisionService.apply를 그대로 쓴다. 모의 입금이
  * 이미 된 결정은 역분개 정책이 정해지기 전까지 정정을 막는다.
  */
 @Service
@@ -92,8 +92,14 @@ public class DecisionRevisionService {
         }
 
         LocalDateTime now = LocalDateTime.now();
+        application.prepareDecisionRevision();
+        incident.reopen();
         DecisionService.Outcome outcome = decisionService.apply(employeeId, application, incident,
                 revisedDecisionRequest, idempotencyKey, requestHash, now, target.getId());
+
+        if (applications.findAllByIncident_IdOrderByIdAsc(incident.getId()).stream().allMatch(Application::isTerminal)) {
+            incident.close(now);
+        }
 
         em.lock(incident, LockModeType.PESSIMISTIC_FORCE_INCREMENT);
         return toResponse(outcome.decision(), application);

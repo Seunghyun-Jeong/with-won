@@ -11,6 +11,7 @@ import com.withwon.domain.amendment.AmendmentRequestRepository;
 import com.withwon.domain.application.Application;
 import com.withwon.domain.application.ApplicationFormVersion;
 import com.withwon.domain.application.ApplicationFormVersionRepository;
+import com.withwon.domain.application.ApplicationRepository;
 import com.withwon.domain.incident.EmployeeIncidentAccessService;
 import com.withwon.domain.incident.Incident;
 import com.withwon.domain.review.ReviewRequestInvalidException;
@@ -42,15 +43,17 @@ public class AmendmentDecisionService {
     }
 
     private final AmendmentRequestRepository amendmentRequests;
+    private final ApplicationRepository applications;
     private final ApplicationFormVersionRepository formVersions;
     private final EmployeeIncidentAccessService access;
     private final ObjectMapper objectMapper;
     private final EntityManager em;
 
-    public AmendmentDecisionService(AmendmentRequestRepository amendmentRequests,
+    public AmendmentDecisionService(AmendmentRequestRepository amendmentRequests, ApplicationRepository applications,
             ApplicationFormVersionRepository formVersions, EmployeeIncidentAccessService access,
             ObjectMapper objectMapper, EntityManager em) {
         this.amendmentRequests = amendmentRequests;
+        this.applications = applications;
         this.formVersions = formVersions;
         this.access = access;
         this.objectMapper = objectMapper;
@@ -75,6 +78,10 @@ public class AmendmentDecisionService {
         if (decision == Decision.APPROVE) {
             if (REQUEST_TYPE_WITHDRAW.equals(amendmentRequest.getRequestType())) {
                 amendmentRequest.getApplications().forEach(Application::withdraw);
+                if (applications.findAllByIncident_IdOrderByIdAsc(incident.getId()).stream()
+                        .allMatch(Application::isTerminal)) {
+                    incident.close(LocalDateTime.now());
+                }
             } else {
                 applyChanges(amendmentRequest);
             }

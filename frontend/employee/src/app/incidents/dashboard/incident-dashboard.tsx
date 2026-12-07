@@ -4,22 +4,26 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { assignEmployeeIncident, EmployeeApiError, errorState, listEmployeeIncidents } from "../../employee-service";
-import type { EmployeeIncidentListItem, EmployeeIncidentListResponse } from "../../incident-data";
+import { applicationStatusLabel, type EmployeeIncidentListItem, type EmployeeIncidentListResponse } from "../../incident-data";
+import { AccessRequestDialog } from "./access-request-dialog";
 import { dashboardTabHref, dashboardTabs, parseDashboardTab, type DashboardTab } from "./dashboard-tabs";
 import css from "./dashboard.module.css";
 
-const analysisBadges: Record<string, { label: string; tone: string }> = {
-  DONE: { label: "완료", tone: "green" }, RUNNING: { label: "분석 중", tone: "amber" },
-  PENDING: { label: "대기", tone: "gray" }, FAILED: { label: "실패", tone: "red" },
-};
-const procedureLabels: Record<string, string> = { REFUND: "환급", COMPENSATION: "자율배상" };
+function formatDate(value: string | null) {
+  return value ? value.slice(0, 10).replaceAll("-", ".") : "—";
+}
 
-type Filters = { keyword: string; analysis: string; applicationType: string };
-const emptyFilters: Filters = { keyword: "", analysis: "", applicationType: "" };
-
-function procedureOf(item: EmployeeIncidentListItem) {
-  const types = ["REFUND", "COMPENSATION"].filter((type) => item.applications.some((app) => app.applicationType === type));
-  return types.length ? types.map((type) => procedureLabels[type]).join("·") : "—";
+function ApplicationStatus({ item, type }: { item: EmployeeIncidentListItem; type: "REFUND" | "COMPENSATION" }) {
+  const status = item.applications.find((application) => application.applicationType === type)?.status;
+  if (!status) return <>—</>;
+  if (status === "DRAFT") return <>—</>;
+  const label = status === "REJECTED" ? "반려"
+    : ["REFUNDED", "PAID", "COMPLETED"].includes(status) ? "지급완료"
+      : ["FSS_SUBMITTED", "REFUND_CONFIRMED", "APPROVED", "PAYOUT_PENDING", "OBJECTION_PERIOD", "CLAIM_EXTINGUISHED", "REFUND_NOTIFIED", "DECIDED", "CLOSED"].includes(status) ? "심사완료"
+        : ["SUBMITTED", "DOC_REVIEW", "SUPPLEMENT_REQUESTED", "TX_CONFIRMED", "UNDER_REVIEW", "WAITING_REFUND_RESULT", "CALCULATING", "REVIEW", "AWAITING_SUPPLEMENT"].includes(status) ? "서류제출"
+          : applicationStatusLabel(status);
+  const tone = label === "지급완료" ? "green" : label === "반려" ? "red" : "gray";
+  return <span className={css.badge} data-tone={tone} title={applicationStatusLabel(status)}>{label}</span>;
 }
 
 // 보완 기한은 고객이 아직 답하지 않은 보완 요청 중 가장 이른 기한이다(EMP-02 deadline).
@@ -34,10 +38,9 @@ function deadlineBadge(deadline: string | null) {
   return { label, tone };
 }
 
-function queryFor(tab: DashboardTab, filters: Filters) {
+function queryFor(tab: DashboardTab, keyword: string) {
   const query = new URLSearchParams();
-  if (filters.keyword) query.set("keyword", filters.keyword);
-  if (filters.applicationType) query.set("applicationType", filters.applicationType);
+  if (keyword) query.set("keyword", keyword);
   if (tab === "mine") query.set("assignmentStatus", "ASSIGNED");
   if (tab === "unassigned") query.set("assignmentStatus", "UNASSIGNED");
   return query;
@@ -46,16 +49,17 @@ function queryFor(tab: DashboardTab, filters: Filters) {
 export function IncidentDashboard() {
   const router = useRouter();
   const tab = parseDashboardTab(useSearchParams().get("tab"));
-  const [filters, setFilters] = useState<Filters>(emptyFilters);
+  const [keyword, setKeyword] = useState("");
   const [data, setData] = useState<EmployeeIncidentListResponse>();
   const [loadError, setLoadError] = useState("");
   const [assigning, setAssigning] = useState<number>();
   const [notice, setNotice] = useState("");
+  const [restrictedCase, setRestrictedCase] = useState<{ incidentId: number; number: string; assignee: string }>();
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
-    listEmployeeIncidents(queryFor(tab, filters), controller.signal)
+    listEmployeeIncidents(queryFor(tab, keyword), controller.signal)
       .then((result) => { setData(result); setLoadError(""); })
       .catch((problem: unknown) => {
         if (controller.signal.aborted) return;
@@ -64,13 +68,12 @@ export function IncidentDashboard() {
         else setLoadError("사건 목록을 불러오지 못했습니다.");
       });
     return () => controller.abort();
-  }, [tab, filters, revision, router]);
+  }, [tab, keyword, revision, router]);
 
   const me = data?.employeeProfile.employeeId;
   const rows = (data?.content ?? []).filter((item) =>
     (tab !== "mine" || item.assignment.assignedEmployeeId === me) &&
-    (tab !== "waiting" || item.deadline !== null) &&
-    (!filters.analysis || item.analysisStatus === filters.analysis));
+    (tab !== "waiting" || item.deadline !== null));
   if (tab === "waiting") rows.sort((a, b) => (a.deadline ?? "").localeCompare(b.deadline ?? ""));
 
   const counts = data?.countsByStatus ?? {};
@@ -84,11 +87,7 @@ export function IncidentDashboard() {
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    setFilters({
-      keyword: String(form.get("keyword") ?? "").trim(),
-      analysis: String(form.get("analysis") ?? ""),
-      applicationType: String(form.get("applicationType") ?? ""),
-    });
+    setKeyword(String(form.get("keyword") ?? "").trim());
   }
 
   async function assign(item: EmployeeIncidentListItem) {
@@ -120,15 +119,8 @@ export function IncidentDashboard() {
         <strong data-urgent={stat.urgent && !!stat.value || undefined}>{stat.value ?? "—"}</strong>
       </div>)}
     </section>
-    <form key={JSON.stringify(filters)} className={css.search} onSubmit={search} onReset={() => setFilters(emptyFilters)}>
-      <input name="keyword" type="search" placeholder="🔍 사건번호, 고객명 검색" aria-label="사건번호, 고객명 검색" defaultValue={filters.keyword} />
-      <select name="analysis" aria-label="AI 분석 상태" defaultValue={filters.analysis}>
-        <option value="">AI 분석 전체</option>
-        {Object.entries(analysisBadges).map(([value, { label }]) => <option key={value} value={value}>{label}</option>)}
-      </select>
-      <select name="applicationType" aria-label="신청 절차" defaultValue={filters.applicationType}>
-        <option value="">전체 절차</option><option value="REFUND">환급</option><option value="COMPENSATION">자율배상</option>
-      </select>
+    <form key={keyword} className={css.search} onSubmit={search} onReset={() => setKeyword("")}>
+      <input name="keyword" type="search" placeholder="🔍 사건번호, 고객명 검색" aria-label="사건번호, 고객명 검색" defaultValue={keyword} />
       <button type="submit" className={css.primary}>검색</button>
       <button type="reset" className={css.secondary}>초기화</button>
     </form>
@@ -139,33 +131,37 @@ export function IncidentDashboard() {
       {notice && <p role="alert" className={css.notice}>{notice}</p>}
       <table className={css.table}>
         <thead><tr>
-          <th>사건번호</th><th>고객명</th><th>신청 절차</th><th className={css.right}>피해액</th><th>AI 분석</th><th>보완 기한</th><th>담당</th><th className={css.center}>조치</th>
+          <th scope="col">사건번호</th><th scope="col">접수일</th><th scope="col">보완기한</th><th scope="col">환급상태</th><th scope="col">피해구제 상태</th><th scope="col">담당자</th><th scope="col" className={css.center}>조치</th>
         </tr></thead>
         <tbody>
-          {loadError ? <tr><td colSpan={8} className={css.empty} role="alert">{loadError}</td></tr>
-            : !data ? <tr><td colSpan={8} className={css.empty} role="status">불러오는 중입니다.</td></tr>
-              : rows.length === 0 ? <tr><td colSpan={8} className={css.empty}>표시할 사건이 없습니다.</td></tr>
+          {loadError ? <tr><td colSpan={7} className={css.empty} role="alert">{loadError}</td></tr>
+            : !data ? <tr><td colSpan={7} className={css.empty} role="status">불러오는 중입니다.</td></tr>
+              : rows.length === 0 ? <tr><td colSpan={7} className={css.empty}>표시할 사건이 없습니다.</td></tr>
                 : rows.map((item) => {
-                  const analysis = item.analysisStatus ? analysisBadges[item.analysisStatus] : undefined;
                   const badge = deadlineBadge(item.deadline);
                   const assignee = item.assignment.assignedEmployeeName;
                   return <tr key={item.incidentId}>
                     <th scope="row">{item.incidentNumber}</th>
-                    <td>{item.customerMaskedName ?? "—"}</td>
-                    <td>{procedureOf(item)}</td>
-                    <td className={css.right}>{item.damageAmount === null ? "—" : `${item.damageAmount.toLocaleString("ko-KR")}원`}</td>
-                    <td>{analysis ? <span className={css.badge} data-tone={analysis.tone}>{analysis.label}</span> : "—"}</td>
+                    <td>{formatDate(item.submittedAt)}</td>
                     <td>{badge ? <span className={css.badge} data-tone={badge.tone}>{badge.label}</span> : "—"}</td>
+                    <td><ApplicationStatus item={item} type="REFUND" /></td>
+                    <td><ApplicationStatus item={item} type="COMPENSATION" /></td>
                     <td className={assignee ? undefined : css.muted}>{assignee ?? "미배정"}</td>
                     <td className={css.center}>{assignee
-                      ? <Link className={css.outline} href={`/incidents/${item.incidentId}`}>상세 보기</Link>
+                      ? item.assignment.assignedEmployeeId === me
+                        ? <Link className={css.outline} href={`/incidents/${item.incidentId}`}>상세 보기</Link>
+                        : <button type="button" className={css.outline} onClick={() => setRestrictedCase({
+                          incidentId: item.incidentId, number: item.incidentNumber, assignee,
+                        })}>상세 보기</button>
                       : <button type="button" className={css.primary} disabled={assigning !== undefined} onClick={() => void assign(item)}>
                         {assigning === item.incidentId ? "배정 중" : "담당하기"}</button>}</td>
                   </tr>;
                 })}
         </tbody>
       </table>
-      <p className={css.privacy}>※ 개인정보 보호법 제18조 및 제59조에 따라 고객정보의 목적 외 이용, 무단 제공 및 누설을 금합니다. 고객명은 마스킹되어 표시됩니다.</p>
+      <p className={css.privacy}>※ 개인정보 보호법 제18조 및 제59조에 따라 고객정보의 목적 외 이용, 무단 제공 및 누설을 금합니다.</p>
     </section>
+    {restrictedCase && <AccessRequestDialog key={restrictedCase.incidentId} {...restrictedCase}
+      onClose={() => setRestrictedCase(undefined)} />}
   </main>;
 }

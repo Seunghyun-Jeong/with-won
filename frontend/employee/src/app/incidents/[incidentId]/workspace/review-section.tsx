@@ -355,7 +355,7 @@ export function ReviewSection({ data, tab }: { data: CaseData; tab: Tab }) {
   const decisions = (summary.decisions ?? []).filter((decision) => decision.applicationId === applicationOf(summary, tab === "refund" ? "REFUND" : "COMPENSATION")?.applicationId);
 
   return <>
-    <PageTitle title="환급·자율배상 심사" core description="AI가 정리한 사실과 근거를 활용해 직원이 최종 심사합니다." />
+    <PageTitle title="환급·자율배상 심사" description="AI가 정리한 사실과 근거를 활용해 직원이 최종 심사합니다." />
     <section className={css.card}>
       <h2 className={css.sectionTitle}>신청 절차 심사</h2>
       <div className={css.subTabs} role="tablist">

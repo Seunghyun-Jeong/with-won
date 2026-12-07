@@ -284,7 +284,7 @@ public class AiJobService {
                 if (isReadingEvidence(incidentId)) {
                     throw new EvidenceStillReadingException();
                 }
-                yield select(evidences.findLatestVersions(incidentId));
+                yield analysisSelection(evidences.findLatestVersions(incidentId));
             }
             case EVIDENCE -> selectChosen(incidentId, ids);
         };
@@ -319,6 +319,9 @@ public class AiJobService {
                 throw new AiJobRequestInvalidException("이 사건의 서류 버전이 아닙니다: " + id);
             }
             chosen.add(version);
+        }
+        if (chosen.stream().anyMatch(AiJobService::isIdCard)) {
+            throw new AiJobRequestInvalidException("신분증은 분석에 넣지 않습니다.");
         }
         EvidenceSelection selection = select(chosen);
         if (selection.evidenceVersionIds().size() != ids.size()) {
@@ -683,14 +686,13 @@ public class AiJobService {
      * 제출한 사건(DRAFT가 아님)에 추출 대기인 서류도 추출 작업도 없을 때, 서류 파일마다 최신 버전 중 추출이 끝나고 마스킹된 줄이 하나라도 있는 것으로
      * 분석 작업 넷을 만든다. 담당자 분석은 제출 시점의 서류만 쓰므로 작성 중(DRAFT)인 사건에는 만들지 않는다(서류 읽기, 분류, 사전 점검은 DRAFT에서도 돈다).
      * 넣을 것이 없거나 같은 fingerprint의 작업이 이미 있으면 그 작업은 만들지 않는다.
-     * 신분증을 빼는 일은 서류 종류 목록이 정해지는 연동 작업에서 한다.
      */
     private void createAnalysisJobsIfReady(long incidentId) {
         tx.executeWithoutResult(status -> {
             if (incidents.findById(incidentId).orElseThrow().isDraft() || isReadingEvidence(incidentId)) {
                 return;
             }
-            EvidenceSelection selection = select(evidences.findLatestVersions(incidentId));
+            EvidenceSelection selection = analysisSelection(evidences.findLatestVersions(incidentId));
             if (selection.table().isEmpty()) {
                 return;
             }
@@ -765,6 +767,18 @@ public class AiJobService {
             }
         }
         return new EvidenceSelection(evidenceVersionIds, documentKeys, table);
+    }
+
+    /**
+     * 분석 네 종류(타임라인, 요약, 서류 점검, 태깅)에 넣을 서류 버전. select에서 신분증을 뺀다. 신분증 글에는 분석에 쓸 사건 내용이 없고
+     * 주민번호 같은 고유식별정보가 몰려 있어, 마스킹이 OCR 오인식을 놓치면 그대로 LLM으로 나간다. 신분증 확인은 사전 점검이 코드로 한다.
+     */
+    static EvidenceSelection analysisSelection(Collection<EvidenceVersion> candidates) {
+        return select(candidates.stream().filter(v -> !isIdCard(v)).toList());
+    }
+
+    private static boolean isIdCard(EvidenceVersion version) {
+        return documentType(version) == DocumentType.ID_CARD;
     }
 
     private static DocumentType documentType(EvidenceVersion version) {

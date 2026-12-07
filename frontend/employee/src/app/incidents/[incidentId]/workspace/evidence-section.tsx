@@ -35,7 +35,7 @@ export function EvidenceSection({ data }: { data: CaseData }) {
   }
 
   return <>
-    <PageTitle title="증빙자료 및 서류 검토" core description="AI가 분류한 정보와 실제 원본을 나란히 검토합니다." />
+    <PageTitle title="증빙자료 및 서류 검토" description="AI가 분류한 정보와 실제 원본을 나란히 검토합니다." />
     <Message message={message} />
     <section className={css.card}>
       <div className={css.cardHead}>
