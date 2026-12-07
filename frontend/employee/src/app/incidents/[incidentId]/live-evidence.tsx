@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { documentTypeLabel, downloadEvidence, EmployeeApiError, employeeRequest, errorState } from "../../employee-service";
 import type { ReviewData } from "../review-ui/live-analysis";
+import { EvidenceDialog } from "../review-ui/evidence-dialog";
 import css from "../review-ui/review.module.css";
 import styles from "../../page.module.css";
 
@@ -49,28 +50,6 @@ function OriginalPane({ incidentId, file }: { incidentId: string; file: Evidence
   return error ? <p role="alert">{error}</p>
     : original ? <OriginalView original={original} file={file} />
       : <p role="status">원본을 불러오는 중입니다.</p>;
-}
-
-function EvidenceDialog({ title, subtitle, footer, onClose, children }: {
-  title: string; subtitle?: string; footer: string; onClose: () => void; children: ReactNode;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-
-  useEffect(() => {
-    const dialog = ref.current;
-    dialog?.showModal();
-    return () => dialog?.close();
-  }, []);
-
-  return <dialog ref={ref} className={`${css.dialog} ${css.dialogWide}`} aria-labelledby="evidence-dialog-title"
-    onCancel={(event) => { event.preventDefault(); onClose(); }}>
-    <header className={css.dialogHeader}>
-      <div><div><h1 id="evidence-dialog-title">{title}</h1>{subtitle && <p>{subtitle}</p>}</div></div>
-      <button type="button" className={styles.button} onClick={onClose}>닫기</button>
-    </header>
-    {children}
-    <footer className={css.dialogFooter}><p>{footer}</p></footer>
-  </dialog>;
 }
 
 function EvidenceModal({ incidentId, file, onClose }: { incidentId: string; file: EvidenceFile; onClose: () => void }) {
