@@ -110,8 +110,22 @@ public class CompensationCheckItemService {
             Map<String, CompJudgeService.Status> saved) {
         Long incidentTransactionId = line.txId() == null ? null : incidentTransactionIds.get(line.txId());
         CompJudgeService.Status employeeStatus = saved.get(CompensationCheckResults.targetId(line.itemCode(), incidentTransactionId));
-        return CheckItemLineResponse.from(BY_CODE.get(line.itemCode()), line, incidentTransactionId,
+        CheckItem item = BY_CODE.get(line.itemCode());
+        return CheckItemLineResponse.from(item, line, incidentTransactionId, suggestionOf(item, line).name(),
                 employeeStatus == null ? null : employeeStatus.name());
+    }
+
+    /**
+     * 직원 화면에 보여 줄 AI 제안. 문진 없이 서류와 거래 기록만으로 심사하므로 확인 필요 없이 해당/비해당으로만 낸다.
+     * 판정 규칙(CompJudgeService)은 "서류에 없음 ≠ 하지 않음"이라 NEEDS_CHECK를 내지만, 화면 제안에서는 근거가 없으면 비해당으로 본다.
+     * 담당자 판단 항목(소송, 화해, 수사 결과 등)처럼 AI가 볼 자료가 없는 항목도 비해당으로 시작하고 담당자가 바꾼다.
+     * 배상액 계산은 해당(APPLIES)만 제외하므로 NEEDS_CHECK를 비해당으로 보여도 계산 결과는 같다.
+     * 직접 이체 지시(DOC_RECORD)는 접속 기록을 아직 못 읽어 판정이 늘 NEEDS_CHECK라, 검증된 서류 근거가 있으면 해당으로 본다.
+     */
+    static CompJudgeService.Status suggestionOf(CheckItem item, CompJudgeService.Line line) {
+        if (line.status() != CompJudgeService.Status.NEEDS_CHECK) return line.status();
+        if (item.judgeBy() == CheckItem.JudgeBy.DOC_RECORD && !line.tags().isEmpty()) return CompJudgeService.Status.APPLIES;
+        return CompJudgeService.Status.NOT_APPLIES;
     }
 
     private CaseTx toCaseTx(CompensationTransactionProjection projection) {

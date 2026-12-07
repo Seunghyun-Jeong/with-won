@@ -186,7 +186,7 @@ public class EmployeeIncidentService {
             return new EmployeeIncidentDetailResponse(
                     summary, AssignmentResponse.from(incident), null, List.of(), null, null, PermissionsResponse.notAssigned(),
                     List.of(), List.of(), List.of(), List.of(), List.of(), null, null, List.of(),
-                    List.of(), false, incident.getVersion());
+                    List.of(), false, false, incident.getVersion());
         }
 
         EmployeeCustomerProfileResponse customerProfile =
@@ -249,6 +249,8 @@ public class EmployeeIncidentService {
                 notes, reports, reportDetail, analysisSummary, refund, decisionSummaries,
                 applications.stream().filter(a -> "REFUND".equals(a.applicationType()))
                         .anyMatch(a -> statusHistoryRepository.existsByApplicationIdAndEventType(a.applicationId(), "REFUND_BRANCH_NOTICE")),
+                applications.stream().filter(a -> "COMPENSATION".equals(a.applicationType()))
+                        .anyMatch(a -> statusHistoryRepository.existsByApplicationIdAndEventType(a.applicationId(), "COMPENSATION_BRANCH_PAID")),
                 incident.getVersion());
     }
 

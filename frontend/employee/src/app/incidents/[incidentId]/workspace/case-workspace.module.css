@@ -212,17 +212,6 @@
   white-space: nowrap;
 }
 
-.footerBar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  background: white;
-  border: 1px solid #dfe5ee;
-  border-radius: 14px;
-  padding: 18px 28px;
-  color: #6b7280;
-}
-
 .actions {
   display: flex;
   gap: 10px;
@@ -288,6 +277,19 @@
   padding: 0 10px;
   font: inherit;
   background: white;
+}
+
+/* 점검 항목 표: 칸 너비를 colgroup대로 고정해 위아래 표의 열이 맞게 한다. 긴 근거 문장은 칸 안에서 줄바꿈한다. */
+.checkTable {
+  table-layout: fixed;
+}
+
+.checkTable td {
+  overflow-wrap: anywhere;
+}
+
+.checkTable select {
+  width: 100%;
 }
 
 .right { text-align: right !important; }
@@ -357,6 +359,55 @@
   margin-bottom: 6px;
 }
 
+.reviewHistory {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.reviewHistory > strong {
+  margin-bottom: 0;
+  font-size: 16px;
+}
+
+.historyList {
+  display: grid;
+  gap: 10px;
+}
+
+.historyEntry {
+  display: grid;
+  grid-template-columns: 160px 220px minmax(0, 1fr);
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: white;
+}
+
+.historyEntry > div {
+  padding: 12px 16px;
+  border-left: 1px solid #edf1f6;
+}
+
+.historyEntry > div:first-child {
+  border-left: 0;
+}
+
+.historyEntry dt {
+  margin-bottom: 4px;
+  color: #6b7280;
+  font-size: 12px;
+}
+
+.historyEntry dd {
+  margin: 0;
+  color: #1f2937;
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
 /* 절차 단계 */
 .subTabs {
   display: flex;
@@ -390,11 +441,15 @@
 }
 
 .step {
+  width: 100%;
+  border: 0;
   border-radius: 10px;
   padding: 14px 18px;
   background: #f3f5f8;
   color: #6b7280;
+  font: inherit;
   font-size: 13px;
+  text-align: left;
 }
 
 .step b {
@@ -406,9 +461,52 @@
 .step[data-state="done"] { background: #e8f6ec; color: #1b7a3d; }
 .step[data-state="current"] { background: #e6eefb; color: #0b5cad; font-weight: 700; }
 
+button.step[data-state="done"] { cursor: pointer; }
+button.step[data-state="done"]:hover { background: #dff1e5; }
+button.step[data-selected="true"] { box-shadow: inset 0 0 0 2px #1b7a3d; }
+
+.historyView {
+  display: grid;
+  gap: 12px;
+}
+
+.historyViewHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.historyViewHead > strong {
+  font-size: 16px;
+}
+
 .sectionTitle {
   font-size: 17px;
   font-weight: 700;
+}
+
+/* 최종 결정 카드의 항목 제목과 입력 내용을 같은 간격으로 묶는다. */
+.formSection {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* 판단 결과와 사유를 서로 다른 정보 단위로 구분한다. */
+.reasonSection {
+  margin-top: 8px;
+  padding-top: 20px;
+  border-top: 1px solid #edf1f6;
+}
+
+/* 카드 안의 작은 소제목(예: 최종 결정의 판단 사유) */
+.subTitle {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: #1f2937;
 }
 
 .refundReport {
@@ -457,6 +555,9 @@
 .refundReject[open] { display: grid; gap: 14px; }
 
 @media (max-width: 680px) {
+  .historyEntry { grid-template-columns: 1fr; }
+  .historyEntry > div { border-top: 1px solid #edf1f6; border-left: 0; }
+  .historyEntry > div:first-child { border-top: 0; }
   .refundReportLines > div { grid-template-columns: 1fr; gap: 4px; }
   .refundReportFooter { align-items: stretch; flex-direction: column; }
   .refundReportFooter p { margin: 0; }
@@ -747,6 +848,19 @@
 }
 
 .checkRow label {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+/* 서류처럼 개수가 많은 선택지는 한 줄에 하나씩 쌓는다. */
+.checkColumn {
+  display: grid;
+  gap: 8px;
+  font-size: 15px;
+}
+
+.checkColumn label {
   display: inline-flex;
   gap: 6px;
   align-items: center;
