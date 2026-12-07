@@ -70,7 +70,8 @@ export type ApiIncidentDetail = ApiIncident & {
   refundResults: { refundResultId: number; maskedAccountNumber: string; refundAmount: number; noticeDate: string }[]
 }
 export type ApiNotification = {
-  notificationId: number; incidentId: number | null; title: string; message: string; read: boolean; createdAt: string
+  notificationId: number; incidentId: number | null; notificationType: string
+  title: string; message: string; read: boolean; createdAt: string
 }
 export type ApiOutcome = {
   applicationId: number; applicationType: string; status: string; message: string | null; amount: number | null
@@ -198,6 +199,9 @@ export function customerApi(accessToken: string, onExpired: () => void) {
       reason: string; changes: object; evidenceVersionIds: number[] }, key: string) =>
       write<void>('POST', incident(id) + '/amendment-requests', body, key),
     notifications: (signal?: AbortSignal) => allPages<ApiNotification>('/notifications/page', signal),
+    // 팝업 폴링용: 최신순 첫 페이지만 본다. 주기적으로 부르므로 allPages로 전체를 훑지 않는다.
+    recentNotifications: (signal?: AbortSignal) =>
+      get<Page<ApiNotification>>('/notifications/page', { page: 0, size: 20 }, signal).then(({ content }) => content),
     readNotification: (id: number) => write<void>('PATCH', `/notifications/${id}/read`),
     readAllNotifications: () => write<void>('PATCH', '/notifications/read-all'),
   }

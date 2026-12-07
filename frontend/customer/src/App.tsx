@@ -3,6 +3,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Provider, useDispatch, useSelector } from 'react-redux'
 import { applicationProcedures, requireTransactionSelection, restoreDraft, slice, store, type Draft, type Procedure, type SaveApplicationDraft, type Submission } from './application'
+import { NotificationPopup } from './components/NotificationPopup'
 import { WorkspaceDialog } from './components/WorkspaceDialog'
 import { ScreenLayout } from './components/ScreenLayout'
 import { button } from './components/ui'
@@ -635,7 +636,8 @@ function Workspace() {
               신청 내역을 불러오고 있어요.
             </div>
           }>
-            {api && screen === 'submissionHistory' ? <CustomerCasesScreen api={api} initialIncident={openIncident}
+            {/* 이미 신청 내역을 보던 중 팝업으로 다른 사건을 열 수 있어, 대상이 바뀌면 화면을 새로 띄운다. */}
+            {api && screen === 'submissionHistory' ? <CustomerCasesScreen key={openIncident} api={api} initialIncident={openIncident}
               onResume={resumeRemote} busy={busy} /> : session && <ApplicationHistoryFlow
               key={screen}
               customerId={session.userId}
@@ -713,6 +715,17 @@ function Workspace() {
         onResumeDraft={resumeApplication}
         onStartNew={() => go('applicationEligibility')}
       />
+      {api && <NotificationPopup
+        key={accessToken}
+        api={api}
+        // 작성 중 화면·알림함·다른 모달 위에는 겹쳐 띄우지 않는다. 해제되면 바로 다시 확인한다.
+        paused={screen === 'apply' || screen === 'notifications' || Boolean(activeModal) || busy}
+        onOpen={(id) => {
+          // go()가 알림함 외 경로에서 openIncident를 비우므로 이동 후에 지정한다.
+          go('submissionHistory')
+          setOpenIncident(id)
+        }}
+      />}
     </NavigationContext.Provider>
   )
 }
