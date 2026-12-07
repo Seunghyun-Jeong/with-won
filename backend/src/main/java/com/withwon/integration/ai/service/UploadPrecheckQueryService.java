@@ -1,6 +1,7 @@
 package com.withwon.integration.ai.service;
 
 import com.withwon.customer.application.config.CustomerConsentPolicy;
+import com.withwon.customer.evidence.service.CustomerApplicationPreviewService;
 import com.withwon.customer.incident.controller.IncidentNotFoundException;
 import com.withwon.domain.ai.AiEvidenceRepository;
 import com.withwon.domain.ai.AiJob;
@@ -12,8 +13,10 @@ import com.withwon.domain.ai.PrecheckReason;
 import com.withwon.domain.ai.PrecheckStatus;
 import com.withwon.domain.application.ApplicationConsentRepository;
 import com.withwon.domain.application.ConsentType;
+import com.withwon.domain.evidence.DocumentType;
 import com.withwon.domain.evidence.EvidenceVersion;
 import com.withwon.domain.incident.IncidentRepository;
+import com.withwon.integration.ai.dto.CustomerConfirmation;
 import com.withwon.integration.ai.dto.PrecheckMessage;
 import com.withwon.integration.ai.dto.PrecheckVerdict;
 import com.withwon.integration.ai.dto.UploadPrecheckReport;
@@ -29,11 +32,13 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 업로드 서류 사전 점검 상태 조회(피해-27). 업로드 응답은 바로 주고 점검은 작업 큐가 하므로, 고객 화면이 이 조회를 다시 불러 상태를 본다.
- * 상태는 큐 상태에서 정한다. 표를 더하지 않고 PRECHECK 작업의 result_data를 읽는다.
+ * 상태는 큐 상태에서 정한다. 표를 더하지 않고 PRECHECK 작업의 result_data를 읽는다. 서류에서 읽은 칸 값은 저장하지 않고
+ * 조회할 때 extracted_chunks로 계산하고(ConfirmationFields), 고객이 확인한 값은 서류 버전의 customer_confirmation에서 읽는다.
  *
  * <p>동의 행이 없으면 모든 대상 서류가 NOT_CONSENTED다(READ가 만들어지지 않아 읽기 상태로는 알 수 없다). 읽기에서 글자가 없거나
  * 지원하지 않는 파일이면 BLOCKED(UNREADABLE)이다. 그 밖의 읽기 실패와 점검 작업 실패는 장애라 고객이 고칠 수 없어서 UNAVAILABLE이고,
  * 막지 않고 담당자가 확인한다. 내부 오류 내용은 고객에게 내보내지 않는다.
+ * 읽기 실패나 점검이 끝나지 않은 서류도 값이 비어 있을 뿐 확인할 수 있어서, 고객이 직접 채워 확인하면 넘어갈 수 있다.
  */
 @Service
 public class UploadPrecheckQueryService {
@@ -66,7 +71,7 @@ public class UploadPrecheckQueryService {
                         CustomerConsentPolicy.EXTERNAL_AI, CustomerConsentPolicy.EXTERNAL_AI_VERSION)
                 : consents.existsByIncident_IdAndConsentType(incidentId, ConsentType.EXTERNAL_AI.name());
         List<EvidenceVersion> targets = evidences.findLatestVersions(incidentId).stream()
-                .filter(v -> UploadPrecheckService.isTarget(v.getEvidenceFile().getDocumentType())).toList();
+                .filter(UploadPrecheckService::isTarget).toList();
         Map<String, AiJob> jobByKey = new HashMap<>();
         jobs.findAllByRequestKeyIn(targets.stream().flatMap(v -> List.of(readKey(v), precheckKey(v)).stream()).toList())
                 .forEach(j -> jobByKey.put(j.getRequestKey(), j));
@@ -81,10 +86,15 @@ public class UploadPrecheckQueryService {
             if (!canRun && verdict.status() == PrecheckStatus.CHECKING) {
                 verdict = PrecheckVerdict.unavailable();
             }
-            items.add(new Item(version.getEvidenceFile().getId(), version.getId(), version.getEvidenceFile().getDocumentType(),
-                    verdict.status(), verdict.status().canProceed(), verdict.reasons(), verdict.notices()));
+            CustomerConfirmation confirmation = CustomerConfirmation.fromJson(version.getCustomerConfirmation());
+            String documentType = version.getEvidenceFile().getDocumentType();
+            items.add(new Item(version.getEvidenceFile().getId(), version.getId(), documentType, verdict.status(),
+                    verdict.status().canProceed() && confirmation != null, verdict.reasons(), verdict.notices(),
+                    ConfirmationFields.of(DocumentType.valueOf(documentType), version.getExtractedChunks()), confirmation));
         }
-        boolean canProceed = !items.isEmpty() && items.stream().allMatch(Item::canProceed);
+        boolean canProceed = CustomerApplicationPreviewService.REQUIRED_DOCUMENTS.stream()
+                        .allMatch(type -> items.stream().anyMatch(item -> item.documentType().equals(type.name())))
+                && items.stream().allMatch(Item::canProceed);
         return new UploadPrecheckReport(consented, canProceed, items);
     }
 

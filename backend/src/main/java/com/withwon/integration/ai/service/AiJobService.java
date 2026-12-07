@@ -233,7 +233,8 @@ public class AiJobService {
 
     private List<AiJob> customerPrecheckJobs(boolean enqueue) {
         var targets = evidences.findCustomerPrecheckVersions(UploadPrecheckService.targetNames(),
-                READABLE_MIME_TYPES, CustomerConsentPolicy.EXTERNAL_AI, CustomerConsentPolicy.EXTERNAL_AI_VERSION);
+                READABLE_MIME_TYPES, CustomerConsentPolicy.EXTERNAL_AI, CustomerConsentPolicy.EXTERNAL_AI_VERSION).stream()
+                .filter(UploadPrecheckService::isTarget).toList();
         var keys = new ArrayList<String>();
         for (var version : targets) {
             long incidentId = version.getEvidenceFile().getIncident().getId();
@@ -634,7 +635,7 @@ public class AiJobService {
     // ---- 사전 점검: 신청서와 확인원 서류 버전 하나가 올바른 서류인지 본다(피해-27) ----
 
     private void createPrecheckJob(long incidentId, EvidenceVersion version) {
-        if (!UploadPrecheckService.isTarget(version.getEvidenceFile().getDocumentType())) {
+        if (!UploadPrecheckService.isTarget(version)) {
             return;
         }
         String fingerprint = JobKeys.precheckFingerprint(UploadPrecheckService.inputVersion(), version.getSha256());
@@ -661,7 +662,6 @@ public class AiJobService {
             List<FragmentRef> table = select(List.of(version)).table();
             return new PrecheckInput(DocumentType.valueOf(version.getEvidenceFile().getDocumentType()),
                     ChunkJson.extractedLines(version.getExtractedChunks()),
-                    // 근거의 fragment ID를 서류 줄 번호(seq)로 보낸다. 필수 칸 확인이 근거 줄의 위치(bbox)를 찾아 라벨을 보기 때문이다.
                     table.stream().map(ref -> new EvidenceFragment(ref.seq(), ClassifyService.DOCUMENT, null, null,
                             texts.get(ref.seq() - 1))).toList(),
                     texts.contains(null) ? MaskingStatus.PARTIAL : MaskingStatus.DONE);

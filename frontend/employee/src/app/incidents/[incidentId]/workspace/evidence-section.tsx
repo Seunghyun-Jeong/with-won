@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { documentTypeLabel } from "../../../employee-service";
 import { OriginalPane } from "../live-evidence";
+import { CustomerConfirmationPanel } from "./customer-confirmation";
 import { PageTitle, type CaseData } from "./workspace-shared";
 import css from "./case-workspace.module.css";
 
@@ -50,6 +51,8 @@ export function EvidenceSection({ data }: { data: CaseData }) {
               {selected && <OriginalPane key={`${selected.evidenceFileId}-${selected.evidenceVersionId}`} incidentId={incidentId} file={selected} />}
             </div>
           </div>}
+      {selected && requiredDocuments.some((doc) => doc.type === selected.documentType)
+        && <CustomerConfirmationPanel confirmation={selected.customerConfirmation} />}
     </section>
   </>;
 }

@@ -3,6 +3,7 @@ package com.withwon.customer.incident.controller;
 import com.withwon.customer.evidence.controller.AdditionalEvidenceNotAllowedException;
 import com.withwon.customer.evidence.controller.EvidenceDeletionNotAllowedException;
 import com.withwon.customer.evidence.controller.EvidenceNotFoundException;
+import com.withwon.customer.evidence.controller.UploadConfirmationConflictException;
 import com.withwon.customer.evidence.service.InvalidApplicationDocumentsException;
 import java.util.List;
 import com.withwon.domain.notification.NotificationNotFoundException;
@@ -41,6 +42,12 @@ public class CustomerApiErrors {
     @ResponseStatus(HttpStatus.CONFLICT)
     ErrorBody additionalEvidenceConflict() {
         return new ErrorBody("ADDITIONAL_EVIDENCE_NOT_ALLOWED");
+    }
+
+    @ExceptionHandler(UploadConfirmationConflictException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    ErrorBody uploadConfirmationConflict(UploadConfirmationConflictException exception) {
+        return new ErrorBody(exception.code());
     }
 
     record ErrorBody(String code) {}

@@ -13,6 +13,6 @@ public record PrecheckVerdict(PrecheckStatus status, List<PrecheckMessage> reaso
     /** 장애로 점검하지 못함. 판정(UploadPrecheckService)과 조회(UploadPrecheckQueryService)가 같은 문구를 쓴다. */
     public static PrecheckVerdict unavailable() {
         return new PrecheckVerdict(PrecheckStatus.UNAVAILABLE, List.of(), List.of(new PrecheckMessage(
-                PrecheckNotice.AUTO_CHECK_UNAVAILABLE.name(), "지금은 서류를 자동으로 점검하지 못했습니다. 담당자가 확인하니 다음 단계로 진행하셔도 됩니다.")));
+                PrecheckNotice.AUTO_CHECK_UNAVAILABLE.name(), "지금은 서류를 자동으로 점검하지 못했어요. 내용을 직접 확인한 뒤 다음 단계로 진행해 주세요. 담당자가 다시 확인해요.")));
     }
 }

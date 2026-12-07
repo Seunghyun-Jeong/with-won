@@ -1,12 +1,15 @@
 package com.withwon.integration.ai.service;
 
+import com.withwon.customer.evidence.service.ApplicationDocumentCheck;
 import com.withwon.integration.ai.dto.Bbox;
 import com.withwon.integration.ai.dto.Found;
+import com.withwon.integration.ai.dto.IdCardFields;
 import com.withwon.integration.ai.dto.PoliceReportFields;
 import com.withwon.integration.ai.dto.PoliceReportFields.PoliceTransfer;
 import com.withwon.integration.ai.dto.ReadLine;
 import com.withwon.integration.ai.dto.ReliefFormFields;
 import com.withwon.integration.ai.dto.ReliefFormFields.ReliefFormTransfer;
+import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -29,7 +32,10 @@ import java.util.regex.Pattern;
  *
  * <p>확인원은 줄의 위치를 쓰지 않고 읽는 순서 그대로 쓴다. 세로 위치로 다시 정렬하면 사고개요 줄 순서가 깨진다.
  * 줄이 낱말 가운데서 끊기므로("KB국|민은행", "3|,500,000원") 사고개요는 공백 없이 이어 붙여 읽는다.
- * 금액은 AmountNormalizer, 시각은 TimeNormalizer가 읽는다.
+ * 금액은 AmountNormalizer, 시각과 날짜는 TimeNormalizer가 읽는다.
+ *
+ * <p>신분증은 주민등록번호가 보이는 줄에서 생년월일을 계산하고({@link #birthDateOf}, 일곱째 자리 1, 2, 5, 6은 1900년대, 3, 4, 7, 8은 2000년대),
+ * 그 줄 앞의 이름 모양 줄을 성명으로, 뒤의 날짜만 있는 줄을 발급일로 읽는다. 주민번호 자체는 결과에 담지 않는다.
  */
 public final class FormFieldExtractor {
 
@@ -41,7 +47,7 @@ public final class FormFieldExtractor {
     private static final Pattern ISSUE_NUMBER = Pattern.compile("제\\d{4}-\\d+호");
     private static final Pattern ISSUER = Pattern.compile("[가-힣]+(?:\\s+[가-힣]+){0,4}\\s*경찰서\\s*장");
     // "사건"이 "접수번호"와 다른 줄로 나뉘는 서류가 있어 "사건"은 요구하지 않는다.
-    static final Pattern CASE_NUMBER_VALUE = Pattern.compile("\\d{4}-\\d{4,6}");
+    private static final Pattern CASE_NUMBER_VALUE = Pattern.compile("\\d{4}-\\d{4,6}");
     private static final Pattern CASE_NUMBER = Pattern.compile("(?:접\\s*수|사\\s*건)\\s*번\\s*호\\s*[:：]?\\s*"
             + "(?:[가-힣]+(?:\\s+[가-힣]+){0,4}\\s*경찰서\\s*)?(" + CASE_NUMBER_VALUE + ")");
     private static final Pattern RELIEF_CELL_LABEL = Pattern.compile("성\\s*명|명\\s*의\\s*인|금융\\s*회사\\s*등|개설\\s*점포"
@@ -52,6 +58,10 @@ public final class FormFieldExtractor {
     private static final Set<String> LABELS = Set.of("성명", "생년월일", "주소", "전화번호", "명의인", "신청인", "피해자", "접수번호", "접수일자",
             "개설점포", "금융회사등", "자산종류", "계정정보", "수량", "일시", "신청내용", "첨부서류", "피해일시", "피해장소", "피해상황",
             "사고개요", "용도", "담당자", "처리기간", "수수료", "안내사항", "예금주");
+    // 뒷자리는 일곱째 자리까지만 본다. 마스킹된 서류도 읽히게 하고 주민번호 전체를 쥐고 있지 않으려는 것이다.
+    private static final Pattern RRN = Pattern.compile("(\\d{6})\\s*-\\s*(\\d)");
+    // 연도는 네 자리여야 한다(TimeNormalizer.date는 연도가 없어도 읽어서 여기서 막는다).
+    private static final Pattern FULL_DATE = Pattern.compile("\\d{4}\\s*[년.\\-/]\\s*\\d{1,2}\\s*[월.\\-/]\\s*\\d{1,2}\\s*[일.]?");
     private static final Pattern DAMAGE = Pattern.compile("금\\s*([\\d,]+원)");
     static final Pattern POLICE_NARRATIVE = Pattern.compile("^\\s*\\(?\\s*(?:신\\s*고\\s*내\\s*용|사\\s*고\\s*개\\s*요)\\s*\\)?\\s*[:：]?\\s*");
     private static final Pattern VICTIM_ACCOUNT = Pattern.compile("계좌\\((\\d[\\d-]+\\d)\\)");
@@ -219,6 +229,55 @@ public final class FormFieldExtractor {
                 .map(l -> new Found<>(l.text(), l.seq())).orElse(null);
     }
 
+    // ---- 신분증 ----
+
+    /** 주민등록번호가 보이는 첫 줄을 기준으로 읽는다. 이름 줄은 그 줄 앞에서 가장 가까운 이름 모양 줄(신분증 제목은 제외)이다. */
+    public static IdCardFields idCard(List<ReadLine> lines) {
+        List<Indexed> all = indexed(lines);
+        Indexed rrnLine = all.stream().filter(l -> RRN.matcher(l.text()).find()).findFirst().orElse(null);
+        if (rrnLine == null) {
+            return new IdCardFields(null, null, null);
+        }
+        Found<String> name = all.stream().filter(l -> l.seq() < rrnLine.seq() && l.page() == rrnLine.page())
+                .filter(l -> NAME.matcher(idCardName(l)).matches() && !ApplicationDocumentCheck.isIdTitle(l.text()))
+                .reduce((first, second) -> second).map(l -> new Found<>(idCardName(l), l.seq())).orElse(null);
+        Found<LocalDate> issueDate = all.stream().filter(l -> l.seq() > rrnLine.seq() && l.page() == rrnLine.page()
+                        && FULL_DATE.matcher(l.text().strip()).matches())
+                .findFirst().map(l -> {
+                    LocalDate date = TimeNormalizer.date(l.text(), 0);
+                    return date == null ? null : new Found<>(date, l.seq());
+                }).orElse(null);
+        return new IdCardFields(name, birthDateOf(rrnLine.text(), rrnLine.seq()), issueDate);
+    }
+
+    /** 이름 줄의 공백과, 끝에 붙은 한자 괄호("김우리(金宇利)")를 뗀 글. 괄호 안에 한글이 있으면 떼지 않는다. */
+    private static String idCardName(Indexed l) {
+        return compact(l).replaceFirst("\\((?![^)]*[가-힣])[^)]*\\)$", "");
+    }
+
+    /** 주민번호(앞 6자리-일곱째 자리 이상)에서 생년월일. 일곱째 자리가 1~8이 아니거나 없는 날짜면 null. 이 계산의 주인이다. */
+    private static Found<LocalDate> birthDateOf(String rrnText, int seq) {
+        Matcher m = RRN.matcher(rrnText);
+        if (!m.find()) {
+            return null;
+        }
+        int century = switch (m.group(2).charAt(0)) {
+            case '1', '2', '5', '6' -> 1900;
+            case '3', '4', '7', '8' -> 2000;
+            default -> -1;
+        };
+        if (century < 0) {
+            return null;
+        }
+        String front = m.group(1);
+        try {
+            return new Found<>(LocalDate.of(century + Integer.parseInt(front.substring(0, 2)), Integer.parseInt(front.substring(2, 4)),
+                    Integer.parseInt(front.substring(4, 6))), seq);
+        } catch (DateTimeException e) {
+            return null;
+        }
+    }
+
     // ---- 위치 ----
 
     /** 라벨 오른쪽, 같은 행에서 pattern에 맞는 가장 가까운 줄(같은 쪽만). */
@@ -230,7 +289,7 @@ public final class FormFieldExtractor {
                 .map(l -> new Found<>(l.text(), l.seq())).orElse(null);
     }
 
-    /** 서식의 칸 이름 줄인가(공백과 끝의 ":" 무시). 값 모양 확인(PrecheckFieldsService)도 같이 쓴다. */
+    /** 서식의 칸 이름 줄인가(공백과 끝의 ":" 무시). 신청서 증거 읽기(ApplicationEvidenceExtractor)도 같이 쓴다. */
     static boolean isLabel(String text) {
         return LABELS.contains(text.replaceAll("\\s+", "").replaceAll("[:：]$", ""));
     }
@@ -239,7 +298,7 @@ public final class FormFieldExtractor {
         return sameRow(a.line(), b.line());
     }
 
-    /** 같은 행인지: 세로 가운데 차이가 두 줄 높이 중 큰 값보다 작다(쪽이 같은지는 부르는 쪽이 본다). 필수 칸 라벨 확인(PrecheckFieldsService)도 같이 쓴다. */
+    /** 같은 행인지: 세로 가운데 차이가 두 줄 높이 중 큰 값보다 작다(쪽이 같은지는 부르는 쪽이 본다). 신청서 증거 읽기(ApplicationEvidenceExtractor)도 같이 쓴다. */
     static boolean sameRow(ReadLine a, ReadLine b) {
         return Math.abs(centerY(a) - centerY(b)) < Math.max(a.bbox().h(), b.bbox().h());
     }

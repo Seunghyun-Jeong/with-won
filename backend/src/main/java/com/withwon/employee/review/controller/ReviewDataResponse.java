@@ -25,9 +25,18 @@ public record ReviewDataResponse(List<EvidenceFileItem> evidenceFiles, List<Clas
                                        String counterpartyAccount, String reviewStatus, boolean reservedByOtherIncident) {
     }
 
-    /** evidenceVersionId는 그 서류 파일의 가장 최근 버전이다. */
+    /**
+     * evidenceVersionId는 그 서류 파일의 가장 최근 버전이다. customerConfirmation은 고객이 그 버전의 내용을 확인한 결과이고 확인하지 않았으면 null이다.
+     */
     public record EvidenceFileItem(long evidenceFileId, String documentType, String classificationSource, long evidenceVersionId,
-            String fileName, String mimeType) {
+            String fileName, String mimeType, CustomerConfirmation customerConfirmation) {
+    }
+
+    /** 고객이 확인한 값(진술). edited인 칸은 고객이 고치거나 채운 것이라 ocrValue(서류 원본에서 읽은 값, 못 읽었으면 null)와 대조해 본다. */
+    public record CustomerConfirmation(LocalDateTime confirmedAt, List<ConfirmedField> fields) {
+    }
+
+    public record ConfirmedField(String key, String label, String value, boolean edited, String ocrValue) {
     }
 
     public record Classification(long evidenceFileId, long evidenceVersionId, long analysisVersionId, String suggestedType,

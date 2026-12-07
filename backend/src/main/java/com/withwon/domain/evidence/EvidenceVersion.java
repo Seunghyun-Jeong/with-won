@@ -55,6 +55,9 @@ public class EvidenceVersion {
     @Column(name = "masked_chunks", columnDefinition = "json")
     private String maskedChunks;
 
+    @Column(name = "customer_confirmation", columnDefinition = "json")
+    private String customerConfirmation;
+
     @Column(name = "extraction_error", length = 255)
     private String extractionError;
 
@@ -90,6 +93,11 @@ public class EvidenceVersion {
     public void failExtraction(String reason) {
         this.extractionStatus = ExtractionStatus.FAILED.name();
         this.extractionError = reason.length() > 255 ? reason.substring(0, 255) : reason;
+    }
+
+    /** 고객이 서류 내용을 확인한 결과(CustomerConfirmation JSON). 서류를 다시 올리면 새 버전이라 확인도 새로 받는다. */
+    public void confirmByCustomer(String customerConfirmation) {
+        this.customerConfirmation = customerConfirmation;
     }
 
     public Long getId() {
@@ -138,6 +146,10 @@ public class EvidenceVersion {
 
     public String getMaskedChunks() {
         return maskedChunks;
+    }
+
+    public String getCustomerConfirmation() {
+        return customerConfirmation;
     }
 
     public String getExtractionError() {

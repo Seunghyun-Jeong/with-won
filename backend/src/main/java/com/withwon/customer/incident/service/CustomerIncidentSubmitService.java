@@ -18,6 +18,7 @@ import com.withwon.domain.evidence.DocumentType;
 import com.withwon.domain.evidence.EvidenceFileRepository;
 import com.withwon.domain.incident.Incident;
 import com.withwon.domain.incident.IncidentRepository;
+import com.withwon.integration.ai.service.UploadPrecheckQueryService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -27,6 +28,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 
@@ -40,6 +42,7 @@ public class CustomerIncidentSubmitService {
     private final EvidenceFileRepository evidenceFileRepository;
     private final ApplicationConsentRepository consents;
     private final CustomerApplicationProperties config;
+    private final UploadPrecheckQueryService precheck;
     private final Clock clock;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -48,9 +51,10 @@ public class CustomerIncidentSubmitService {
                                          ApplicationRepository applicationRepository,
                                          ApplicationFormVersionRepository formVersionRepository,
                                          EvidenceFileRepository evidenceFileRepository,
-                                         ApplicationConsentRepository consents, CustomerApplicationProperties config) {
+                                         ApplicationConsentRepository consents, CustomerApplicationProperties config,
+                                         UploadPrecheckQueryService precheck) {
         this(incidentRepository, applicationRepository, formVersionRepository, evidenceFileRepository, consents,
-                config, Clock.systemUTC());
+                config, precheck, Clock.systemUTC());
     }
 
     CustomerIncidentSubmitService(IncidentRepository incidentRepository,
@@ -58,7 +62,7 @@ public class CustomerIncidentSubmitService {
                                   ApplicationFormVersionRepository formVersionRepository,
                                   EvidenceFileRepository evidenceFileRepository,
                                   Clock clock) {
-        this(incidentRepository, applicationRepository, formVersionRepository, evidenceFileRepository, null, null, clock);
+        this(incidentRepository, applicationRepository, formVersionRepository, evidenceFileRepository, null, null, null, clock);
     }
 
     private CustomerIncidentSubmitService(IncidentRepository incidentRepository,
@@ -66,13 +70,14 @@ public class CustomerIncidentSubmitService {
                                   ApplicationFormVersionRepository formVersionRepository,
                                   EvidenceFileRepository evidenceFileRepository,
                                   ApplicationConsentRepository consents, CustomerApplicationProperties config,
-                                  Clock clock) {
+                                  UploadPrecheckQueryService precheck, Clock clock) {
         this.incidentRepository = incidentRepository;
         this.applicationRepository = applicationRepository;
         this.formVersionRepository = formVersionRepository;
         this.evidenceFileRepository = evidenceFileRepository;
         this.consents = consents;
         this.config = config;
+        this.precheck = precheck;
         this.clock = clock;
     }
 
@@ -128,7 +133,10 @@ public class CustomerIncidentSubmitService {
             throw new IllegalArgumentException("Submission consent is required.");
         }
         boolean initialSubmission = incident.isDraft();
-        if (consents != null && initialSubmission) requireAttachedDocuments(incidentId);
+        if (consents != null && initialSubmission) {
+            requireAttachedDocuments(incidentId);
+            requireConfirmedDocuments(customerId, incidentId);
+        }
 
         LocalDateTime submittedAt = LocalDateTime.now(clock);
         for (Application application : selected) {
@@ -178,6 +186,35 @@ public class CustomerIncidentSubmitService {
                         type, null, null, "MISSING_DOCUMENT", "필수 서류를 첨부해 주세요."))
                 .toList();
         if (!missing.isEmpty()) throw new InvalidApplicationDocumentsException(missing);
+    }
+
+    /**
+     * 사전 점검 조회의 canProceed를 다시 검사한다(고객 화면의 다음 버튼과 같은 규칙이라 서류별 판정은 조회가 주인이다).
+     * 다른 서류, 못 읽음, 동의 없음은 점검이 준 이유 코드를, 확인하지 않은 서류는 NOT_CONFIRMED를 서류별로 알린다.
+     */
+    private void requireConfirmedDocuments(Long customerId, Long incidentId) {
+        var report = precheck.read(customerId, incidentId);
+        if (report.canProceed()) return;
+        var issues = new ArrayList<InvalidApplicationDocumentsException.Issue>();
+        for (DocumentType type : CustomerApplicationPreviewService.REQUIRED_DOCUMENTS) {
+            var items = report.evidences().stream().filter(item -> type.name().equals(item.documentType())).toList();
+            if (items.isEmpty()) {
+                issues.add(new InvalidApplicationDocumentsException.Issue(
+                        type, null, null, "MISSING_DOCUMENT", "필수 서류를 첨부해 주세요."));
+            }
+            for (var item : items) {
+                if (item.canProceed()) continue;
+                var reason = item.reasons().stream().findFirst().orElse(null);
+                if (reason != null) {
+                    issues.add(new InvalidApplicationDocumentsException.Issue(
+                            type, item.evidenceFileId(), null, reason.code(), reason.message()));
+                } else {
+                    issues.add(new InvalidApplicationDocumentsException.Issue(
+                            type, item.evidenceFileId(), null, "NOT_CONFIRMED", "서류 내용을 확인해 주세요."));
+                }
+            }
+        }
+        throw new InvalidApplicationDocumentsException(issues);
     }
 
     private String withSubmissionMetadata(ObjectNode form, Incident incident, LocalDateTime submittedAt) {

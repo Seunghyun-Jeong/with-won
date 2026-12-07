@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { applicationProcedures, store, type Draft, type Procedure, type SaveApplicationDraft } from '@/application'
 import { Icon } from '@/components/ui'
 import type { ApplicationApplicant } from '@/customerProfile'
-import { customerApiMessage, type ApiEvidence, type CustomerApi, type Precheck } from '@/customerApi'
+import { customerApiMessage, type ApiEvidence, type CustomerApi } from '@/customerApi'
 import { applicationTypes } from '@/customerApplication'
 import { useNavigation } from '@/navigation'
 import { ApplicationStepLayout, applicationButton } from './ApplicationStepLayout'
@@ -16,6 +16,7 @@ import {
   secondaryButton,
   SupplementEditor,
 } from './DocumentAttachments'
+import { DocumentConfirmations, documentsConfirmed, documentsPendingNotice, usePrecheck } from './DocumentConfirmation'
 import { FormEditor, Snapshot } from './DocumentForm'
 import { loadAttachment } from './attachmentStore'
 import {
@@ -261,7 +262,6 @@ export function DocumentSubmissionFlow({
   const [agreement, setAgreement] = useState('')
   const [pdfState, setPdfState] = useState<PdfReviewState>()
   const [pdfAttempt, setPdfAttempt] = useState(0)
-  const [precheck, setPrecheck] = useState<Precheck>()
   const [extraFiles, setExtraFiles] = useState<ApiEvidence[]>([])
   const [file, setFile] = useState<File>()
   const [extraType, setExtraType] = useState('EVIDENCE')
@@ -274,22 +274,14 @@ export function DocumentSubmissionFlow({
   const documents = editingDocuments ?? draft.documents
   const remoteId = draft.remote?.incidentId
   const [filesChanged, setFilesChanged] = useState(0)
+  const [precheck, setPrecheck] = usePrecheck(api, remoteId, `${filesChanged}:${draft.remote?.version}`)
   useEffect(() => {
     if (!api || remoteId === undefined) return
     const controller = new AbortController()
-    const client = api
-    function refresh() {
-      if (remoteId === undefined || document.visibilityState === 'hidden') return
-      client.prechecks(remoteId, controller.signal).then((report) => {
-        if (!controller.signal.aborted) setPrecheck(report)
-      }).catch(() => {})
-    }
     api.evidence(remoteId, controller.signal).then((items) => {
       if (!controller.signal.aborted) setExtraFiles(items.filter(({ documentType }) => !['ID_CARD', 'INCIDENT_CONFIRMATION'].includes(documentType)))
     }).catch(() => {})
-    refresh()
-    const timer = window.setInterval(refresh, 4000)
-    return () => { controller.abort(); window.clearInterval(timer) }
+    return () => controller.abort()
   }, [api, remoteId, filesChanged, draft.remote?.version])
   const { attachments } = documents
   const [checkedAttachments, setCheckedAttachments] = useState<{
@@ -323,7 +315,8 @@ export function DocumentSubmissionFlow({
     missingAttachments?.includes(key) ? undefined : attachments[key]
   const readyForSign = Boolean(nextProcedure && missingAttachments?.length === 0 && model.canSubmit(nextProcedure))
   const canSign = (procedure: Procedure) => readyForSign && model.canSubmit(procedure)
-  const readyForServerSubmission = Boolean(submissionConsent && unsigned.length && missingAttachments?.length === 0
+  const documentsPending = Boolean(api && remoteId !== undefined && !hasPriorSubmission && !documentsConfirmed(precheck))
+  const readyForServerSubmission = Boolean(submissionConsent && unsigned.length && missingAttachments?.length === 0 && !documentsPending
     && model.ready('refund') && unsigned.every((procedure) => model.canSubmit(procedure)))
   const agreementVersion = draft.remote ? JSON.stringify(unsigned.map(model.packet)) : ''
   const version = (procedure: Procedure) => JSON.stringify(model.packet(procedure))
@@ -577,11 +570,11 @@ export function DocumentSubmissionFlow({
             {extraError && <p role="alert" className="text-sm text-[#a23a19]">{extraError}</p>}
           </section>
         )}
-        {precheck?.evidences.map((item) => <div key={item.evidenceFileId} className="space-y-1 rounded-xl bg-[#f4f7fa] p-3 text-sm">
-          <p className="font-semibold">{item.status === 'CHECKING' ? '서류 사전 점검 중' : item.status === 'BLOCKED' ? '다시 첨부해 주세요'
-            : item.status === 'UNAVAILABLE' ? '담당자가 서류를 확인해요' : '서류 확인 결과'}</p>
-          {[...item.reasons, ...item.notices].map(({ message }) => <p key={message}>{message}</p>)}
-        </div>)}
+        {api && remoteId !== undefined && !hasPriorSubmission && precheck && (
+          <DocumentConfirmations api={api} incidentId={remoteId} precheck={precheck} disabled={busy || extraBusy}
+            onChange={setPrecheck} />
+        )}
+        {documentsPending && <p role="status" className={mutedText}>{documentsPendingNotice}</p>}
         <section aria-labelledby="supplement-upload-title" className={`${card} space-y-3`}>
           <div className="space-y-1">
             <h3 id="supplement-upload-title" className="font-bold text-[#203b57]">보완 요청 서류 제출</h3>
@@ -872,13 +865,6 @@ export function DocumentSubmissionFlow({
             <h3 className="font-bold">제출할 PDF 확인</h3>
             {unsigned.map((procedure) => (
               <ReviewedPdfActions key={procedure} procedure={procedure} file={reviewed?.files[procedure]} />
-            ))}
-            {draft.remote && precheck?.evidences.map((item) => (
-              item.status === 'CHECKING' || item.status === 'BLOCKED' || item.status === 'UNAVAILABLE'
-                ? <p key={item.evidenceFileId} role="status" className={mutedText}>
-                  {item.reasons[0]?.message ?? (item.status === 'CHECKING' ? '첨부 서류를 사전 점검하고 있어요.' : '담당자가 서류를 확인해요.')}
-                </p>
-                : null
             ))}
           </section>
         )}
