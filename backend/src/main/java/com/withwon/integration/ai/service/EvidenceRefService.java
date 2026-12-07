@@ -40,6 +40,6 @@ public class EvidenceRefService {
             throw new ReviewRequestInvalidException(
                     "서류 버전 " + reference.evidenceVersionId() + "에 chunkId " + reference.chunkId() + "이 없습니다.");
         }
-        return new EvidenceRef(version.getId(), reference.chunkId(), null, true);
+        return new EvidenceRef(version.getId(), reference.chunkId(), null, null, true);
     }
 }

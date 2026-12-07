@@ -58,8 +58,8 @@ class AnalysisRowsTest {
     void 근거의_fragment_번호를_서류_버전과_seq로_바꾼다() throws Exception {
         List<FragmentRef> table = List.of(new FragmentRef(10, 1), new FragmentRef(10, 3), new FragmentRef(12, 2));
         var event = new TimelineEvent("what", "표시", null, TIME, EvidenceStatus.NEEDS_CHECK,
-                List.of(new Evidence(3L, "11.18", true), new Evidence(null, "없는 번호", false),
-                        new Evidence(2L, "14:32", false)),
+                List.of(new Evidence(3L, "11.18", "11.18", true), new Evidence(null, "없는 번호", "없는 번호", false),
+                        new Evidence(2L, "14:32", "14:32", false)),
                 List.of("[인물9]"), List.of("300만원"));
 
         JsonNode data = new JsonMapper().readTree(AnalysisRows.evidenceData(event, table));
@@ -115,7 +115,7 @@ class AnalysisRowsTest {
     @Test
     void 요약_JSON의_근거는_서류_버전과_seq이고_범위_밖_번호는_null이다() throws Exception {
         var result = new SummaryResult(
-                List.of(finding("문장", EvidenceStatus.VERIFIED, new Evidence(3L, "인용", true), new Evidence(9L, "없음", false))),
+                List.of(finding("문장", EvidenceStatus.VERIFIED, new Evidence(3L, "인용", "인용", true), new Evidence(9L, "없음", "없음", false))),
                 List.of(finding("확인", EvidenceStatus.NEEDS_CHECK)), null, List.of());
 
         JsonNode data = new JsonMapper().readTree(AnalysisRows.summaryData("summary-v2", "fake-1", List.of(10L, 12L), result, TABLE));
@@ -142,7 +142,7 @@ class AnalysisRowsTest {
     @Test
     void 서류_점검_JSON은_서류_이름에_맞는_서류_버전을_붙인다() throws Exception {
         var result = new DocCheckResult(List.of(
-                new DocCheck("SMS 1", true, List.of(finding("빈 칸", EvidenceStatus.VERIFIED, new Evidence(1L, "q", true)))),
+                new DocCheck("SMS 1", true, List.of(finding("빈 칸", EvidenceStatus.VERIFIED, new Evidence(1L, "q", "q", true)))),
                 new DocCheck("SMS 2", false, List.of())), null, List.of());
 
         JsonNode data = new JsonMapper().readTree(AnalysisRows.docCheckData("doc-check-v1", "fake-1", List.of(10L, 12L),
@@ -163,7 +163,7 @@ class AnalysisRowsTest {
     @Test
     void 서류_점검_JSON을_읽으면_서류_버전별_보완_여부와_표시_텍스트와_근거가_같다() throws Exception {
         FindingText issue = new FindingText("[피해자]의 빈 칸", "김우리의 빈 칸", EvidenceStatus.VERIFIED,
-                List.of(new Evidence(2L, "빈 칸", true)), List.of(), List.of());
+                List.of(new Evidence(2L, "빈 칸", "빈 칸", true)), List.of(), List.of());
         var result = new DocCheckResult(List.of(new DocCheck("SMS 1", true, List.of(issue)), new DocCheck("SMS 2", false, List.of())),
                 null, List.of());
         String data = AnalysisRows.docCheckData("doc-check-v1", "fake-1", List.of(10L, 12L), result,
@@ -198,7 +198,7 @@ class AnalysisRowsTest {
         List<CheckItem> items = CheckItems.TAG_TARGETS.subList(0, 3);
         String code = items.get(1).code();
         var result = new TagResult(List.of(new TagItem(code, items.get(1).kind(),
-                finding("누르다", EvidenceStatus.VERIFIED, new Evidence(2L, "링크", true)))),
+                finding("누르다", EvidenceStatus.VERIFIED, new Evidence(2L, "링크", "링크", true)))),
                 List.of(items.get(0).code(), items.get(2).code()), null, List.of());
 
         JsonNode data = new JsonMapper().readTree(AnalysisRows.taggingData("tagging-v1", "fake-1", List.of(10L, 12L),
@@ -219,6 +219,35 @@ class AnalysisRowsTest {
     }
 
     @Test
+    void 태깅_JSON은_quote와_maskedQuote를_둘_다_저장하고_다시_읽으면_maskedQuote를_준다() {
+        CheckItem item = CheckItems.TAG_TARGETS.getFirst();
+        var finding = new FindingText("[받은계좌1]로 이체", "482901-01-336417로 이체", EvidenceStatus.VERIFIED,
+                List.of(new Evidence(2L, "482901-01-336417로", "[받은계좌1]로", true)), List.of(), List.of());
+        var result = new TagResult(List.of(new TagItem(item.code(), item.kind(), finding)), List.of(), null, List.of());
+
+        String data = AnalysisRows.taggingData("tagging-v1", "fake-1", List.of(10L), List.of(item), result, TABLE);
+
+        JsonNode ev = new JsonMapper().readTree(data).path("tags").get(0).path("evidence").get(0);
+        assertThat(ev.path("quote").stringValue()).isEqualTo("482901-01-336417로");
+        assertThat(ev.path("maskedQuote").stringValue()).isEqualTo("[받은계좌1]로");
+        assertThat(AnalysisRows.tags(data).getFirst().finding().evidence()).singleElement()
+                .satisfies(e -> assertThat(e.maskedQuote()).isEqualTo("[받은계좌1]로"));
+    }
+
+    @Test
+    void maskedQuote가_없는_옛_태깅_행은_그때_마스킹된_값으로_저장된_quote를_읽는다() {
+        CheckItem item = CheckItems.TAG_TARGETS.getFirst();
+        String old = "{\"tags\":[{\"itemCode\":\"" + item.code() + "\",\"kind\":\"" + item.kind().name()
+                + "\",\"text\":\"t\",\"displayText\":\"t\",\"status\":\"VERIFIED\","
+                + "\"evidence\":[{\"seq\":3,\"quote\":\"[받은계좌1]로\",\"verified\":true}]}]}";
+
+        assertThat(AnalysisRows.tags(old).getFirst().finding().evidence()).singleElement().satisfies(e -> {
+            assertThat(e.quote()).isEqualTo("[받은계좌1]로");
+            assertThat(e.maskedQuote()).isEqualTo("[받은계좌1]로");
+        });
+    }
+
+    @Test
     void 타임라인_JSON은_공통_필드만_있다() throws Exception {
         JsonNode data = new JsonMapper().readTree(AnalysisRows.timelineData("timeline-v3", "fake-1", List.of(10L)));
 
@@ -231,7 +260,7 @@ class AnalysisRowsTest {
     void 분류_결과는_종류와_이유를_저장하고_근거는_서류_버전과_seq로_바꾸며_읽어_오면_표시_텍스트를_준다() throws Exception {
         List<FragmentRef> table = List.of(new FragmentRef(10, 1), new FragmentRef(10, 3));
         FindingText reason = new FindingText("[피해자]의 확인원", "김우리의 확인원", EvidenceStatus.VERIFIED,
-                List.of(new Evidence(2L, "피해일시", true), new Evidence(9L, "없는 번호", false)), List.of(), List.of());
+                List.of(new Evidence(2L, "피해일시", "피해일시", true), new Evidence(9L, "없는 번호", "없는 번호", false)), List.of(), List.of());
 
         String data = AnalysisRows.classifyData("classify-v1", "fake-1", 10, new ClassifyResult(DocumentType.INCIDENT_CONFIRMATION, reason,
                 null, List.of()), table);

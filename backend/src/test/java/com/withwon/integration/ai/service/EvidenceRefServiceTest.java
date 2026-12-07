@@ -56,7 +56,7 @@ class EvidenceRefServiceTest {
     void 이_사건_서류의_줄이면_인용문은_null이고_verified는_true다() {
         List<EvidenceRef> refs = service.confirm(INCIDENT, List.of(new EvidenceReference(11L, 2), new EvidenceReference(11L, 1)));
 
-        assertThat(refs).containsExactly(new EvidenceRef(11L, 2, null, true), new EvidenceRef(11L, 1, null, true));
+        assertThat(refs).containsExactly(new EvidenceRef(11L, 2, null, null, true), new EvidenceRef(11L, 1, null, null, true));
     }
 
     @Test

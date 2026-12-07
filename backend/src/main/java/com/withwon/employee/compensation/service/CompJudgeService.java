@@ -190,7 +190,7 @@ public class CompJudgeService {
     /** 태그의 텍스트와 근거 인용문에 쓴 계좌 가명 라벨이 있으면 라벨 계좌와 금액에 맞는 거래들, 라벨이 없으면 금액에 맞는 거래들. 둘 다 없으면 비어 있다. */
     private static List<CaseTx> txsOf(TagItem tag, List<CaseTx> txs, List<MaskLabel> labels) {
         List<String> texts = Stream.concat(Stream.of(tag.finding().text()),
-                tag.finding().evidence().stream().map(Evidence::quote)).toList();
+                tag.finding().evidence().stream().map(Evidence::maskedQuote)).toList();
         Set<String> accounts = labels.stream().filter(l -> l.kind() == MaskLabel.Kind.ACCOUNT)
                 .filter(l -> texts.stream().anyMatch(t -> t.contains(l.label())))
                 .map(l -> AccountNumbers.digits(l.value())).collect(toSet());
