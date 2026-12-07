@@ -145,11 +145,10 @@ public class CustomerIncidentSubmitService {
             ApplicationFormVersion draft = formVersionRepository
                     .findTopByApplication_IdOrderByVersionNoDesc(application.getId())
                     .orElseThrow(() -> new IllegalArgumentException("Each application requires a saved form."));
-            JsonNode form = validateRequiredFormFields(draft.getFormData());
+            JsonNode form = validateRequiredFormFields(draft.getFormData(), application.getApplicationType());
             if (submissionPolicy != null && incident.isDraft() && application == selected.getFirst()) {
                 var report = prechecks.read(customerId, incidentId);
-                boolean evidenceOnly = "EVIDENCE_ONLY".equals(form.path("transactionSelectionMode").asText());
-                if (!(evidenceOnly ? report.canProceedWithVariants() : report.canProceed())) {
+                if (!(usesUploadedDocuments(form) ? report.canProceedWithVariants() : report.canProceed())) {
                     throw new IllegalArgumentException("Evidence precheck must be completed before submission.");
                 }
             }
@@ -181,7 +180,7 @@ public class CustomerIncidentSubmitService {
             throw new IllegalArgumentException("Please use the current compensation questionnaire.");
         }
         JsonNode compensation = form.path("compensationForm");
-        if ("EVIDENCE_ONLY".equals(form.path("transactionSelectionMode").asText())) {
+        if (usesUploadedDocuments(form)) {
             requireNonEmptyArray(compensation, "evidenceTransfers");
             validateQuestionnaire(compensation.path("questionnaire"));
             return;
@@ -225,16 +224,23 @@ public class CustomerIncidentSubmitService {
         }
     }
 
-    private JsonNode validateRequiredFormFields(String formData) {
+    private static boolean usesUploadedDocuments(JsonNode form) {
+        return "EVIDENCE_ONLY".equals(form.path("transactionSelectionMode").asText())
+                || form.path("customerDraft").path("evidenceIntake").asBoolean();
+    }
+
+    private JsonNode validateRequiredFormFields(String formData, String applicationType) {
         try {
             JsonNode form = objectMapper.readTree(formData);
             if (form == null || !"EVIDENCE_ONLY".equals(form.path("transactionSelectionMode").asText())) {
                 requireNonEmptyArray(form, "victimAccountTransfers");
                 requireNonEmptyArray(form, "fraudAccountDeposits");
             }
-            requireObject(form, "refundAssetAccount");
+            if (!usesUploadedDocuments(form) || "REFUND".equals(applicationType)) {
+                requireObject(form, "refundAssetAccount");
+                requireText(form, "refundAccountNumber");
+            }
             requireText(form, "applicationReason");
-            requireText(form, "refundAccountNumber");
             return form;
         } catch (IllegalArgumentException e) {
             throw e;

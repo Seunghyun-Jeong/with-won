@@ -169,7 +169,7 @@ function restoreDraft(saved: Partial<Draft> & { files?: Record<string, string> }
 }
 
 function requireTransactionSelection(draft: Draft): Draft {
-  if (draft.evidenceIntake || draft.step <= 3) return draft
+  if (draft.step <= 3) return draft
   if (!draft.debitAccount) return { ...draft, step: 3, transactions: [] }
   if (!selectedTransactions(draft).length) return { ...draft, step: 4, transactions: [] }
   return draft

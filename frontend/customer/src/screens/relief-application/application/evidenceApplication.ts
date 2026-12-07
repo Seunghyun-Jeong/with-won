@@ -1,10 +1,12 @@
-import type { Draft } from '@/application'
-import type { ApplicationConfig, CustomerApi, DraftRequest, EvidenceApplication, ReliefForm } from '@/customerApi'
+import { selectedTransactions, type Draft, type Transaction } from '@/application'
+import type { ApplicationConfig, CustomerApi, DraftRequest, EvidenceApplication, EvidenceTransfer, ReliefForm } from '@/customerApi'
 import { awarenessDateLabel, awarenessTimeLabel } from './applicationDates'
 import { documentNames, questionnaireAnswers, questionnaireQuestions, type SnapshotSection, type TestPackage } from './submissionDocuments'
 
 export const isGeneratedApplication = (name: string | null) => /^(피해구제신청서|책임분담신청서와문진표)-[0-9a-f]{16}\.pdf$/.test(name ?? '')
-export const evidenceApplicationSteps = 6
+export const evidenceUploadStep = 6
+export const evidenceQuestionnaireStep = 8
+export const evidenceReviewStep = 9
 export type EvidenceQuestion = typeof questionnaireQuestions[number][0]
 export type EvidenceAnswer = keyof typeof questionnaireAnswers
 export type EvidenceQuestionnaire = Partial<Record<EvidenceQuestion, EvidenceAnswer>>
@@ -14,6 +16,47 @@ const section = (title: string, rows: [string, string][]): SnapshotSection => ({
 })
 
 export const evidenceNarrative = (data: EvidenceApplication) => data.relief?.narrative || data.police?.narrative || ''
+
+const digits = (account: string) => account.replace(/\D/g, '')
+const ledgerTimestamp = (transaction: Transaction) => transaction.time ? transaction.date + 'T' + transaction.time : ''
+
+export function matchEvidenceTransactions(draft: Draft, source = draft.extractedApplication) {
+  const selected = selectedTransactions(draft)
+  const relief = source?.relief
+  const accountMatches = !relief?.debitAccount || digits(relief.debitAccount) === digits(draft.debitAccount)
+  const sourceTransfers = accountMatches ? relief?.transfers ?? [] : []
+  const matches = (transaction: Transaction, transfer: EvidenceTransfer) => {
+    if (transaction.amount !== transfer.amount) return false
+    if (transfer.at && !transfer.at.startsWith(ledgerTimestamp(transaction) || transaction.date)) return false
+    const visibleSuffix = transaction.recipient.account.match(/\d{3,}$/)?.[0]
+    return !transfer.account || !visibleSuffix || digits(transfer.account).endsWith(visibleSuffix)
+  }
+  return selected.map((transaction) => {
+    const candidates = sourceTransfers.filter((transfer) => matches(transaction, transfer))
+    const candidate = candidates.length === 1 ? candidates[0] : undefined
+    const sourceTransfer = candidate && selected.filter((other) => matches(other, candidate)).length === 1 ? candidate : undefined
+    const transfer: EvidenceTransfer = {
+      at: ledgerTimestamp(transaction) || sourceTransfer?.at || '',
+      bank: sourceTransfer?.bank || transaction.recipient.bank,
+      account: sourceTransfer?.account || transaction.recipient.account,
+      holder: sourceTransfer?.holder ?? '',
+      amount: transaction.amount,
+    }
+    return { transaction, transfer, matched: Boolean(sourceTransfer),
+      compensation: Boolean(sourceTransfer && source?.compensationTransfers.some((item) =>
+        item.at === sourceTransfer.at && item.amount === sourceTransfer.amount && item.account === sourceTransfer.account)) }
+  })
+}
+
+export function evidenceRefundAccount(draft: Draft) {
+  const relief = draft.extractedApplication?.relief
+  if (!relief) return undefined
+  if (relief.refundAccount) return { financialInstitution: relief.refundBank, accountInfo: relief.refundAccount, holderName: relief.refundHolder }
+  if (draft.refundAccount && draft.refundAccount === draft.debitAccount) {
+    return { financialInstitution: '우리은행', accountInfo: draft.debitAccount, holderName: relief.name }
+  }
+  return undefined
+}
 
 export function evidencePacket(data: EvidenceApplication, questionnaire: EvidenceQuestionnaire, consent: string): TestPackage {
   const { relief, police, recognizedAt, compensationTransfers } = data
@@ -63,33 +106,39 @@ export function evidenceDraftRequest(draft: Draft, config: ApplicationConfig): D
   const { remote, extractedApplication: data, ...customerDraft } = draft
   const relief = data?.relief
   const narrative = data ? evidenceNarrative(data) : ''
+  const includesCompensation = draft.procedures.includes('compensation')
+  const rows = matchEvidenceTransactions(draft)
+  const compensation = includesCompensation ? rows.filter((row) => row.compensation) : []
+  const scoped = !draft.procedures.includes('refund') && compensation.length ? compensation : rows
+  const refund = evidenceRefundAccount(draft)
   const form: ReliefForm = relief ? {
     applicant: { name: relief.name, birthDate: relief.birth, address: relief.address, phone: relief.mobile, email: relief.email },
-    victimAccountTransfers: relief.transfers.map(({ amount, at }) => ({
-      financialInstitution: relief.debitBank, branch: relief.branch, assetType: '원화',
-      accountInfo: relief.debitAccount, holderName: relief.name, transferredAt: at || undefined, amount,
+    victimAccountTransfers: scoped.map(({ transaction, transfer }) => ({
+      financialInstitution: relief.debitBank || '우리은행', branch: relief.branch, assetType: '원화',
+      accountInfo: transaction.account, holderName: relief.name, transferredAt: transfer.at || undefined, amount: transfer.amount,
     })),
-    fraudAccountDeposits: relief.transfers.map(({ bank, account, holder, amount }) => ({
-      financialInstitution: bank, accountInfo: account, holderName: holder, amount,
+    fraudAccountDeposits: scoped.map(({ transfer }) => ({
+      financialInstitution: transfer.bank, accountInfo: transfer.account, holderName: transfer.holder, amount: transfer.amount,
     })),
-    refundAssetAccount: { financialInstitution: relief.refundBank, accountInfo: relief.refundAccount, holderName: relief.refundHolder },
+    refundAssetAccount: refund,
     applicationReason: narrative,
-    refundAccountNumber: relief.refundAccount,
+    refundAccountNumber: refund?.accountInfo,
   } : {}
   return {
     version: remote.version,
-    transactionSelectionMode: 'EVIDENCE_ONLY',
-    transactionIds: [],
+    transactionSelectionMode: 'LEDGER',
+    transactionIds: scoped.flatMap(({ transaction }) => transaction.id ?? []),
+    compensationTransactionIds: data && relief ? compensation.flatMap(({ transaction }) => transaction.id ?? []) : undefined,
     incidentDescription: narrative,
     reliefApplicationForm: form,
-    customerDraft: { ...customerDraft, step: 3 },
-    compensationForm: data && relief ? {
+    customerDraft: { ...customerDraft, step: Math.min(draft.step, evidenceUploadStep) },
+    compensationForm: includesCompensation && data && relief ? {
       firstRecognizedAt: data.recognizedAt,
       incidentDescription: narrative,
       additionalNotes: '',
       schemaVersion: config.schemaVersion,
       questionnaire: draft.evidenceQuestionnaire ?? {},
-      evidenceTransfers: data.compensationTransfers,
+      evidenceTransfers: compensation.map(({ transfer }) => transfer),
     } : undefined,
   }
 }

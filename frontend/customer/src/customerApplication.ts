@@ -1,6 +1,7 @@
 import { requireTransactionSelection, restoreDraft, selectedTransactions, type Draft, type Procedure, type Transaction } from './application'
 import type { ApiAccount, ApiIncidentDetail, ApiTransaction, ApplicationConfig, ApplicationType, CustomerApi, DraftRequest, ReliefForm } from './customerApi'
 import type { ApplicationApplicant } from './customerProfile'
+import { evidenceUploadStep } from './screens/relief-application/application/evidenceApplication'
 import { loadAttachment, saveAttachmentBlob } from './screens/relief-application/application/attachmentStore'
 import { checkAnswers, formModel, type AttachmentKey } from './screens/relief-application/application/submissionDocuments'
 
@@ -127,16 +128,15 @@ export async function restoreServerDraft(api: CustomerApi, incident: ApiIncident
   draft.privacyConsent = privacyConsent
   if (!saved && privacyConsent) draft.step = 3
   draft.documents.submissionId ||= crypto.randomUUID()
-  if (incident.incidentStatus === 'DRAFT' && draft.evidenceIntake) {
-    return { ...draft, step: privacyConsent ? 3 : 2,
-      remote: { incidentId: incident.incidentId, version: incident.version, transactions: [], checkItems: config.checkItems } }
-  }
-  const available = await api.transactions(incident.incidentId)
-  const uploaded = await api.evidence(incident.incidentId)
-  const ledger = ledgerTransactions(available, accounts)
-  draft.transactions = selected
+  const ledger = ledgerTransactions(await api.transactions(incident.incidentId), accounts)
+  draft.remote = { incidentId: incident.incidentId, version: incident.version, transactions: ledger, checkItems: config.checkItems }
+  draft.transactions = draft.evidenceIntake ? saved?.transactions ?? selected : selected
   if (!accounts.some(({ accountNumber }) => accountNumber === draft.debitAccount)) {
     draft.debitAccount = ledger.find(({ id, disabled }) => id != null && !disabled && selected.includes(id))?.account ?? ''
+  }
+  if (incident.incidentStatus === 'DRAFT' && draft.evidenceIntake) {
+    draft.step = privacyConsent ? Math.min(draft.step < 3 ? 3 : draft.step, evidenceUploadStep) : 2
+    return requireTransactionSelection(draft)
   }
   if (!saved && incident.incidentStatus !== 'DRAFT') {
     const original = incident.applicationFormVersions.find(({ versionType }) =>
@@ -156,6 +156,7 @@ export async function restoreServerDraft(api: CustomerApi, incident: ApiIncident
       draft.step = 6
     }
   }
+  const uploaded = await api.evidence(incident.incidentId)
   for (const key of Object.keys(documentTypes) as AttachmentKey[]) {
     const file = uploaded.find(({ documentType }) => documentType === documentTypes[key])
     if (!file) {
@@ -170,7 +171,6 @@ export async function restoreServerDraft(api: CustomerApi, incident: ApiIncident
       kind: file.mimeType === 'application/pdf' ? 'pdf' : 'image', evidenceFileId: file.evidenceFileId,
     }
   }
-  draft.remote = { incidentId: incident.incidentId, version: incident.version, transactions: ledger, checkItems: config.checkItems }
   return requireTransactionSelection(draft)
 }
 

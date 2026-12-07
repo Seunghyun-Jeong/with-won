@@ -15,6 +15,7 @@ import com.withwon.domain.incident.IncidentTransaction;
 import com.withwon.domain.incident.IncidentTransactionRepository;
 import com.withwon.domain.transaction.TransactionRepository;
 import com.withwon.domain.transaction.OutgoingTransactionProjection;
+import com.withwon.integration.ai.service.ApplicationEvidenceExtractor.Transfer;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -25,6 +26,9 @@ import org.springframework.stereotype.Service;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -158,10 +162,13 @@ public class CustomerIncidentDraftUpdateService {
                 || ("EVIDENCE_ONLY".equals(request.transactionSelectionMode()) && !ids.isEmpty())) {
             throw new IllegalArgumentException("Invalid transaction selection.");
         }
-        if (!ids.isEmpty() && (transactions.findByIdsAndCustomer(ids, customerId).size() != ids.size()
-                || incidentTransactions.existsByReservedTransactionIdInAndIncident_IdNot(ids, incident.getId()))) {
+        var ledger = ids.isEmpty() ? List.<OutgoingTransactionProjection>of() : transactions.findByIdsAndCustomer(ids, customerId);
+        if (ledger.size() != ids.size()
+                || (!ids.isEmpty() && incidentTransactions.existsByReservedTransactionIdInAndIncident_IdNot(ids, incident.getId()))) {
             throw new IllegalArgumentException("One or more transactions are unavailable.");
         }
+        var compensationIds = request.compensationTransactionIds();
+        validateCompensationTargets(request, ledger);
         var existing = incidentTransactions.findAllByIncident_IdOrderByIdAsc(incident.getId());
         var removed = existing.stream().filter(item -> !ids.contains(item.getTransaction().getId())).toList();
         if (removed.stream().anyMatch(item -> IncidentTransaction.STATUS_CONFIRMED.equals(item.getReviewStatus()))) {
@@ -171,9 +178,34 @@ public class CustomerIncidentDraftUpdateService {
         boolean refund = applications.stream().anyMatch(app -> "REFUND".equals(app.getApplicationType()));
         boolean compensation = applications.stream().anyMatch(app -> "COMPENSATION".equals(app.getApplicationType()));
         var priorIds = existing.stream().map(item -> item.getTransaction().getId()).toList();
+        if (compensationIds != null) {
+            existing.stream().filter(item -> ids.contains(item.getTransaction().getId()))
+                    .forEach(item -> item.updateDraftTargets(refund, compensation && compensationIds.contains(item.getTransaction().getId())));
+        }
         incidentTransactions.saveAll(ids.stream().filter(id -> !priorIds.contains(id))
-                .map(id -> new IncidentTransaction(incident, transactions.getReferenceById(id), refund, compensation, "PENDING"))
+                .map(id -> new IncidentTransaction(incident, transactions.getReferenceById(id), refund,
+                        compensation && (compensationIds == null || compensationIds.contains(id)), "PENDING"))
                 .toList());
+    }
+
+    private void validateCompensationTargets(UpdateIncidentDraftRequest request, List<OutgoingTransactionProjection> ledger) {
+        var ids = request.compensationTransactionIds();
+        var form = request.compensationForm();
+        if (ids == null && (form == null || form.evidenceTransfers() == null)) return;
+        var evidence = form == null || form.evidenceTransfers() == null ? List.<Transfer>of()
+                : form.evidenceTransfers();
+        if (ids == null || ids.size() != evidence.size() || new HashSet<>(ids).size() != ids.size()) {
+            throw new IllegalArgumentException("Compensation transactions must match the evidence transfers.");
+        }
+        var transactionsById = ledger.stream().collect(Collectors.toMap(OutgoingTransactionProjection::getTransactionId, Function.identity()));
+        for (int index = 0; index < ids.size(); index++) {
+            var transaction = ids.get(index) == null ? null : transactionsById.get(ids.get(index));
+            var transfer = evidence.get(index);
+            if (transaction == null || transfer == null || transaction.getAmount().compareTo(BigDecimal.valueOf(transfer.amount())) != 0
+                    || !transaction.getOccurredAt().truncatedTo(ChronoUnit.MINUTES).toString().equals(transfer.at())) {
+                throw new IllegalArgumentException("Compensation evidence must identify a selected ledger transaction.");
+            }
+        }
     }
 
     private void saveFormVersions(Incident incident, List<Application> applications,

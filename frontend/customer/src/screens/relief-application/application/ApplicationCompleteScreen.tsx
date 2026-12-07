@@ -5,7 +5,6 @@ import { ApplicationPdfActions } from './ApplicationPdfActions'
 import { ApplicationStepLayout, applicationButton } from './ApplicationStepLayout'
 import { AttachmentPreview, mutedText, secondaryButton } from './DocumentAttachments'
 import { Snapshot } from './DocumentForm'
-import { evidenceApplicationSteps } from './evidenceApplication'
 import {
   applicationNames,
   refundRequirements,
@@ -99,8 +98,7 @@ export function ApplicationCompleteScreen({
 
   return (
     <ApplicationStepLayout
-      step={onViewDocuments ? evidenceApplicationSteps : 11}
-      totalSteps={onViewDocuments ? evidenceApplicationSteps : undefined}
+      step={11}
       title="신청이 완료됐어요"
       onBack={onBack}
       footer={
@@ -125,7 +123,9 @@ export function ApplicationCompleteScreen({
           <p className={mutedText}>접수번호 · {displayReceiptNumber(submission.receiptNumber)}</p>
         )}
         {onViewDocuments ? (
-          <p className={mutedText}>{submission.summary?.procedures.includes('refund') ? '피해구제와 ' : ''}비대면 금융사고 책임분담 신청이 접수됐어요.</p>
+          <p className={mutedText}>{submission.summary?.procedures.includes('compensation')
+            ? (submission.summary?.procedures.includes('refund') ? '피해구제와 비대면 금융사고 책임분담' : '비대면 금융사고 책임분담')
+            : '피해구제'} 신청이 접수됐어요.</p>
         ) : (
           <>
             <SubmittedApplicationContent submission={submission} pendingCompensation={pendingCompensation} />
