@@ -3,7 +3,7 @@
 architecture_drawio.py 가 이 파일의 build() 를 불러 상세판과 함께 한 파일(2페이지)로 저장한다.
 통로(lane): 세로 x=440(피해자→WAF→채널 ALB) · x=508(직원→업무 ALB) · x=700(팀원→GitLab) · x=835(backend→RDS) · x=965(툴→ArgoCD)
             x=1290/1310(VPC 오른쪽) · x=1530(S3→SQS) · x=1575(에이전트→Slack)
-            가로 y=352(Public↔App) · y=480(툴→ECR·S3) · y=521(Rollouts→frontend) · y=670/682/694(EKS 아래)
+            가로 y=352(Public↔App) · y=480(툴→ECR·S3) · y=521(Rollouts→frontend) · y=635(SQS→에이전트) · y=702(에이전트→Bedrock·Slack)
 """
 import os
 
@@ -16,7 +16,7 @@ def build():
     g["FS"] = FS
     cont, box, icon, text, edge, logo, badge, cells = g["cont"], g["box"], g["icon"], g["text"], g["edge"], g["logo"], g["badge"], g["cells"]
 
-    text("title", "A3 아키텍처 (요약)", 40, 30, 1400, 40, size=28, color="#1B1F24", bold=True)
+    text("title", "Summary Architecture", 40, 30, 1400, 40, size=28, color="#1B1F24", bold=True)
 
     # 사용자
     icon("u_victim", "users", "피해자", "채널계", 414, 82, size=52, label="left")
@@ -89,7 +89,8 @@ def build():
     edge("t3b", "gw", "fe_emp", exit=(1, 0.768), entry=(0, 0.5))
     edge("t4", "fe_ch", "be", exit=(1, 0.5), entry=(0, 0.16))
     edge("t4b", "fe_emp", "be", exit=(1, 0.5), entry=(0, 0.768))
-    edge("t5", "be", "rds", label="SQL (SSL)", kind="data", exit=(0.5, 1), entry=(0.5, 0), lpos=0.55)
+    edge("t5", "be", "rds", kind="data", exit=(0.5, 1), entry=(0.5, 0))
+    text("t5_lb", "SQL (SSL)", 793, 527, 84, 20, size=13, color="#2F6DB5", bold=True, align="center", bg="#FFFFFF")
     # 외부 AI 호출 (backend → NAT → AI API)
     edge("t6", "be", "nat", label="AI 호출", kind="main", exit=(0.842, 0), entry=(0, 0.5), pts=[(900, 298)], lpos=0.5)
     edge("t7", "nat", "ai", kind="main", exit=(0.5, 0), entry=(0, 0.5), pts=[(1088, 120), (1592, 120), (1592, 272)])
@@ -104,7 +105,7 @@ def build():
     edge("c5", "ro", "fe_emp", label="④ 카나리 배포", kind="cicd", exit=(0.6, 0), entry=(0.5, 1), pts=[(432, 521), (630, 521)], lpos=0.1)
     # 보안 (주황 점선)
     edge("es1", "s3", "sqs", kind="sec", exit=(1, 0.5), entry=(1, 0.5), pts=[(1530, 394), (1530, 504)])
-    edge("es2", "sqs", "sa", label="SBOM 이벤트", kind="sec", exit=(0, 0.5), entry=(0.3, 1), pts=[(1290, 504), (1290, 682), (610, 682)], lpos=-0.1)
+    edge("es2", "sqs", "sa", label="SBOM 이벤트", kind="sec", exit=(0, 0.5), entry=(1, 0.5), pts=[(1290, 504), (1290, 635)], lpos=0.32)
     edge("es3", "sa", "bedrock", kind="sec", exit=(0.75, 1), entry=(1, 0.5), pts=[(700, 702), (1575, 702), (1575, 604)])
     text("es3_lb", "요약, 조치안", 1462, 580, 86, 20, size=12, color="#C0562E", bold=True, align="center")
     edge("es4", "sa", "slack", kind="sec", exit=(0.75, 1), entry=(0, 0.5), pts=[(700, 702), (1575, 702), (1575, 367)])
