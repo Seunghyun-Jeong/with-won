@@ -58,7 +58,7 @@ infra/
 │   ├── agent-tools/      a3/agent-tools 전체 (보안 에이전트 · SBOM 툴킷 · CI)
 │   └── manifest-repo/    a3/manifest-repo 매니페스트 (relief-app · secops, 없는 파일만 추가됨)
 │                         앱 코드·.gitlab-ci.yml·Dockerfile 은 GitHub with-won 이 원본 (여기 없음)
-└── docs/                 명세(infra-spec.md) · 아키텍처 · waf/ · guardduty/
+└── docs/                 명세(infra-spec.md) · 아키텍처 · waf/ · guardduty/ · screenshots/(관리 화면 캡처)
                           architecture-summary · -detail · -portfolio · -cicd (.drawio + .png)
                           architecture.drawio = 요약·상세 통합본, architecture_*.py = 생성기 (render.py 로 PNG)
 ```
@@ -333,6 +333,25 @@ aws ssm start-session --target <tools_instance_id> \
 | 로그 서버 쉘 | `aws ssm start-session --target <logs_instance_id>` | |
 
 AWS 세션이 만료되면 연결이 끊긴다 → 세션 다시 받고 `./scripts/ui.sh` 한 번 더.
+
+#### 실제 화면 (2026-12-07 캡처)
+
+| GitLab CI 파이프라인 | SonarQube 품질 게이트 |
+|---|---|
+| <img src="docs/screenshots/gitlab-pipeline.png" width="440"> | <img src="docs/screenshots/sonarqube-overview.png" width="440"> |
+| test → quality → build → deploy 4단계, 8개 잡 통과 (#23) | 게이트 실패는 경고만 (`allow_failure`) → 배포는 계속 |
+| **ArgoCD (relief-app)** | **Argo Rollouts** |
+| <img src="docs/screenshots/argocd-relief-app.png" width="440"> | <img src="docs/screenshots/argo-rollouts.png" width="440"> |
+| manifest-repo 커밋(이미지 태그) 기준 Synced · Healthy, 자동 동기화 | backend 카나리(가중치 100 완료) · customer · employee 블루그린 |
+| **Kiali (서비스 메시)** | **Grafana "A3 한눈에 보기"** |
+| <img src="docs/screenshots/kiali-graph.png" width="440"> | <img src="docs/screenshots/grafana-overview.png" width="440"> |
+| 입구 게이트웨이 → 프론트 · backend(stable/canary) 트래픽, mTLS | 앱 파드 Ready · 문제 파드 · 노드 · CPU · 메모리 · ArgoCD 상태 |
+| **Grafana AWS 줄 (CloudWatch)** | **Grafana 알림 · 오토스케일 · 로그 수집** |
+| <img src="docs/screenshots/grafana-aws.png" width="440"> | <img src="docs/screenshots/grafana-alerts-autoscale.png" width="440"> |
+| ALB 요청 · 5xx · 응답시간, RDS CPU · 연결 · 디스크, 툴 서버 CPU | 울리는 알림, Pending 파드, 노드 수, HPA 현재/최대, Fluent Bit 전송량 |
+
+- 파란 점선 = ArgoCD 배포 시점 (Grafana 주석)
+- 캡처는 개인정보 · 공인 IP 가 없는 화면만 골랐다 (OpenSearch 로그 화면은 접속자 공인 IP 가 보여 제외)
 
 #### Grafana 메인 대시보드 "A3 한눈에 보기"
 
