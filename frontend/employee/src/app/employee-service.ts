@@ -264,6 +264,10 @@ export type SimilarCases = {
   usesSuggestion: boolean;
 };
 
+// 화면에 참고로 보이는 유사 사례의 최소 유사도(판정 40 + 태그 30 + 수법 20 + 피해액 10, 100점 만점).
+// 덜 비슷한 사례가 섞이면 참고값이 흐려져서 유사사례 화면과 자율배상 참고 칸이 같이 이 기준을 쓴다. 서버 후보 추리기와는 별개다.
+export const similarMinScore = 50;
+
 export function getSimilarCases(incidentId: string, signal: AbortSignal) {
   return employeeRequest<SimilarCases>(`employee/incidents/${encodeURIComponent(incidentId)}/similar-cases`, { signal, cache: "no-store" });
 }

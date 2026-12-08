@@ -1,81 +1,148 @@
+/*
+ * 글자 위계: 블록 제목 20px(AI가 고른 비슷한 사례) → 소제목 17px(현재 사건, 사례 사건번호)
+ * → 본문 15px(고른 이유·다른 점, 현재 사건 값) → 항목 이름 14px → 보조 13px.
+ * 줄 간격을 따로 주지 않으면 브라우저 기본값(약 1.2)이라 여러 줄 한글이 붙어 보여 블록마다 1.6을 준다.
+ */
+.notice, .current, .panel, .candidates {
+  line-height: 1.6;
+}
 .notice {
   margin-bottom: 18px;
-  padding: 12px 16px;
+  padding: 14px 18px;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--inset);
   color: var(--ink);
 }
-.notice p + p {
-  margin-top: 4px;
+/* 첫 줄은 핵심 안내라 진하게, 아래는 점 목록. 어절 단위로 줄바꿈하고 마지막 줄이 한두 글자로 남지 않게 한다. */
+.notice {
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+  word-break: keep-all;
+  text-wrap: pretty;
+}
+.notice strong {
+  font-size: 15px;
+}
+.notice ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: #4b5563;
+}
+.notice li {
+  position: relative;
+  padding-left: 14px;
+}
+.notice li::before {
+  content: "";
+  position: absolute;
+  top: 0.75em;
+  left: 2px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
 }
 .current {
   display: grid;
-  gap: 8px;
+  gap: 14px;
   margin-bottom: 18px;
-  padding: 16px 20px;
+  padding: 18px 22px;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface);
 }
+.current > strong {
+  font-size: 17px;
+  line-height: 1.35;
+}
+/* 태그와 해당 항목은 문장이 길어 수법·피해액보다 넓게 준다. 좁은 화면에서는 아래 미디어 쿼리가 두 칸으로 접는다. */
 .current dl {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 10px 20px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 12px 32px;
 }
 .current dt {
   color: var(--muted);
   font-size: 13px;
 }
+/* 한글을 단어 단위로 줄바꿈하고(keep-all) 마지막 줄이 한두 글자로 남지 않게(pretty) 해 "사/칭"처럼 잘리지 않게 한다. */
 .current dd {
-  margin: 2px 0 0;
+  margin: 4px 0 0;
+  font-size: 15px;
   font-weight: 700;
-  overflow-wrap: anywhere;
+  line-height: 1.5;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  text-wrap: pretty;
 }
 .panel {
   min-width: 0;
   margin-bottom: 18px;
-  padding: 16px 18px;
+  padding: 20px 22px;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface);
 }
 .panel h2 {
   font-size: 20px;
+  line-height: 1.35;
+}
+.panel > p {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 14px;
 }
 .cards {
   display: grid;
-  gap: 14px;
-  margin: 14px 0 0;
+  gap: 16px;
+  margin: 16px 0 0;
   padding: 0;
   list-style: none;
 }
 .card {
-  padding: 14px 16px;
+  padding: 18px 20px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
   overflow-wrap: anywhere;
 }
+/* "고른 이유", "현재 사건과 다른 점" 이름표. 본문(15px)보다 작고 진하게 둬서 내용과 구분한다. */
 .card h3 {
-  margin: 12px 0 4px;
-  color: var(--muted);
-  font-size: 13px;
+  margin: 16px 0 6px;
+  color: #4b5563;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.card > p, .card .points {
+  font-size: 15px;
+  line-height: 1.65;
 }
 .cardHead {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 8px 10px;
+}
+/* 결정이 두 줄(비율·배상금)이라 가운데 정렬하면 사건번호가 처져 보여 위로 10px 올린다. */
+.cardHead b {
+  font-size: 17px;
+  transform: translateY(-10px);
 }
 .candidates {
-  padding: 12px 18px;
+  padding: 16px 22px;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface);
 }
 .candidates summary {
   cursor: pointer;
+  font-size: 16px;
   font-weight: 700;
 }
 .compare {
@@ -96,20 +163,40 @@
   background: var(--inset);
   color: var(--muted);
 }
+/* 결정 표시: 지급/반려 태그 옆에 비율·배상금·사유를 일반 글자로 둔다. 비율과 배상금은 한 줄씩 통째로 둬 중간에서 잘리지 않게 한다. */
+.decision {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.decision > :first-child {
+  flex: none;
+}
+.decisionText {
+  display: grid;
+  gap: 2px;
+}
+.decisionText > span {
+  white-space: nowrap;
+}
 .compare small {
   display: block;
+  margin-top: 2px;
   color: var(--muted);
+  font-size: 12px;
 }
 .codes {
   display: grid;
-  gap: 4px;
+  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 .points {
   display: grid;
-  gap: 8px;
+  gap: 10px;
   margin: 0;
   padding-left: 20px;
   overflow-wrap: anywhere;
@@ -126,6 +213,11 @@
   flex-wrap: wrap;
   gap: 10px;
   margin-top: 14px;
+}
+@media (max-width: 1000px) {
+  .current dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 @media (max-width: 700px) {
   .current, .panel {

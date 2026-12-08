@@ -10,6 +10,7 @@ import {
 import { applicationStatusLabel } from "../../../incident-data";
 import { CheckedText } from "../../review-ui/checked-text";
 import { caseSectionHref } from "./case-sections";
+import { SimilarRatePanel } from "./similar-rate-panel";
 import { applicationOf, Badge, Message, PageTitle, formatDateTime, useMutation, won, type CaseData } from "./workspace-shared";
 import css from "./case-workspace.module.css";
 
@@ -643,6 +644,9 @@ function CompensationPanel({ data, review, accounts }: { data: CaseData; review?
           <td className={css.right}>{won(account.baseAmount)}</td>
         </tr>)}</tbody>
       </table>}
+      {/* 계산 결과 아래에서 비슷한 과거 사건의 확정 결정을 참고한다. 적용하면 위 슬라이더만 옮기고 계산은 직원이 다시 누른다. */}
+      <SimilarRatePanel incidentId={incidentId} version={summary.version} canApply={canEdit && !decided} currentRate={rate}
+        onApply={(value) => { setRate(value); setCalculation(undefined); }} />
     </section>
     <section className={css.card} aria-label="자율배상 최종 결정">
       <div className={css.cardHead}><div>

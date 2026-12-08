@@ -11,7 +11,7 @@
 
 .dialog::backdrop { background: #14243b80; }
 
-.header, .body, .footer { padding: 24px 28px; }
+.header, .body { padding: 24px 28px; }
 .header { display: flex; align-items: flex-start; justify-content: space-between; border-bottom: 1px solid #e5eaf0; }
 .header p { margin: 0 0 5px; color: var(--muted); }
 .header h2 { margin: 0; font-size: 25px; }
@@ -20,11 +20,10 @@
 .notice { font-size: 18px; }
 .close { border: 0; background: transparent; color: var(--muted); font-size: 30px; line-height: 1; cursor: pointer; }
 .actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; margin-top: 26px; }
-.footer { border-top: 1px solid #e5eaf0; padding-top: 16px; padding-bottom: 16px; }
 .primary, .secondary { min-height: 42px; padding: 8px 18px; border-radius: 8px; font: inherit; font-weight: 700; cursor: pointer; }
 .primary { border: 1px solid var(--blue); background: var(--blue); color: white; }
 .secondary { border: 1px solid #d7dde6; background: white; color: #1f2937; }
 
 @media (max-width: 600px) {
-  .header, .body, .footer { padding-left: 18px; padding-right: 18px; }
+  .header, .body { padding-left: 18px; padding-right: 18px; }
 }
