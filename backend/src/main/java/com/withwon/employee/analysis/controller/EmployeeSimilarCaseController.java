@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 비슷한 사례 조회와 AI 비교 설명 요청. 시트 API명세서에 행 없음.
+ * 비슷한 사례 조회와 AI 고르기 요청. 시트 API명세서에 행 없음.
  * 설명 작업의 상태는 기존 EMP-07(GET /jobs/{jobId})로 폴링하고, 실패한 작업의 재시도는 EMP-08(POST /jobs/{jobId}/retry)이다.
  */
 @RestController

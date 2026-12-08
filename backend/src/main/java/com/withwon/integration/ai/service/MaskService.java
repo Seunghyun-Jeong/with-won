@@ -222,6 +222,14 @@ public class MaskService {
         return masked.contains(null) ? null : String.join("\n", masked);
     }
 
+    /**
+     * 요약 문장(이미 가명 라벨 단계를 거친 글)을 LLM에 다시 보내기 전에 번호 마스킹만 한 번 더 한다(비슷한 사례 고르기). 사건마다 새 보유 정보가 없어
+     * 주민번호와 계좌는 알려 주지 않는다(번호 모양 검사만 한다). 마스킹에 실패한 문장은 null이다.
+     */
+    public List<String> maskSummary(List<String> sentences) {
+        return mask(sentences.stream().map(t -> new MaskInput(null, t)).toList(), new MaskKnown(List.of(), List.of()));
+    }
+
     /** 한 서류(녹음)의 fragment를 순서대로 받아 같은 순서로 마스킹된 텍스트를 반환한다. 마스킹에 실패한 fragment는 null. */
     public List<String> mask(List<MaskInput> fragments, MaskKnown known) {
         Set<String> keep = new HashSet<>();

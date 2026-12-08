@@ -19,6 +19,7 @@ import com.withwon.integration.ai.dto.SimilarInputs;
 import com.withwon.integration.ai.dto.SimilarResult;
 import com.withwon.integration.ai.dto.SummaryCheck;
 import com.withwon.integration.ai.dto.StoredFraudType;
+import com.withwon.integration.ai.dto.StoredSimilarPick;
 import com.withwon.integration.ai.dto.SummaryResult;
 import com.withwon.integration.ai.dto.TagItem;
 import com.withwon.integration.ai.dto.TagResult;
@@ -32,6 +33,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.IntStream;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -254,37 +256,62 @@ final class AnalysisRows {
         return JSON.readTree(analysisData).path("sentences").valueStream().map(s -> s.path("text").stringValue()).toList();
     }
 
-    /** 비교 설명 작업(SIMILAR) request_data: {"current":{...},"cases":[{...},...]} */
+    /** AI 고르기 작업(SIMILAR) request_data: {"current":{...},"currentItemCodes":[...],"candidates":[{...},...]} */
     static String similarRequestData(SimilarInputs inputs) {
         return JSON.writeValueAsString(inputs);
     }
 
     static SimilarInputs similarInputs(String requestData) {
         JsonNode root = JSON.readTree(requestData);
-        return new SimilarInputs(similarInput(root.path("current")), root.path("cases").valueStream().map(AnalysisRows::similarInput).toList());
+        return new SimilarInputs(similarInput(root.path("current")),
+                root.path("currentItemCodes").valueStream().map(JsonNode::stringValue).toList(),
+                root.path("candidates").valueStream().map(AnalysisRows::similarInput).toList());
     }
 
     private static SimilarInput similarInput(JsonNode n) {
         return new SimilarInput(n.path("incidentId").longValue(), n.path("taggingVersionId").longValue(),
-                n.path("summaryVersionId").longValue(), n.path("decisionId").isNumber() ? n.path("decisionId").longValue() : null);
+                n.path("summaryVersionId").longValue(), n.path("fraudTypeVersionId").isNumber() ? n.path("fraudTypeVersionId").longValue() : null,
+                n.path("decisionId").isNumber() ? n.path("decisionId").longValue() : null,
+                n.path("score").isNumber() ? n.path("score").intValue() : null);
     }
 
     /**
-     * 비교 설명 결과. 사례마다 commonPoints, differences가 finding 필드 그대로이고, 근거는 서류 줄이 아니라 요약 문장을 가리키므로
-     * (서류 버전, seq) 대신 (사건 구분 caseNo, 그 사건 요약의 문장 번호 sentenceNo)로 저장한다. caseNo 0은 현재 사건이다.
-     * 입력(inputs)은 어느 사건과 어느 결과로 만든 설명인지 남긴다.
+     * AI 고르기 결과. candidates는 입력의 후보를 번호(caseNo, 1부터), 사건 id, 점수로 남기고, picks는 고른 사례마다
+     * 사례 번호, 사건 id, contrast, reason, differences를 finding 필드 그대로 저장한다. 결정 값과 배상 비율은 저장하지 않는다
+     * (화면 응답 때 DB 결정에서 읽는다). 근거는 서류 줄이 아니라 요약 문장을 가리키므로 (서류 버전, seq) 대신
+     * (사건 구분 caseNo, 그 사건 요약의 문장 번호 sentenceNo)로 저장한다. caseNo 0은 현재 사건이다.
+     * 입력(inputs)은 어느 사건과 어느 결과로 만든 것인지 남긴다.
      */
     static String similarData(String promptVersion, String model, SimilarInputs inputs, SimilarResult result) {
         Map<String, Object> data = head(JobType.SIMILAR, promptVersion, model, List.of());
         data.put("inputs", inputs);
-        data.put("cases", result.cases().stream().map(c -> {
+        data.put("candidates", IntStream.range(0, inputs.candidates().size()).mapToObj(i -> {
             Map<String, Object> item = new LinkedHashMap<>();
-            item.put("caseNo", c.caseNo());
-            item.put("commonPoints", c.commonPoints().stream().map(f -> similarFinding(f, result.sentences())).toList());
-            item.put("differences", c.differences().stream().map(f -> similarFinding(f, result.sentences())).toList());
+            item.put("caseNo", i + 1);
+            item.put("incidentId", inputs.candidates().get(i).incidentId());
+            item.put("score", inputs.candidates().get(i).score());
+            return item;
+        }).toList());
+        data.put("picks", result.picks().stream().map(p -> {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("caseNo", p.caseNo());
+            item.put("incidentId", inputs.candidates().get(p.caseNo() - 1).incidentId());
+            item.put("contrast", p.contrast());
+            item.put("reason", similarFinding(p.reason(), result.sentences()));
+            item.put("differences", p.differences().stream().map(f -> similarFinding(f, result.sentences())).toList());
             return item;
         }).toList());
         return JSON.writeValueAsString(data);
+    }
+
+    /** 저장된 AI 고르기 결과의 고른 사례들. 결정 id는 저장한 입력(inputs.candidates)의 같은 번호 후보에서 가져온다. */
+    static List<StoredSimilarPick> similarPicks(String analysisData) {
+        JsonNode data = JSON.readTree(analysisData);
+        List<JsonNode> candidates = data.path("inputs").path("candidates").valueStream().toList();
+        return data.path("picks").valueStream().map(p -> new StoredSimilarPick(p.path("caseNo").intValue(),
+                p.path("incidentId").longValue(), candidates.get(p.path("caseNo").intValue() - 1).path("decisionId").longValue(),
+                p.path("contrast").booleanValue(), JSON.writeValueAsString(p.path("reason")),
+                JSON.writeValueAsString(p.path("differences")))).toList();
     }
 
     private static Map<String, Object> similarFinding(FindingText f, List<SimilarResult.SentenceRef> sentences) {

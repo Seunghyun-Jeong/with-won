@@ -35,13 +35,13 @@ import com.withwon.global.util.Hashes;
 import com.withwon.integration.ai.client.LlmClient;
 import com.withwon.integration.ai.dto.AiJobRequest;
 import com.withwon.integration.ai.dto.CaseKnown;
+import com.withwon.integration.ai.dto.CaseDecision;
 import com.withwon.integration.ai.dto.CheckItems;
 import com.withwon.integration.ai.dto.EvidenceFragment;
 import com.withwon.integration.ai.client.TransientCallException;
 import com.withwon.integration.ai.dto.LlmCall;
 import com.withwon.integration.ai.dto.LlmFailure;
 import com.withwon.integration.ai.dto.MaskInput;
-import com.withwon.integration.ai.dto.MaskKnown;
 import com.withwon.integration.ai.dto.MaskLabel;
 import com.withwon.integration.ai.dto.MaskResult;
 import com.withwon.integration.ai.dto.PrecheckAppInput;
@@ -62,6 +62,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -115,8 +116,8 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <p>LLM 입력은 masked_chunks만 읽어 만든다. 원문(extracted_chunks)이 LLM 쪽 코드로 갈 길이 구조적으로 없게 한 것이다.
  *
- * <p>비슷한 사례 비교 설명(SIMILAR)은 담당자가 화면에서 요청할 때만 만들어(createSimilarJob) 분석 다섯, 재분석과 따로 돈다. 입력은 요청 시점의 상위 3건이고
- * request_data에 사건과 결과 버전, 결정 id만 두어 돌 때 저장된 결과를 다시 읽는다. 결과 조회(EMP-05)의 종류별 목록은 ANALYSIS_TYPES, RESULT_TYPES로 찾아 SIMILAR가 섞이지 않는다.
+ * <p>비슷한 사례 고르기(SIMILAR)는 담당자가 화면에서 요청할 때만 만들어(createSimilarJob) 분석 다섯, 재분석과 따로 돈다. 입력은 요청 시점의 후보 10건 안팎과
+ * 현재 사건의 해당 항목이고, request_data에 사건과 결과 버전, 결정 id만 두어 돌 때 저장된 결과를 다시 읽는다. 결과 조회(EMP-05)의 종류별 목록은 ANALYSIS_TYPES, RESULT_TYPES로 찾아 SIMILAR가 섞이지 않는다.
  *
  * <p>일시적 실패(TransientCallException: CLOVA, LLM의 시간 초과, 호출 한도 초과, 서버 오류)는 RetryPolicy 횟수까지 다시 시도한다(직원-8).
  * 워커가 하나라 안에서 sleep하면 30초 동안 다른 사건을 못 돌므로, 작업을 QUEUED로 되돌리고 다른 작업을 먼저 처리한다. 다음 시도 시각은
@@ -375,14 +376,15 @@ public class AiJobService {
     }
 
     /**
-     * 담당자가 화면에서 요청한 비슷한 사례 AI 설명 작업(SIMILAR)을 만든다. 담당자 확인은 호출하는 쪽이 먼저 한다. 처리는 다음 runOnce가 한다.
-     * 입력은 요청한 시점의 상위 3건이고(SimilarCaseFinder), request_key는 그 입력으로 만든다(similarRequestKey). 같은 키의 작업이 있으면 새로 만들지 않고
+     * 담당자가 화면에서 요청한 비슷한 사례 AI 고르기 작업(SIMILAR)을 만든다. 담당자 확인은 호출하는 쪽이 먼저 한다. 처리는 다음 runOnce가 한다.
+     * 입력은 요청한 시점의 후보(SimilarCaseFinder)와 현재 사건의 해당 항목 코드(currentItemCodes, 확정값 우선 제안값 규칙은 호출하는 쪽이 정한다)이고,
+     * request_key는 그 입력으로 만든다(similarRequestKey). 같은 키의 작업이 있으면 새로 만들지 않고
      * 그 작업을 돌려준다(성공이면 결과를 다시 쓰고, 실패면 기존 재시도 규칙 retryFailed로 담당자가 다시 돌린다). 입력이 같은 요청이 곧 같은 요청이라
-     * 재분석(EMP-06)과 달리 Idempotency-Key를 받지 않는다. 현재 사건의 태깅 결과가 없거나 비교할 사례가 없으면 SimilarCaseUnavailableException(409)이다.
+     * 재분석(EMP-06)과 달리 Idempotency-Key를 받지 않는다. 현재 사건의 태깅이나 요약 결과가 없거나 비교할 사례가 없으면 SimilarCaseUnavailableException(409)이다.
      */
-    public AiJob createSimilarJob(long employeeId, long incidentId) {
-        SimilarCaseFinder.Ranking ranking = similarFinder.rank(incidentId)
-                .orElseThrow(() -> new SimilarCaseUnavailableException("현재 사건의 태깅 결과가 아직 없어 AI 비교 설명을 만들 수 없습니다."));
+    public AiJob createSimilarJob(long employeeId, long incidentId, Set<String> currentItemCodes) {
+        SimilarCaseFinder.Ranking ranking = similarFinder.rank(incidentId, currentItemCodes)
+                .orElseThrow(() -> new SimilarCaseUnavailableException("현재 사건의 태깅 결과가 아직 없어 AI 사례 고르기를 만들 수 없습니다."));
         SimilarInputs inputs = similarFinder.inputs(ranking);
         String fingerprint = JobKeys.similarFingerprint(SimilarCaseService.PROMPT_VERSION, llm.model(), inputs);
         String key = JobKeys.analysisKey(JobType.SIMILAR, incidentId, fingerprint);
@@ -399,7 +401,7 @@ public class AiJobService {
         }
     }
 
-    /** 지금 상위 3건으로 만들 비교 설명 작업의 request_key. 가장 최근 작업의 키와 다르면 그 결과는 지난 입력으로 만든 것이다(outdated). */
+    /** 지금 후보로 만들 고르기 작업의 request_key. 가장 최근 작업의 키와 다르면 그 결과는 지난 입력으로 만든 것이다(outdated). */
     public String similarRequestKey(long incidentId, SimilarInputs inputs) {
         return JobKeys.analysisKey(JobType.SIMILAR, incidentId,
                 JobKeys.similarFingerprint(SimilarCaseService.PROMPT_VERSION, llm.model(), inputs));
@@ -995,7 +997,7 @@ public class AiJobService {
         finishLlm(job, outcome, table, input.maskingStatus());
     }
 
-    // ---- 비슷한 사례 비교 설명: 요청한 시점의 상위 3건(request_data)을 저장된 결과로 다시 읽어 LLM에 글만 보낸다 ----
+    // ---- 비슷한 사례 고르기: 요청한 시점의 후보(request_data)를 저장된 결과로 다시 읽어 LLM에 글만 보낸다 ----
 
     private record SimilarSubject(SimilarCaseService.Subject subject, int masked, int failed) {
     }
@@ -1003,8 +1005,11 @@ public class AiJobService {
     private void similar(AiJob job) {
         SimilarInputs inputs = AnalysisRows.similarInputs(job.getRequestData());
         List<SimilarSubject> subjects = new ArrayList<>();
-        subjects.add(similarSubject(inputs.current()));
-        inputs.cases().forEach(c -> subjects.add(similarSubject(c)));
+        subjects.add(similarSubject(inputs.current(), inputs.currentItemCodes(), null));
+        for (SimilarInput candidate : inputs.candidates()) {
+            SimilarCaseFinder.DecidedCase decided = similarFinder.decidedOf(candidate.decisionId());
+            subjects.add(similarSubject(candidate, decided.itemCodes().stream().sorted().toList(), decided.decision()));
+        }
         for (int i = 0; i < subjects.size(); i++) {
             if (subjects.get(i).masked() == 0) {
                 // 보낼 문장이 하나도 없으면 비교할 수 없다. 같은 글은 다시 해도 같아서 다시 시도하지 않는다.
@@ -1026,19 +1031,20 @@ public class AiJobService {
     }
 
     /**
-     * 사건 하나의 LLM 입력. 요약 문장은 이미 가명 라벨 단계를 거친 글이라 번호 마스킹(MaskService.mask)만 한 번 더 한다.
-     * 사건마다 새 보유 정보가 없어 주민번호와 계좌는 알려 주지 않는다(번호 모양 검사만 한다).
+     * 사건 하나의 LLM 입력. 요약 문장은 번호 마스킹(MaskService.maskSummary)만 한 번 더 한다. decision은 후보의 결정이고 현재 사건은 null이다.
      */
-    private SimilarSubject similarSubject(SimilarInput input) {
+    private SimilarSubject similarSubject(SimilarInput input, List<String> itemCodes, CaseDecision decision) {
         List<String> texts = tx.execute(status -> AnalysisRows.summaryTexts(
                 analyses.findById(input.summaryVersionId()).orElseThrow().getAnalysisData()));
         List<String> tagNames = tx.execute(status -> AnalysisRows.tagCodes(
                 analyses.findById(input.taggingVersionId()).orElseThrow().getAnalysisData())).stream()
                 .sorted().map(CheckItems::nameOf).toList();
-        List<String> masked = masker.mask(texts.stream().map(t -> new MaskInput(null, t)).toList(), new MaskKnown(List.of(), List.of()));
+        String fraudType = input.fraudTypeVersionId() == null ? null : tx.execute(status -> AnalysisRows.fraudType(
+                analyses.findById(input.fraudTypeVersionId()).orElseThrow().getAnalysisData()).fraudType().label());
+        List<String> masked = masker.maskSummary(texts);
         int failed = (int) masked.stream().filter(Objects::isNull).count();
-        String decision = input.decisionId() == null ? null : SimilarCaseService.decisionText(similarFinder.decisionOf(input.decisionId()));
-        return new SimilarSubject(new SimilarCaseService.Subject(tagNames, decision, masked), masked.size() - failed, failed);
+        return new SimilarSubject(new SimilarCaseService.Subject(fraudType, tagNames, itemCodes.stream().map(CheckItems::nameOf).toList(),
+                decision, masked), masked.size() - failed, failed);
     }
 
     /**

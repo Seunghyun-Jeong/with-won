@@ -35,14 +35,14 @@ class CompensationCheckItemServiceTest {
 
     private final ReviewTestFixtures.InMemoryReviews reviews = new ReviewTestFixtures.InMemoryReviews();
     private final CompensationCheckItemService service;
+    private final ApplicationRepository applications = mock(ApplicationRepository.class);
+    private final AnalysisQueryService analysisQuery = mock(AnalysisQueryService.class);
 
     CompensationCheckItemServiceTest() {
-        ApplicationRepository applications = mock(ApplicationRepository.class);
         ApplicationFormVersionRepository formVersions = mock(ApplicationFormVersionRepository.class);
         EmployeeIncidentAccessService access = mock(EmployeeIncidentAccessService.class);
         IncidentRepository incidents = mock(IncidentRepository.class);
         TransactionRepository transactions = mock(TransactionRepository.class);
-        AnalysisQueryService analysisQuery = mock(AnalysisQueryService.class);
         MaskLabelStore maskLabels = mock(MaskLabelStore.class);
 
         Incident incident = mock(Incident.class);
@@ -50,7 +50,10 @@ class CompensationCheckItemServiceTest {
         when(incident.getCustomer()).thenReturn(mock(Customer.class));
         Application application = mock(Application.class);
         when(application.getIncident()).thenReturn(incident);
+        when(application.getId()).thenReturn(APPLICATION);
+        when(application.getApplicationType()).thenReturn("COMPENSATION");
         when(applications.findById(APPLICATION)).thenReturn(Optional.of(application));
+        when(applications.findAllByIncident_IdOrderByIdAsc(INCIDENT)).thenReturn(List.of(application));
         when(access.getAssignedIncident(EMPLOYEE, INCIDENT)).thenReturn(incident);
         when(formVersions.findTopByApplication_IdOrderByVersionNoDesc(APPLICATION)).thenReturn(Optional.empty());
         when(analysisQuery.tags(INCIDENT)).thenReturn(List.of());
@@ -130,6 +133,74 @@ class CompensationCheckItemServiceTest {
                 .isEqualTo(CompJudgeService.Status.NOT_APPLIES);
         assertThat(CompensationCheckItemService.suggestionOf(lawsuit, line("EX_LAWSUIT", CompJudgeService.Status.NEEDS_CHECK, List.of())))
                 .isEqualTo(CompJudgeService.Status.NOT_APPLIES);
+    }
+
+    // ---- 실효 판정: 담당자 확정값 우선, 없으면 제안값. 해당(APPLIES)인 항목 코드만 낸다 ----
+
+    private static com.withwon.integration.ai.dto.TagItem verifiedTag(String itemCode) {
+        var kind = com.withwon.integration.ai.dto.CheckItems.ALL.stream().filter(i -> i.code().equals(itemCode)).findFirst().orElseThrow().kind();
+        var finding = new com.withwon.integration.ai.dto.FindingText("근거 있는 행위", "근거 있는 행위",
+                com.withwon.integration.ai.dto.EvidenceStatus.VERIFIED, List.of(), List.of(), List.of());
+        return new com.withwon.integration.ai.dto.TagItem(itemCode, kind, finding);
+    }
+
+    @Test
+    void 확정값이_없으면_제안값으로_해당_항목만_낸다() {
+        when(analysisQuery.tags(INCIDENT)).thenReturn(List.of(verifiedTag("FT_GAVE_ID")));
+
+        var effective = service.effective(INCIDENT);
+
+        assertThat(effective.appliedItemCodes()).containsExactly("FT_GAVE_ID");
+        assertThat(effective.usesSuggestion()).isTrue();
+    }
+
+    @Test
+    void 담당자_확정값이_제안값을_덮는다() {
+        when(analysisQuery.tags(INCIDENT)).thenReturn(List.of(verifiedTag("FT_GAVE_ID"), verifiedTag("FT_SMISHING_LINK")));
+        save("FT_GAVE_ID", "NOT_APPLIES");
+        save("FT_NO_LOCK", "APPLIES");
+
+        var effective = service.effective(INCIDENT);
+
+        assertThat(effective.appliedItemCodes()).containsExactly("FT_NO_LOCK", "FT_SMISHING_LINK");
+        assertThat(effective.usesSuggestion()).isTrue();
+    }
+
+    @Test
+    void 해당_항목이_모두_확정값이면_제안값을_쓰지_않은_것이다() {
+        when(analysisQuery.tags(INCIDENT)).thenReturn(List.of(verifiedTag("FT_GAVE_ID")));
+        save("FT_GAVE_ID", "APPLIES");
+
+        var effective = service.effective(INCIDENT);
+
+        assertThat(effective.appliedItemCodes()).containsExactly("FT_GAVE_ID");
+        assertThat(effective.usesSuggestion()).isFalse();
+    }
+
+    @Test
+    void 확인_필요와_비해당은_해당_항목에_넣지_않는다() {
+        save("EX_LAWSUIT", "NEEDS_CHECK");
+        save("EX_FAMILY", "NOT_APPLIES");
+
+        assertThat(service.effective(INCIDENT).appliedItemCodes()).isEmpty();
+    }
+
+    @Test
+    void 거래_단위_항목은_거래_하나라도_해당이면_코드가_들어간다() {
+        save("EX_CARD-" + INCIDENT_TRANSACTION, "APPLIES");
+
+        assertThat(service.effective(INCIDENT).appliedItemCodes()).containsExactly("EX_CARD");
+    }
+
+    @Test
+    void 자율배상_신청이_없으면_빈_집합이다() {
+        when(applications.findAllByIncident_IdOrderByIdAsc(INCIDENT)).thenReturn(List.of());
+        save("FT_NO_LOCK", "APPLIES");
+
+        var effective = service.effective(INCIDENT);
+
+        assertThat(effective.appliedItemCodes()).isEmpty();
+        assertThat(effective.usesSuggestion()).isFalse();
     }
 
     private static CompJudgeService.Line line(String code, CompJudgeService.Status status, List<com.withwon.integration.ai.dto.TagItem> tags) {

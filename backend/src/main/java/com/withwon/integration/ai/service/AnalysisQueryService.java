@@ -19,6 +19,7 @@ import com.withwon.integration.ai.dto.IncidentAnalysis;
 import com.withwon.integration.ai.dto.IncidentAnalysis.Change;
 import com.withwon.integration.ai.dto.IncidentAnalysis.Job;
 import com.withwon.integration.ai.dto.IncidentAnalysis.Version;
+import com.withwon.integration.ai.dto.StoredSimilarPick;
 import com.withwon.integration.ai.dto.SummaryCheck;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -167,6 +168,11 @@ public class AnalysisQueryService {
         return reflection(typeJobs, analyses.findAllByAiJobIdIn(typeJobs.stream().map(AiJob::getId).toList()));
     }
 
+    /** AI 고르기(SIMILAR) 결과의 고른 사례들 */
+    public List<StoredSimilarPick> similarPicks(AiAnalysisVersion similar) {
+        return AnalysisRows.similarPicks(similar.getAnalysisData());
+    }
+
     /** 요약 결과의 확인 필요 항목(checks[]). 인덱스가 불일치 id의 뒷부분이다. */
     public List<SummaryCheck> checks(AiAnalysisVersion summary) {
         return AnalysisRows.checks(summary.getAnalysisData());
@@ -273,19 +279,46 @@ public class AnalysisQueryService {
      */
     @Transactional(readOnly = true)
     public Map<Long, AiAnalysisVersion> taggingRows(Collection<Long> incidentIds) {
-        List<Long> doneIds = jobs.findAllByIncidentIdInAndJobTypeIn(incidentIds, List.of(JobType.TAGGING)).stream()
+        return newestRows(incidentIds, JobType.TAGGING);
+    }
+
+    /** 사건마다 사건 분류(수법) 결과 행. 최신 고르기는 {@link #fraudResult}와 같은 규칙(성공한 가장 최근 작업)이다. 결과가 없는 사건은 키가 없다. */
+    @Transactional(readOnly = true)
+    public Map<Long, AiAnalysisVersion> fraudTypeRows(Collection<Long> incidentIds) {
+        return newestRows(incidentIds, JobType.FRAUD_TYPE);
+    }
+
+    /** 사건마다 담당자가 사건 화면에서 보는 반영된 요약 결과 행({@link #reflection}과 같은 규칙). 요약 결과가 없는 사건은 키가 없다. */
+    @Transactional(readOnly = true)
+    public Map<Long, AiAnalysisVersion> appliedSummaryRows(Collection<Long> incidentIds) {
+        Map<Long, List<AiJob>> byIncident = jobs.findAllByIncidentIdInAndJobTypeIn(incidentIds, List.of(JobType.SUMMARY)).stream()
+                .collect(Collectors.groupingBy(AiJob::getIncidentId));
+        List<AiAnalysisVersion> rows = analyses.findAllByAiJobIdIn(byIncident.values().stream().flatMap(List::stream).map(AiJob::getId).toList());
+        Map<Long, AiAnalysisVersion> applied = new HashMap<>();
+        byIncident.forEach((incidentId, typeJobs) -> {
+            Set<Long> typeJobIds = typeJobs.stream().map(AiJob::getId).collect(Collectors.toSet());
+            AiAnalysisVersion row = reflection(typeJobs, rows.stream().filter(r -> typeJobIds.contains(r.getAiJobId())).toList()).applied();
+            if (row != null) {
+                applied.put(incidentId, row);
+            }
+        });
+        return applied;
+    }
+
+    private Map<Long, AiAnalysisVersion> newestRows(Collection<Long> incidentIds, JobType type) {
+        List<Long> doneIds = jobs.findAllByIncidentIdInAndJobTypeIn(incidentIds, List.of(type)).stream()
                 .filter(j -> j.getStatus() == JobStatus.DONE).map(AiJob::getId).toList();
         return analyses.findAllByAiJobIdIn(doneIds).stream()
                 .collect(Collectors.toMap(AiAnalysisVersion::getIncidentId, Function.identity(),
                         (a, b) -> a.getAiJobId() > b.getAiJobId() ? a : b));
     }
 
-    /** 비교 설명(SIMILAR)의 가장 최근 작업과, 그 작업이 끝났으면 결과 행(DONE이 아니면 null) */
+    /** AI 고르기(SIMILAR)의 가장 최근 작업과, 그 작업이 끝났으면 결과 행(DONE이 아니면 null) */
     public record SimilarExplained(AiJob job, AiAnalysisVersion version) {
     }
 
     /**
-     * 사건의 가장 최근 비교 설명 작업. 반영된 버전 규칙도 승인도 없다(담당자가 요청한 참고 자료라 변경안(AI_CHANGE)이 아니다).
+     * 사건의 가장 최근 AI 고르기 작업. 반영된 버전 규칙도 승인도 없다(담당자가 요청한 참고 자료라 변경안(AI_CHANGE)이 아니다).
      * 작업이 없으면 비어 있다. 작업이 실패해도 이전 성공 결과는 주지 않는다(입력이 다른 결과를 현재 것으로 보이지 않게).
      */
     @Transactional(readOnly = true)
@@ -296,7 +329,7 @@ public class AnalysisQueryService {
         }
         AiAnalysisVersion row = job.getStatus() == JobStatus.DONE
                 ? analyses.findAllByAiJobIdIn(List.of(job.getId())).stream().findFirst()
-                        .orElseThrow(() -> new IllegalStateException("DONE인 비교 설명 작업 " + job.getId() + "의 결과 행이 없음"))
+                        .orElseThrow(() -> new IllegalStateException("DONE인 고르기 작업 " + job.getId() + "의 결과 행이 없음"))
                 : null;
         return Optional.of(new SimilarExplained(job, row));
     }
