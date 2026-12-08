@@ -24,7 +24,6 @@ import com.withwon.integration.ai.dto.PrecheckVerdict;
 import com.withwon.integration.ai.dto.ReadLine;
 import com.withwon.integration.ai.dto.ReliefFormFields;
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -57,9 +56,8 @@ import org.springframework.stereotype.Service;
 public class UploadPrecheckService {
 
     /** 점검 규칙이 바뀌면 올린다. 작업 fingerprint에 들어가 옛 결과가 새 규칙으로 다시 돈다. */
-    static final String RULES_VERSION = "precheck-v3";
+    static final String RULES_VERSION = "precheck-v4";
     private static final List<DocumentType> TARGETS = CustomerApplicationPreviewService.REQUIRED_DOCUMENTS;
-    private static final DateTimeFormatter AT = DateTimeFormatter.ofPattern("yyyy년 M월 d일 HH:mm");
 
     private final ClassifyService classifier;
 
@@ -128,20 +126,25 @@ public class UploadPrecheckService {
         }
 
         List<PrecheckMessage> notices = new ArrayList<>();
+        boolean transactionMismatch = false;
         if (type == DocumentType.RELIEF_APPLICATION) {
             ReliefFormFields form = FormFieldExtractor.reliefForm(lines);
             compareName(notices, type, form.name(), app);
             if (form.victimAccount() != null) {
                 compareVictimAccount(notices, type, form.victimAccount(), app);
             }
-            compareTransfers(notices, type, form.transfers().stream().map(t -> new DocTransfer(value(t.bank()),
+            transactionMismatch = transfersMismatch(form.transfers().stream().map(t -> new DocTransfer(value(t.bank()),
                     value(t.account()), value(t.amount()), value(t.at()))).toList(), app);
         } else if (type == DocumentType.INCIDENT_CONFIRMATION) {
             PoliceReportFields report = FormFieldExtractor.policeReport(lines);
             compareName(notices, type, report.name(), app);
-            compareTransfers(notices, type, report.transfers().stream()
-                    .map(t -> new DocTransfer(t.bank(), t.account(), t.amount(), null)).toList(), app);
-            compareDamage(notices, type, report.damageAmount(), app);
+            transactionMismatch = transfersMismatch(report.transfers().stream()
+                    .map(t -> new DocTransfer(t.bank(), t.account(), t.amount(), null)).toList(), app)
+                    | damageMismatch(report.damageAmount(), app);
+        }
+        // 어디가 다른지는 안내하지 않고 서류당 하나만, 다른 안내보다 위에 둔다
+        if (transactionMismatch) {
+            notices.addFirst(notice(PrecheckNotice.TRANSACTION_MISMATCH, "선택한 거래와 이체내역이 맞지 않습니다."));
         }
         return new Checked(new PrecheckVerdict(PrecheckStatus.PASSED, List.of(), List.copyOf(notices)), calls);
     }
@@ -175,10 +178,9 @@ public class UploadPrecheckService {
         }
     }
 
-    private static void compareTransfers(List<PrecheckMessage> notices, DocumentType type, List<DocTransfer> docs,
-            PrecheckAppInput app) {
+    private static boolean transfersMismatch(List<DocTransfer> docs, PrecheckAppInput app) {
         if (app.selected().isEmpty()) {
-            return;
+            return false;
         }
         Map<String, List<SelectedTransfer>> byAccount = new LinkedHashMap<>();
         for (SelectedTransfer t : app.selected()) {
@@ -190,57 +192,39 @@ public class UploadPrecheckService {
             if (doc.account() == null) {
                 continue;
             }
-            String account = AccountNumbers.digits(doc.account());
-            List<SelectedTransfer> group = byAccount.get(account);
+            List<SelectedTransfer> group = byAccount.get(AccountNumbers.digits(doc.account()));
             if (group == null) {
-                notices.add(notice(PrecheckNotice.TRANSFER_ACCOUNT_MISMATCH,
-                        type.label() + "의 받는 계좌가 선택하신 거래에 없습니다: " + doc.account()));
-                continue;
+                return true;
             }
             String ledgerBank = group.getFirst().bank();
             if (doc.bank() != null && ledgerBank != null && !BankNames.same(doc.bank(), ledgerBank)) {
-                notices.add(notice(PrecheckNotice.TRANSFER_BANK_MISMATCH, "받는 계좌(" + doc.account() + ")의 은행이 "
-                        + type.label() + "에는 " + doc.bank() + ", 선택하신 거래에는 " + ledgerBank + "입니다."));
+                return true;
             }
             long sum = group.stream().mapToLong(SelectedTransfer::amount).sum();
             if (doc.amount() != null && doc.amount() != sum) {
-                notices.add(notice(PrecheckNotice.TRANSFER_AMOUNT_MISMATCH, "받는 계좌(" + doc.account() + ")로 보낸 금액이 "
-                        + type.label() + "에는 " + won(doc.amount()) + ", 선택하신 거래의 합계는 " + won(sum) + "입니다."));
+                return true;
             }
             LocalDateTime first = group.stream().map(SelectedTransfer::at).min(LocalDateTime::compareTo).orElseThrow();
             if (doc.at() != null && !doc.at().truncatedTo(ChronoUnit.MINUTES).equals(first.truncatedTo(ChronoUnit.MINUTES))) {
-                notices.add(notice(PrecheckNotice.TRANSFER_TIME_MISMATCH, "받는 계좌(" + doc.account() + ")로 처음 보낸 시각이 "
-                        + type.label() + "에는 " + doc.at().format(AT) + ", 선택하신 거래에는 " + first.format(AT) + "입니다."));
+                return true;
             }
         }
         // 서류에서 못 읽은 계좌가 있거나 이체를 하나도 못 읽었으면 어느 거래가 빠졌는지 알 수 없다
         if (!docs.isEmpty() && docs.stream().allMatch(d -> d.account() != null)) {
             Set<String> documented = docs.stream().map(d -> AccountNumbers.digits(d.account())).collect(Collectors.toSet());
-            byAccount.forEach((account, group) -> {
-                if (!documented.contains(account)) {
-                    notices.add(notice(PrecheckNotice.TRANSFER_NOT_IN_DOCUMENT,
-                            "선택하신 거래의 받는 계좌가 " + type.label() + "에 없습니다: " + group.getFirst().account()));
-                }
-            });
+            return !documented.containsAll(byAccount.keySet());
         }
+        return false;
     }
 
-    private static void compareDamage(List<PrecheckMessage> notices, DocumentType type, Found<Long> damage, PrecheckAppInput app) {
+    private static boolean damageMismatch(Found<Long> damage, PrecheckAppInput app) {
         if (damage == null || app.selected().isEmpty()) {
-            return;
+            return false;
         }
-        long sum = app.selected().stream().mapToLong(SelectedTransfer::amount).sum();
-        if (damage.value() != sum) {
-            notices.add(notice(PrecheckNotice.DAMAGE_AMOUNT_MISMATCH, type.label() + "의 피해금액 " + won(damage.value())
-                    + "이 선택하신 거래의 합계 " + won(sum) + "과 다릅니다."));
-        }
+        return damage.value() != app.selected().stream().mapToLong(SelectedTransfer::amount).sum();
     }
 
     private static PrecheckMessage notice(PrecheckNotice code, String message) {
         return new PrecheckMessage(code.name(), message);
-    }
-
-    private static String won(long amount) {
-        return String.format("%,d원", amount);
     }
 }

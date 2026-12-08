@@ -6,12 +6,6 @@ public enum PrecheckNotice {
     AUTO_CHECK_UNAVAILABLE,
     NAME_MISMATCH,
     VICTIM_ACCOUNT_MISMATCH,
-    /** 서류의 받는 계좌가 고른 거래에 없음 */
-    TRANSFER_ACCOUNT_MISMATCH,
-    /** 고른 거래의 받는 계좌가 서류에 없음 */
-    TRANSFER_NOT_IN_DOCUMENT,
-    TRANSFER_BANK_MISMATCH,
-    TRANSFER_AMOUNT_MISMATCH,
-    TRANSFER_TIME_MISMATCH,
-    DAMAGE_AMOUNT_MISMATCH
+    /** 고른 거래와 서류의 이체 내역(받는 계좌, 은행, 금액, 시각, 피해금액)이 맞지 않음 */
+    TRANSACTION_MISMATCH
 }

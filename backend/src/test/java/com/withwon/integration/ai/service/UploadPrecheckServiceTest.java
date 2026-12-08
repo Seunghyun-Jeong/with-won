@@ -85,6 +85,8 @@ class UploadPrecheckServiceTest {
         return new UploadPrecheckService(new ClassifyService(llm)).check(type, lines, FRAGMENTS, List.of(), app);
     }
 
+    private static final String MISMATCH_MESSAGE = "선택한 거래와 이체내역이 맞지 않습니다.";
+
     private static List<String> codes(List<PrecheckMessage> messages) {
         return messages.stream().map(PrecheckMessage::code).toList();
     }
@@ -247,7 +249,7 @@ class UploadPrecheckServiceTest {
         var checked = check(new FakeLlm(), DocumentType.RELIEF_APPLICATION, l.lines, APP);
 
         assertThat(checked.verdict().status()).isEqualTo(PrecheckStatus.PASSED);
-        assertThat(codes(checked.verdict().notices())).doesNotContain(PrecheckNotice.TRANSFER_AMOUNT_MISMATCH.name());
+        assertThat(checked.verdict().notices()).isEmpty();
     }
 
     @Test
@@ -267,7 +269,7 @@ class UploadPrecheckServiceTest {
     }
 
     @Test
-    void 금액이_다르면_통과하고_안내를_붙인다() {
+    void 이체_금액이_다르면_통과하고_거래_불일치_안내_하나를_붙인다() {
         PrecheckAppInput app = new PrecheckAppInput("홍길순", List.of("1111-22-333333"),
                 List.of(new SelectedTransfer("다라은행", "220-456-789012", 3_500_000L, AT)));
 
@@ -275,8 +277,7 @@ class UploadPrecheckServiceTest {
 
         assertThat(checked.verdict().status()).isEqualTo(PrecheckStatus.PASSED);
         assertThat(checked.verdict().reasons()).isEmpty();
-        assertThat(codes(checked.verdict().notices())).containsExactly(PrecheckNotice.TRANSFER_AMOUNT_MISMATCH.name());
-        assertThat(checked.verdict().notices().getFirst().message()).contains("3,000,000원").contains("3,500,000원");
+        assertThat(checked.verdict().notices()).containsExactly(new PrecheckMessage(PrecheckNotice.TRANSACTION_MISMATCH.name(), MISMATCH_MESSAGE));
     }
 
     @Test
@@ -291,42 +292,63 @@ class UploadPrecheckServiceTest {
     }
 
     @Test
-    void 신청서의_첫_거래_시각이_분까지_다르면_안내한다() {
+    void 신청서의_첫_거래_시각이_분까지_다르면_거래_불일치_안내를_붙인다() {
         PrecheckAppInput app = new PrecheckAppInput("홍길순", List.of("1111-22-333333"),
                 List.of(new SelectedTransfer("다라은행", "220-456-789012", 3_000_000L, AT.plusMinutes(1))));
 
         var checked = check(new FakeLlm(), DocumentType.RELIEF_APPLICATION, reliefOk(true), app);
 
-        assertThat(codes(checked.verdict().notices())).containsExactly(PrecheckNotice.TRANSFER_TIME_MISMATCH.name());
+        assertThat(checked.verdict().notices()).containsExactly(new PrecheckMessage(PrecheckNotice.TRANSACTION_MISMATCH.name(), MISMATCH_MESSAGE));
     }
 
     @Test
-    void 서류의_받는_계좌가_고른_거래에_없으면_양쪽을_안내한다() {
+    void 서류의_받는_계좌가_고른_거래에_없으면_안내는_하나만_붙인다() {
         PrecheckAppInput app = new PrecheckAppInput("홍길순", List.of("1111-22-333333"),
                 List.of(new SelectedTransfer("다라은행", "999-000-111111", 3_000_000L, AT)));
 
         var checked = check(new FakeLlm(), DocumentType.RELIEF_APPLICATION, reliefOk(true), app);
 
-        assertThat(codes(checked.verdict().notices())).containsExactly(
-                PrecheckNotice.TRANSFER_ACCOUNT_MISMATCH.name(), PrecheckNotice.TRANSFER_NOT_IN_DOCUMENT.name());
+        assertThat(checked.verdict().notices()).containsExactly(new PrecheckMessage(PrecheckNotice.TRANSACTION_MISMATCH.name(), MISMATCH_MESSAGE));
     }
 
     @Test
-    void 받는_은행이_다르면_안내한다() {
+    void 받는_은행이_다르면_거래_불일치_안내를_붙인다() {
         PrecheckAppInput app = new PrecheckAppInput("홍길순", List.of("1111-22-333333"),
                 List.of(new SelectedTransfer("가나은행", "220-456-789012", 3_000_000L, AT)));
 
         var checked = check(new FakeLlm(), DocumentType.INCIDENT_CONFIRMATION, policeOk(), app);
 
-        assertThat(codes(checked.verdict().notices())).containsExactly(PrecheckNotice.TRANSFER_BANK_MISMATCH.name());
+        assertThat(checked.verdict().notices()).containsExactly(new PrecheckMessage(PrecheckNotice.TRANSACTION_MISMATCH.name(), MISMATCH_MESSAGE));
     }
 
     @Test
-    void 확인원_피해금액이_고른_거래_합계와_다르면_안내한다() {
+    void 확인원_피해금액이_고른_거래_합계와_다르면_거래_불일치_안내를_붙인다() {
         var checked = check(new FakeLlm(), DocumentType.INCIDENT_CONFIRMATION,
                 police(true, true, "4,000,000", "220-456-789012"), APP);
 
-        assertThat(codes(checked.verdict().notices())).containsExactly(PrecheckNotice.DAMAGE_AMOUNT_MISMATCH.name());
+        assertThat(checked.verdict().notices()).containsExactly(new PrecheckMessage(PrecheckNotice.TRANSACTION_MISMATCH.name(), MISMATCH_MESSAGE));
+    }
+
+    @Test
+    void 여러_조건이_동시에_걸려도_거래_불일치_안내는_하나다() {
+        // 계좌, 은행, 금액이 모두 다르고 피해금액도 다르다
+        PrecheckAppInput app = new PrecheckAppInput("홍길순", List.of("1111-22-333333"),
+                List.of(new SelectedTransfer("가나은행", "999-000-111111", 1_000L, AT)));
+
+        var checked = check(new FakeLlm(), DocumentType.INCIDENT_CONFIRMATION,
+                police(true, true, "4,000,000", "220-456-789012"), app);
+
+        assertThat(checked.verdict().notices()).containsExactly(new PrecheckMessage(PrecheckNotice.TRANSACTION_MISMATCH.name(), MISMATCH_MESSAGE));
+    }
+
+    @Test
+    void 이름_불일치와_같이_걸리면_거래_불일치_안내가_맨_앞이다() {
+        PrecheckAppInput app = new PrecheckAppInput("다른이름", List.of("1111-22-333333"),
+                List.of(new SelectedTransfer("다라은행", "220-456-789012", 1_000L, AT)));
+
+        var checked = check(new FakeLlm(), DocumentType.INCIDENT_CONFIRMATION, policeOk(), app);
+
+        assertThat(codes(checked.verdict().notices())).containsExactly(PrecheckNotice.TRANSACTION_MISMATCH.name(), PrecheckNotice.NAME_MISMATCH.name());
     }
 
     @Test
