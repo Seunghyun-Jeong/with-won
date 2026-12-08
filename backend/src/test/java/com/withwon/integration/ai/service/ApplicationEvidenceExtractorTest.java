@@ -76,6 +76,24 @@ class ApplicationEvidenceExtractorTest {
         assertEquals(List.of(4_000_000L, 6_000_000L), police.singleTransfers().stream().map(Transfer::amount).toList());
     }
 
+    @Test
+    void readsReportDateFromTheLineAfterTheLabelAndKeepsTheNarrativeClean() {
+        var police = ApplicationEvidenceExtractor.police(FormLines.police(
+                "사건사고사실확인원", "피해상황", "금 14,500,000원 (6,000,000원, 8,500,000원 2회 이체) 피해",
+                "사고개요", "(신고내용)",
+                "성명불상 피의자가 정부지원 대환대출을 해 주겠다며 기존 대출 상환 명목으로 피해자에게 피해자 명의 우리",
+                "은행 계좌(1002-273-508491)에서 농협은행 302-1187-4429-61(예금주 엄태식)로 6,000,000원, 기업은",
+                "행 010-447281-01-019(예금주 탁민혜)로 8,500,000원을 각 이체하게 하여 편취하였다는 신고임.",
+                "접수(신고)일시", "2026. 12. 5. 11:20", "용도", "금융회사 제출용",
+                "※ 사건 접수번호 대전유성누리경찰서 2026-072604 (2026.12.05)", "2026년 12월 9일", "대전유성누리경찰서장"));
+
+        assertEquals("2026-12-05", police.reportDate());
+        assertEquals("대전유성누리경찰서", police.agency());
+        assertEquals("2026-072604", police.reportNumber());
+        assertTrue(police.narrative().startsWith("성명불상 피의자가"), police.narrative());
+        assertTrue(police.narrative().endsWith("신고임."), police.narrative());
+    }
+
     private Relief relief(String narrative, Transfer item) {
         return new Relief("홍길순", "", "", "", "", "우리은행", "111-222-333", "", "", "", "", narrative, List.of(item));
     }

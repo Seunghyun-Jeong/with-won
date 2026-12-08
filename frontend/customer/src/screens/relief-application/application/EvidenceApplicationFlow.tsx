@@ -65,6 +65,7 @@ export function EvidenceApplicationFlow({ draft, applicant, api, update, save, o
   const [reload, setReload] = useState(0)
   const [precheck, setPrecheck] = usePrecheck(api, incidentId, files?.map(({ evidenceFileId }) => evidenceFileId).join(',') ?? '')
   const action = useRef(false)
+  const attempted = useRef<string>(undefined)
   const errorFeedback = useRef<HTMLDivElement>(null)
   const documentFeedback = useRef<HTMLDivElement>(null)
   const disabled = Boolean(working || busy)
@@ -160,11 +161,30 @@ export function EvidenceApplicationFlow({ draft, applicant, api, update, save, o
     if (!documentsReady || !confirmed) return
     setError('')
     setDocumentIssues([])
-    update({ step: evidenceReviewStep })
+    attempted.current = undefined
+    // 서류 확인에서 값을 고쳤을 수 있어서 제출 단계에 들어갈 때마다 신청서 값을 새로 읽는다.
+    update({ step: evidenceReviewStep, extractedApplication: undefined, evidenceSourceKey: undefined })
   }
 
-  const documentsReady = Boolean(files && evidenceSourceKey(files))
+  const attachmentKey = files ? evidenceSourceKey(files) : undefined
+  const documentsReady = Boolean(attachmentKey)
   const confirmed = documentsConfirmed(precheck)
+  const needsPreview = reviewing && Boolean(attachmentKey) && (!source || draft.evidenceSourceKey !== attachmentKey)
+
+  function readFiles() {
+    if (!attachmentKey) return
+    attempted.current = attachmentKey
+    void run('첨부 서류의 내용을 신청서에 옮기고 있어요.', async () => {
+      const extractedApplication = await api.prepareFromEvidence(incidentId)
+      setDocumentIssues([])
+      update({ extractedApplication, evidenceSourceKey: attachmentKey })
+    })
+  }
+
+  // 실패하면 같은 서류로 자동 재시도하지 않는다. 오류 카드의 버튼으로 다시 시도한다.
+  useEffect(() => {
+    if (needsPreview && attempted.current !== attachmentKey && !working && !busy) readFiles()
+  })
   const blocked = blockedDocuments(precheck)
   const transfers = requestsRefund ? rows.map(({ transfer }) => transfer) : compensationTransfers
   const total = transfers.reduce((sum, item) => sum + item.amount, 0)
@@ -291,6 +311,7 @@ export function EvidenceApplicationFlow({ draft, applicant, api, update, save, o
         {error && <div ref={errorFeedback} tabIndex={-1} className={card} role="alert">
           <p className={`${copy} whitespace-pre-line [overflow-wrap:anywhere]`}>{error}</p>
           {!files && <button type="button" className={secondaryButton} onClick={() => { setError(''); setReload((value) => value + 1) }}>다시 불러오기</button>}
+          {files && needsPreview && <button type="button" className={secondaryButton} disabled={disabled} onClick={readFiles}>다시 시도</button>}
         </div>}
         {Boolean(documentIssues.length) && (
           <div ref={documentFeedback} tabIndex={-1} role="alert" className="space-y-3 rounded-xl border border-[#f2d0c4] bg-[#fff4ef] p-4">

@@ -11,6 +11,7 @@ import com.withwon.domain.evidence.EvidenceFile;
 import com.withwon.domain.evidence.EvidenceFileRepository;
 import com.withwon.domain.evidence.EvidenceVersion;
 import com.withwon.domain.incident.IncidentRepository;
+import com.withwon.integration.ai.dto.CustomerConfirmation;
 import com.withwon.integration.ai.service.ApplicationEvidenceExtractor;
 import com.withwon.integration.ai.service.ApplicationEvidenceExtractor.Police;
 import com.withwon.integration.ai.service.ApplicationEvidenceExtractor.Relief;
@@ -102,6 +103,8 @@ public class CustomerApplicationPreviewService {
         var originals = files.findAllByIncident_IdAndIncident_Customer_IdOrderByCreatedAtDesc(incidentId, customerId);
         List<Issue> issues = new ArrayList<>();
         List<ApplicationDocumentCheck.Result> documents = new ArrayList<>();
+        var reliefConfirmations = new ArrayList<CustomerConfirmation>();
+        var policeConfirmations = new ArrayList<CustomerConfirmation>();
         for (DocumentType type : REQUIRED_DOCUMENTS) {
             int found = 0;
             for (EvidenceFile file : originals) {
@@ -123,6 +126,9 @@ public class CustomerApplicationPreviewService {
                         issues.add(new Issue(type, file.getId(), fileName, "APPLICANT_MISMATCH", "피해구제신청서의 신청인 성명이 일치하지 않아요. 본인의 신청서를 올려 주세요."));
                     } else {
                         documents.add(result);
+                        var confirmation = CustomerConfirmation.fromJson(stored.version().getCustomerConfirmation());
+                        if (confirmation != null && type == DocumentType.RELIEF_APPLICATION) reliefConfirmations.add(confirmation);
+                        if (confirmation != null && type == DocumentType.INCIDENT_CONFIRMATION) policeConfirmations.add(confirmation);
                     }
                 } catch (EvidenceNotFoundException e) {
                     issues.add(new Issue(type, file.getId(), fileName, "UNREADABLE_DOCUMENT", "첨부 파일을 열 수 없어요. 파일을 다시 첨부해 주세요."));
@@ -139,7 +145,8 @@ public class CustomerApplicationPreviewService {
                 .map(ApplicationDocumentCheck.Result::relief).filter(Objects::nonNull).toList());
         Police police = documents.stream().map(ApplicationDocumentCheck.Result::police).filter(Objects::nonNull)
                 .findFirst().orElseThrow();
-        return new Documents(relief, police);
+        return new Documents(ConfirmedApplicationValues.relief(relief, police.singleTransfers(), reliefConfirmations),
+                ConfirmedApplicationValues.police(police, policeConfirmations));
     }
 
     public static boolean isGeneratedRelief(String name) {
