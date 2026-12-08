@@ -13,7 +13,7 @@ import sys
 exec(open(__file__.replace("architecture_drawio.py", "architecture_drawio_head.py")).read())
 
 # ====================================================================== 제목
-text("title", "A3 아키텍처", 40, 20, 1600, 40, size=28, color="#1B1F24", bold=True)
+text("title", "Detail Architecture", 40, 20, 1600, 40, size=28, color="#1B1F24", bold=True)
 
 # ====================================================================== 사용자
 icon("r53", "route53", "Route 53 + ACM", "withwon.site · volpino.site<br>인증서, ExternalDNS 자동 등록", 1400, 100)
@@ -47,7 +47,7 @@ logo("si-gitlab", 600, 474, 30, parent="tools")
 logo("si-sonarqubeserver", 642, 474, 30, parent="tools")
 logo("si-trivy", 684, 474, 30, parent="tools")
 logo("si-opensearch", 212, 474, 26, parent="tools")
-cont("data", "Data 서브넷", 1180, 424, 500, 106, parent="vpc", fill="#E3F2F7", stroke="#00A4A6", font="#00676A", size=14, sw=3)
+cont("data", "Data 서브넷", 1180, 424, 400, 106, parent="vpc", fill="#E3F2F7", stroke="#00A4A6", font="#00676A", size=14, sw=3)
 badge("bg_data", "PRIVATE  인터넷 경로 없음", 1290, 430, 190, "#00676A", parent="data")
 icon("rds", "rds", "RDS MySQL 8.4 (Multi-AZ)", "<b><font color='#00676A'>인터넷에서 직접 접속 불가</font></b><br>2a·2c 동기 복제, 장애 시 1~2분 자동 전환<br>SSL 필수, 3306 은 App 서브넷에서만 (보안그룹)", 1220, 462, parent="data", size=52)
 
@@ -160,7 +160,8 @@ edge("t3b", "gw", "fe_emp", exit=(1, 0.8), entry=(0, 0.5))
 edge("t4", "fe_ch", "be", label="/api", exit=(1, 0.5), entry=(0, 0.25), loff=(0, -12))
 edge("t4b", "fe_emp", "be", exit=(1, 0.5), entry=(0, 0.875))
 edge("t7", "istiod", "ztunnel", kind="mesh", exit=(1, 0.5), entry=(0, 0.5))
-edge("t9", "be", "rds", label="SQL (SSL)", kind="data", exit=(1, 0.5), entry=(0.5, 1), pts=[(1105, 752), (1105, 598), (1246, 598)], lpos=0.84)
+edge("t9", "be", "rds", kind="data", exit=(1, 0.5), entry=(0.5, 1), pts=[(1105, 752), (1105, 598), (1246, 598)])
+text("t9_lb", "SQL (SSL)", 1208, 546, 76, 16, size=13, color="#2F6DB5", bold=True, align="center", bg="#FFFFFF")
 
 
 # --- backend → S3 증빙 (데이터) · backend → NAT → 외부 AI
@@ -171,9 +172,9 @@ edge("t12", "nat", "ai", label="HTTPS", kind="main", exit=(0.5, 0), entry=(0, 0.
 # --- CI/CD (초록 · 번호)
 edge("c1", "u_dev", "alb_git", label="① git push", kind="cicd", exit=(0.5, 1), entry=(0.5, 0), lpos=-0.82)
 edge("c1b", "alb_git", "ec2_tools", kind="cicd", exit=(0.5, 1), entry=(0.5, 0))
-edge("c3", "ec2_tools", "ecr", kind="cicd", exit=(0.2, 1), entry=(0, 0.5), pts=[(771.2, 566), (1710, 566), (1710, 638)])
-edge("c4", "ec2_tools", "s3", kind="cicd", exit=(0.2, 1), entry=(0, 0.5), pts=[(771.2, 566), (1710, 566), (1710, 478)], lpos=0.8)
-edge("c6", "ec2_tools", "argocd", label="⑥ manifest-repo 변경 감지 · pull", kind="cicd", exit=(0.5, 1), entry=(1, 0.5), pts=[(788, 582), (1140, 582), (1140, 1123)], lpos=-0.5)
+edge("c3", "ec2_tools", "ecr", kind="cicd", exit=(0.5, 1), entry=(0, 0.5), pts=[(788, 566), (1710, 566), (1710, 638)])
+edge("c4", "ec2_tools", "s3", kind="cicd", exit=(0.5, 1), entry=(0, 0.5), pts=[(788, 566), (1710, 566), (1710, 478)], lpos=0.8)
+edge("c6", "ec2_tools", "argocd", label="⑥ manifest-repo 변경 감지 · pull", kind="cicd", exit=(0.2, 1), entry=(1, 0.5), pts=[(771.2, 582), (1140, 582), (1140, 1123)], lpos=-0.5)
 edge("c7", "argocd", "rollouts", label="⑦ Rollout 적용", kind="cicd", exit=(0, 0.5), entry=(1, 0.5))
 edge("c8", "rollouts", "ns_app", label="⑧ 단계별 트래픽 전환", kind="cicd", exit=(0.3, 1), entry=(0, 0.88), pts=[(378, 1190), (110, 1190), (110, 790)], lpos=-0.62)
 
