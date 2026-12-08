@@ -1,7 +1,7 @@
 import { selectedTransactions, steps, type Draft, type Procedure, type Transaction } from '@/application'
 import type { ApplicationApplicant } from '@/customerProfile'
 import type { ApiEvidence, ApplicationConfig, DraftRequest, EvidenceApplication, EvidenceTransfer, ReliefForm } from '@/customerApi'
-import { awarenessDateLabel, awarenessTimeLabel } from './applicationDates'
+import { awarenessDateLabel, awarenessTimeLabel, koreaToday } from './applicationDates'
 import { documentNames, type SnapshotSection, type TestPackage } from './submissionDocuments'
 
 export const isGeneratedApplication = (name: string | null) => /^(피해구제신청서|책임분담신청서(?:와문진표)?)-[0-9a-f]{16}\.pdf$/.test(name ?? '')
@@ -146,6 +146,9 @@ export function evidencePacket(data: EvidencePacketData, confirmed: boolean | un
         section('신고 및 피해구제 접수', [
           ['수사기관', police?.agency ?? ''], ['수사기관 신고일', police?.reportDate ?? ''],
           ['경찰 사건번호', police?.reportNumber ?? ''],
+          // 서류로 신청하면 이번 제출이 곧 우리은행 피해구제 신청이다. 접수번호는 제출 뒤 서버가 매기므로 비워 둔다.
+          ['피해구제 상태', '진행 중'], ['피해구제 신청 은행', '우리은행'],
+          ['기존 피해구제 신청일', koreaToday(new Date(signedAt))],
         ]),
         section('사고 경위', [['피해 경위 및 신청사유', narrative]]),
       ] },
