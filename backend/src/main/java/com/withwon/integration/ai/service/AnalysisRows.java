@@ -2,6 +2,7 @@ package com.withwon.integration.ai.service;
 
 import com.withwon.domain.ai.AnalysisScope;
 import com.withwon.domain.ai.JobType;
+import com.withwon.domain.incident.FraudType;
 import com.withwon.domain.timeline.TimePrecision;
 import com.withwon.integration.ai.dto.CheckItem;
 import com.withwon.integration.ai.dto.ClassifyResult;
@@ -12,10 +13,12 @@ import com.withwon.integration.ai.dto.Evidence;
 import com.withwon.integration.ai.dto.EvidenceRef;
 import com.withwon.integration.ai.dto.EvidenceStatus;
 import com.withwon.integration.ai.dto.FindingText;
+import com.withwon.integration.ai.dto.FraudTypeResult;
 import com.withwon.integration.ai.dto.SimilarInput;
 import com.withwon.integration.ai.dto.SimilarInputs;
 import com.withwon.integration.ai.dto.SimilarResult;
 import com.withwon.integration.ai.dto.SummaryCheck;
+import com.withwon.integration.ai.dto.StoredFraudType;
 import com.withwon.integration.ai.dto.SummaryResult;
 import com.withwon.integration.ai.dto.TagItem;
 import com.withwon.integration.ai.dto.TagResult;
@@ -33,7 +36,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 네 분석 작업(타임라인, 요약, 서류 점검, 태깅)과 서류 분류(CLASSIFY)의 결과를 timeline_events 행과 analysis_data JSON으로 옮기고 request_data를 다시 읽는 순수 함수.
+ * 다섯 분석 작업(타임라인, 요약, 서류 점검, 태깅, 사건 분류)과 서류 분류(CLASSIFY)의 결과를 timeline_events 행과 analysis_data JSON으로 옮기고 request_data를 다시 읽는 순수 함수.
  * DB 없이 테스트한다.
  *
  * <p>fragment 번호: 저장 키는 (서류 버전 번호, seq)이다. LLM에는 그 호출에서만 쓰는 번호 1..N을 매겨 보내고(마스킹에 실패한 줄은 뺌)
@@ -179,6 +182,23 @@ final class AnalysisRows {
         data.put("documentType", result.documentType().name());
         data.put("reason", finding(result.reason(), table));
         return JSON.writeValueAsString(data);
+    }
+
+    /** 사건 분류 결과. reason은 근거 검증을 거친 finding이고 근거는 (서류 버전, seq)로 저장한다. */
+    static String fraudTypeData(String promptVersion, String model, List<Long> evidenceVersionIds, FraudTypeResult result,
+            List<FragmentRef> table) {
+        Map<String, Object> data = head(JobType.FRAUD_TYPE, promptVersion, model, evidenceVersionIds);
+        data.put("fraudType", result.fraudType().name());
+        data.put("reason", finding(result.reason(), table));
+        return JSON.writeValueAsString(data);
+    }
+
+    /** 사건 분류 결과(FRAUD_TYPE analysis_data)를 되읽는다. */
+    static StoredFraudType fraudType(String analysisData) {
+        JsonNode data = JSON.readTree(analysisData);
+        JsonNode reason = data.path("reason");
+        return new StoredFraudType(FraudType.valueOf(data.path("fraudType").stringValue()),
+                reason.path("displayText").stringValue(), JSON.writeValueAsString(reason));
     }
 
     /** 분류 결과(CLASSIFY analysis_data)의 제안. reason은 담당자용 표시 텍스트다. */

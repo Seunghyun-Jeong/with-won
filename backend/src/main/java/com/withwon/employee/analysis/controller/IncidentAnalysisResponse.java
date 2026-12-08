@@ -18,7 +18,7 @@ import tools.jackson.databind.json.JsonMapper;
 /** 분석 결과 조회 응답(직원-8, 명세 EMP-05). data/evidenceData는 저장된 JSON을 그대로 내보낸다(모양의 주인은 AnalysisRows). */
 public record IncidentAnalysisResponse(List<Job> jobs, List<Version> versions, Summary summary, List<Discrepancy> discrepancies,
                                        List<Change> changes, List<BankEvent> bankSecurityEvents, List<Event> events,
-                                       String verificationStatus) {
+                                       String verificationStatus, FraudClassification fraudType) {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -51,6 +51,14 @@ public record IncidentAnalysisResponse(List<Job> jobs, List<Version> versions, S
                              @JsonRawValue String evidenceData) {
     }
 
+    /** 사건 분류. finding은 요약 문장과 같은 모양의 저장된 JSON(근거 배지가 읽는다)이고 reason은 그 표시 텍스트다. */
+    public record FraudClassification(String value, String label, String reason, @JsonRawValue String finding,
+                                      List<Method> methods, boolean outdated) {
+    }
+
+    public record Method(String code, String label) {
+    }
+
     public record BankEvent(long id, String eventType, LocalDateTime occurredAt, Long transactionId,
                             @JsonRawValue String eventData) {
     }
@@ -71,7 +79,17 @@ public record IncidentAnalysisResponse(List<Job> jobs, List<Version> versions, S
                         c.beforeVersionId(), c.version().getCreatedAt())).toList(),
                 bankSecurityEvents.stream().map(IncidentAnalysisResponse::bankEvent).toList(),
                 eventRows,
-                verificationStatus(discrepancyRows, eventRows));
+                verificationStatus(discrepancyRows, eventRows),
+                fraudClassification(source.fraudType()));
+    }
+
+    private static FraudClassification fraudClassification(IncidentAnalysis.FraudResult source) {
+        if (source == null) {
+            return null;
+        }
+        var type = source.stored().fraudType();
+        return new FraudClassification(type.name(), type.label(), source.stored().reason(), source.stored().finding(),
+                source.methods().stream().map(m -> new Method(m.name(), m.label())).toList(), source.outdated());
     }
 
     private static BankEvent bankEvent(BankSecurityEvent source) {

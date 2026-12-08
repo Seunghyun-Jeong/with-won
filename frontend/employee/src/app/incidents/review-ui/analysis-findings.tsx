@@ -1,6 +1,6 @@
 import type { IncidentAnalysis } from "../../employee-service";
 import { InfoCard } from "../workspace";
-import { CheckDetails } from "./checked-text";
+import { CheckDetails, CheckedText } from "./checked-text";
 import { TimelineText } from "./timeline-evidence";
 import css from "./review.module.css";
 
@@ -20,6 +20,17 @@ export function SummarySentences({ summary }: { summary: IncidentAnalysis["summa
   if (!sentences.length) return <p>등록된 사건 요약이 없습니다.</p>;
   // 요약 문장은 근거 모달이 없어 상태 배지를 붙이지 않는다(12-07 결정). 확인이 필요한 문장은 NeedsCheckFindings가 이유와 원본 줄까지 보인다.
   return <div className={css.findings}>{sentences.map((sentence, index) => <p key={index}>{sentence.displayText}</p>)}</div>;
+}
+
+// 첫 줄은 "사건 분류: 기관 사칭 · 악성 앱, 링크 클릭"이다. 수법은 AI가 정하고 수단은 태깅 결과를 코드가 바꾼 것이다.
+// 근거 검증은 수법의 이유 문장을 검사한 결과라서 배지는 그 아래 이유 문장에 붙인다(요약 문장과 같은 모양).
+export function FraudTypeLine({ fraudType }: { fraudType: IncidentAnalysis["fraudType"] }) {
+  if (!fraudType) return null;
+  const methods = fraudType.methods.map(({ label }) => label).join(", ");
+  return <div className={css.fraudType}>
+    <strong>사건 분류: {fraudType.label}{methods ? ` · ${methods}` : ""}</strong>
+    <p><CheckedText text={fraudType.finding.displayText} check={fraudType.finding} /></p>
+  </div>;
 }
 
 export function TimelineList({ events, incidentId }: { events: Events; incidentId?: string }) {

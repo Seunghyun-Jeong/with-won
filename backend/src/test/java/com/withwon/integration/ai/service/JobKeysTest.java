@@ -51,7 +51,7 @@ class JobKeysTest {
 
     @Test
     void 같은_입력이라도_종류가_다르면_fingerprint가_다르다() {
-        assertThat(JobType.ANALYSIS_TYPES.stream().map(t -> fingerprint(t, "v1", "m", List.of("ID_CARD:aa"))).distinct()).hasSize(4);
+        assertThat(JobType.ANALYSIS_TYPES.stream().map(t -> fingerprint(t, "v1", "m", List.of("ID_CARD:aa"))).distinct()).hasSize(JobType.ANALYSIS_TYPES.size());
     }
 
     @Test

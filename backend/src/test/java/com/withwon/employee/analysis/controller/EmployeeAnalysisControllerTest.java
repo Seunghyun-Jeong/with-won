@@ -130,7 +130,10 @@ class EmployeeAnalysisControllerTest {
                 List.of(timelineJob, readJob),
                 List.of(new Version(6, 7, 13, JobType.SUMMARY, at, false, "APPROVED"), new Version(5, 6, 12, JobType.TIMELINE, at, true, "PENDING")),
                 new Summary(6, "{\"type\":\"SUMMARY\"}"), List.of(discrepancy), List.of(change),
-                List.of(), List.of(event), "VERIFIED"));
+                List.of(), List.of(event), "VERIFIED",
+                new IncidentAnalysisResponse.FraudClassification("AGENCY_IMPERSONATION", "기관 사칭", "검찰 수사관을 사칭했다",
+                        "{\"status\":\"VERIFIED\",\"evidence\":[{\"seq\":2}]}",
+                        List.of(new IncidentAnalysisResponse.Method("MALICIOUS_APP", "악성 앱")), true)));
 
         mvc.perform(get(ANALYSIS).header("Authorization", EMPLOYEE))
                 .andExpect(status().isOk())
@@ -169,25 +172,34 @@ class EmployeeAnalysisControllerTest {
                 .andExpect(jsonPath("$.changes[0].beforeAnalysisVersionId").value(5))
                 .andExpect(jsonPath("$.discrepancies[0].discrepancyId").value("6-0"))
                 .andExpect(jsonPath("$.discrepancies[0].aiEvidence[0].seq").value(1))
-                .andExpect(jsonPath("$.discrepancies[0].confirmedValue").value("1,000,000원"));
+                .andExpect(jsonPath("$.discrepancies[0].confirmedValue").value("1,000,000원"))
+                .andExpect(jsonPath("$.fraudType.value").value("AGENCY_IMPERSONATION"))
+                .andExpect(jsonPath("$.fraudType.label").value("기관 사칭"))
+                .andExpect(jsonPath("$.fraudType.reason").value("검찰 수사관을 사칭했다"))
+                .andExpect(jsonPath("$.fraudType.finding.status").value("VERIFIED"))
+                .andExpect(jsonPath("$.fraudType.finding.evidence[0].seq").value(2))
+                .andExpect(jsonPath("$.fraudType.methods[0].code").value("MALICIOUS_APP"))
+                .andExpect(jsonPath("$.fraudType.methods[0].label").value("악성 앱"))
+                .andExpect(jsonPath("$.fraudType.outdated").value(true));
         verify(service).get(7L, 1L, null);
     }
 
     @Test
     void 요약이_없으면_summary는_null이고_events는_빈_배열이다() throws Exception {
         when(service.get(7L, 1L, null)).thenReturn(new IncidentAnalysisResponse(List.of(), List.of(), null, List.of(), List.of(),
-                List.of(), List.of(), null));
+                List.of(), List.of(), null, null));
 
         mvc.perform(get(ANALYSIS).header("Authorization", EMPLOYEE))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.summary").value((Object) null))
+                .andExpect(jsonPath("$.fraudType").value((Object) null))
                 .andExpect(jsonPath("$.events.length()").value(0));
     }
 
     @Test
     void versionId_쿼리를_서비스에_넘긴다() throws Exception {
         when(service.get(7L, 1L, 5L)).thenReturn(new IncidentAnalysisResponse(List.of(), List.of(), null, List.of(), List.of(),
-                List.of(), List.of(), null));
+                List.of(), List.of(), null, null));
 
         mvc.perform(get(ANALYSIS).param("versionId", "5").header("Authorization", EMPLOYEE)).andExpect(status().isOk());
         verify(service).get(7L, 1L, 5L);
