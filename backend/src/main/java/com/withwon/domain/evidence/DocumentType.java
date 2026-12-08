@@ -17,7 +17,7 @@ public enum DocumentType {
     RELIEF_APPLICATION("피해구제신청서"),
     PHOTO("사진"),
     CALL_RECORDING("통화 녹음"),
-    TRANSCRIPT("녹취록"),
+    TRANSCRIPT("대화 기록"),
     EVIDENCE("기타 증빙");
 
     private final String label;

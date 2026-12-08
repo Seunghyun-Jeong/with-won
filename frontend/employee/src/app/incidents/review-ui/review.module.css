@@ -1290,6 +1290,13 @@
 .originalImage {
   max-width: 100%;
 }
+.originalText {
+  max-height: 70dvh;
+  overflow: auto;
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 
 .compareGrid {
   display: grid;
