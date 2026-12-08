@@ -64,10 +64,24 @@ public interface IncidentRepository extends JpaRepository<Incident, Long> {
     @Query("update Incident i set i.version = i.version + 1 where i.id = :incidentId")
     void advanceCustomerVersion(@Param("incidentId") Long incidentId);
 
-    // 다음 사건번호 순번용. 해당 사건번호가 하나도 없으면 null.
+    // 다음 사건번호 순번용(nextIncidentNumber). 해당 사건번호가 하나도 없으면 null.
     @Query(value = "SELECT MAX(CAST(SUBSTRING(incident_number, CHAR_LENGTH('" + Incident.NUMBER_PREFIX + "') + 1) AS UNSIGNED)) "
             + "FROM incidents WHERE incident_number LIKE '" + Incident.NUMBER_PREFIX + "%'", nativeQuery = true)
     Long findMaxPcNumber();
+
+    // 번호 매기기 전용 잠금 행(incident_number_lock)을 트랜잭션이 끝날 때까지 잡는다.
+    // 서로 다른 사건이 동시에 제출하면 최댓값을 같이 읽어 같은 번호를 받기 때문에 한 줄씩 지나가게 한다.
+    // 사건 행이 아닌 별도 행을 잠그므로 롤백되면 번호도 같이 되돌아가 빈 번호가 생기지 않고,
+    // 아직 이 방식이 아닌 옛 코드(최댓값 + 1만 쓰는)와도 같은 UNIQUE 제약으로 맞물린다.
+    @Query(value = "SELECT id FROM incident_number_lock WHERE id = 1 FOR UPDATE", nativeQuery = true)
+    Long lockIncidentNumberSequence();
+
+    // 제출 트랜잭션 안에서 불러야 한다. 잠금 -> 최댓값 읽기 순서를 한곳에 둔다.
+    default String nextIncidentNumber() {
+        lockIncidentNumberSequence();
+        Long maxNumber = findMaxPcNumber();
+        return Incident.numberOf((maxNumber == null ? 0 : maxNumber) + 1);
+    }
 
     Optional<Incident> findByCustomer_IdAndSubmitKey(Long customerId, String submitKey);
 

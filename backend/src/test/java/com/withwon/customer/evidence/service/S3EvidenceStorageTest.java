@@ -61,11 +61,11 @@ class S3EvidenceStorageTest {
             return null;
         });
 
-        var stored = storage.store("INC-PC34", new MockMultipartFile("file", "a.pdf", "application/pdf", BODY));
+        var stored = storage.store(34L, new MockMultipartFile("file", "a.pdf", "application/pdf", BODY));
 
         assertEquals(BUCKET, request.getValue().bucket());
         assertEquals(stored.storageKey(), request.getValue().key());
-        assertTrue(stored.storageKey().matches("INC-PC34/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"));
+        assertTrue(stored.storageKey().matches("incidents/34/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"));
         assertEquals("application/pdf", request.getValue().contentType());
         assertEquals(BODY.length, body.getValue().optionalContentLength().orElseThrow());
         assertArrayEquals(BODY, uploaded[0]);
@@ -74,10 +74,10 @@ class S3EvidenceStorageTest {
     }
 
     @Test
-    void 안전하지_않은_폴더_값이면_올리지_않고_예외를_던진다() {
+    void 사건_id가_없으면_올리지_않고_예외를_던진다() {
         var file = new MockMultipartFile("file", "a.pdf", "application/pdf", BODY);
 
-        assertThrows(IllegalArgumentException.class, () -> storage.store("../x", file));
+        assertThrows(NullPointerException.class, () -> storage.store(null, file));
         org.mockito.Mockito.verifyNoInteractions(s3);
     }
 

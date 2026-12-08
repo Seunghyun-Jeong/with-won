@@ -38,7 +38,8 @@ public class Incident {
     @JoinColumn(name = "assigned_employee_id")
     private Employee assignedEmployee;
 
-    @Column(name = "incident_number", nullable = false, unique = true, length = 40)
+    // 제출할 때 매기므로 초안(DRAFT)은 null이다.
+    @Column(name = "incident_number", unique = true, length = 40)
     private String incidentNumber;
 
     @Column(nullable = false, length = 32)
@@ -75,9 +76,8 @@ public class Incident {
     protected Incident() {
     }
 
-    public Incident(Customer customer, String incidentNumber, String status, String description) {
+    public Incident(Customer customer, String status, String description) {
         this.customer = customer;
-        this.incidentNumber = incidentNumber;
         this.status = status;
         this.description = description;
     }
@@ -149,6 +149,10 @@ public class Incident {
 
     public void updateDescription(String description) {
         this.description = description;
+    }
+
+    public void assignNumber(String incidentNumber) {
+        this.incidentNumber = incidentNumber;
     }
 
     public void submit(LocalDateTime submittedAt) {

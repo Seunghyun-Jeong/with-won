@@ -21,6 +21,7 @@ import com.withwon.integration.ai.dto.UploadPrecheckReport;
 import com.withwon.integration.ai.service.UploadPrecheckQueryService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -29,6 +30,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -144,6 +146,70 @@ class CustomerIncidentSubmitServiceTest {
                 && "SUBMITTED".equals(form.getVersionType()) && "test-schema".equals(form.getSchemaVersion())));
         verify(incident).submit(any());
         verify(incidentRepository).clearSavedCustomerDraft(7L);
+    }
+
+    @Test
+    void 처음_제출하면_다음_사건번호를_매기고_응답과_제출_폼에_쓴다() {
+        var modernService = modernServiceFor(draftIncident());
+        when(incidentRepository.nextIncidentNumber()).thenReturn("INC-PC27");
+
+        var response = modernService.submit(7L, 10L, firstSubmissionRequest(), "submit-1");
+
+        assertEquals("INC-PC27", response.incidentNumber());
+        verify(formVersionRepository).save(argThat(form -> form.getFormData().contains("\"receiptNumber\":\"INC-PC27\"")));
+    }
+
+    @Test
+    void 이미_접수된_사건을_다시_제출해도_사건번호를_새로_매기지_않는다() {
+        var received = draftIncident();
+        received.assignNumber("INC-PC05");
+        received.submit(java.time.LocalDateTime.parse("2025-12-31T00:00:00"));
+        var modernService = modernServiceFor(received);
+
+        var response = modernService.submit(7L, 10L, firstSubmissionRequest(), "submit-1");
+
+        assertEquals("INC-PC05", response.incidentNumber());
+        verify(incidentRepository, never()).nextIncidentNumber();
+    }
+
+    @Test
+    void 초안은_번호를_가져가지_않아_나중에_제출한_사건이_최댓값_다음_번호를_받는다() {
+        var draftA = draftIncident();
+        var draftB = draftIncident();
+        var modernService = modernServiceFor(draftB);
+        when(incidentRepository.nextIncidentNumber()).thenCallRealMethod();
+        when(incidentRepository.lockIncidentNumberSequence()).thenReturn(1L);
+        when(incidentRepository.findMaxPcNumber()).thenReturn(26L);
+
+        modernService.submit(7L, 10L, firstSubmissionRequest(), "submit-1");
+
+        assertNull(draftA.getIncidentNumber());
+        assertEquals("INC-PC27", draftB.getIncidentNumber());
+    }
+
+    private Incident draftIncident() {
+        var draft = new Incident(null, "DRAFT", null);
+        ReflectionTestUtils.setField(draft, "version", 3L);
+        return draft;
+    }
+
+    private CustomerIncidentSubmitService modernServiceFor(Incident target) {
+        var consents = mock(ApplicationConsentRepository.class);
+        var config = new CustomerApplicationProperties();
+        config.setSchemaVersion("test-schema");
+        var modernService = new CustomerIncidentSubmitService(incidentRepository, applicationRepository,
+                formVersionRepository, evidenceFileRepository, consents, config, precheck);
+        when(incidentRepository.findCustomerIncidentForUpdate(10L, 7L)).thenReturn(Optional.of(target));
+        when(application.getApplicationType()).thenReturn("COMPENSATION");
+        when(consents.existsByIncident_IdAndConsentType(10L, CustomerConsentPolicy.PRIVACY)).thenReturn(true);
+        when(consents.existsByIncident_IdAndConsentType(10L, CustomerConsentPolicy.EXTERNAL_AI)).thenReturn(true);
+        attachRequiredDocuments();
+        when(formVersionRepository.save(any(ApplicationFormVersion.class))).thenAnswer(call -> call.getArgument(0));
+        return modernService;
+    }
+
+    private SubmitIncidentRequest firstSubmissionRequest() {
+        return new SubmitIncidentRequest(List.of(20L), new SubmitIncidentRequest.SubmissionConsent("2026-12-07-v2", true), 3L);
     }
 
     @Test

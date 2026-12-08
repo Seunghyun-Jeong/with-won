@@ -50,7 +50,7 @@ class CustomerEvidenceUploadServiceTest {
     void uploadsCustomerEvidenceToOwnedDraftIncident() {
         Incident incident = mock(Incident.class);
         when(incident.isDraft()).thenReturn(true);
-        when(incident.getIncidentNumber()).thenReturn("INC-PC34");
+        when(incident.getId()).thenReturn(11L);
         when(incidentRepository.findByIdAndCustomer_Id(11L, 7L)).thenReturn(Optional.of(incident));
         when(evidenceStorage.store(any(), any())).thenReturn(
                 new EvidenceStorage.StoredEvidence("evidence-key", "hash", 4L));
@@ -64,7 +64,7 @@ class CustomerEvidenceUploadServiceTest {
 
         assertEquals("ID_CARD", uploaded.evidenceFile().getDocumentType());
         assertEquals("evidence-key", uploaded.evidenceVersion().getStorageKey());
-        verify(evidenceStorage).store("INC-PC34", file);
+        verify(evidenceStorage).store(11L, file);
     }
 
     @Test
@@ -82,7 +82,7 @@ class CustomerEvidenceUploadServiceTest {
 
     @Test
     void storesAdditionalEvidenceOnAnOpenSubmittedIncident() {
-        var incident = new Incident(null, "WO-TEST", "DRAFT", null);
+        var incident = new Incident(null, "DRAFT", null);
         incident.submit(LocalDateTime.of(2026, 12, 1, 12, 0));
         when(incidentRepository.findCustomerIncidentForUpdate(11L, 7L)).thenReturn(Optional.of(incident));
         when(evidenceStorage.store(any(), any())).thenReturn(new EvidenceStorage.StoredEvidence("evidence-key", "hash", 1L));
@@ -100,7 +100,7 @@ class CustomerEvidenceUploadServiceTest {
     @ParameterizedTest
     @ValueSource(strings = {"DRAFT", "CLOSED"})
     void rejectsAdditionalEvidenceOnDraftOrClosedIncidents(String status) {
-        var incident = new Incident(null, "WO-TEST", "DRAFT", null);
+        var incident = new Incident(null, "DRAFT", null);
         if ("CLOSED".equals(status)) {
             incident.submit(LocalDateTime.of(2026, 12, 1, 12, 0));
             incident.close(LocalDateTime.of(2026, 12, 2, 12, 0));
@@ -115,7 +115,7 @@ class CustomerEvidenceUploadServiceTest {
 
     @Test
     void rejectsAdditionalUploadForOfficialApplicationDocument() {
-        var incident = new Incident(null, "WO-TEST", "DRAFT", null);
+        var incident = new Incident(null, "DRAFT", null);
         incident.submit(LocalDateTime.of(2026, 12, 1, 12, 0));
         when(incidentRepository.findCustomerIncidentForUpdate(11L, 7L)).thenReturn(Optional.of(incident));
         var file = new MockMultipartFile("file", "application.pdf", "application/pdf", new byte[]{1});
@@ -193,7 +193,7 @@ class CustomerEvidenceUploadServiceTest {
     void uploadsAnyNumberOfEvidenceFilesAsOneBatch() {
         Incident incident = mock(Incident.class);
         when(incident.isDraft()).thenReturn(true);
-        when(incident.getIncidentNumber()).thenReturn("INC-PC34");
+        when(incident.getId()).thenReturn(11L);
         when(incidentRepository.findByIdAndCustomer_Id(11L, 7L)).thenReturn(Optional.of(incident));
         when(evidenceStorage.store(any(), any())).thenReturn(
                 new EvidenceStorage.StoredEvidence("evidence-key", "hash", 1L));
@@ -209,8 +209,8 @@ class CustomerEvidenceUploadServiceTest {
         var uploaded = service.uploadBatch(7L, 11L, "TRANSCRIPT", false, false, files);
 
         assertEquals(2, uploaded.size());
-        verify(evidenceStorage).store("INC-PC34", files.get(0));
-        verify(evidenceStorage).store("INC-PC34", files.get(1));
+        verify(evidenceStorage).store(11L, files.get(0));
+        verify(evidenceStorage).store(11L, files.get(1));
     }
 
     @Test

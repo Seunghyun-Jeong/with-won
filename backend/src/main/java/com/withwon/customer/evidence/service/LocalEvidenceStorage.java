@@ -28,8 +28,8 @@ public class LocalEvidenceStorage implements EvidenceStorage {
     }
 
     @Override
-    public StoredEvidence store(String folder, MultipartFile file) {
-        String storageKey = EvidenceStorage.newStorageKey(folder);
+    public StoredEvidence store(Long incidentId, MultipartFile file) {
+        String storageKey = EvidenceStorage.newStorageKey(incidentId);
         Path target = root.resolve(storageKey).normalize();
         if (!target.startsWith(root)) {
             throw new IllegalStateException("Invalid evidence storage path.");
