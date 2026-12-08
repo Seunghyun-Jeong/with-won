@@ -4,7 +4,7 @@
 
 피해자의 신청부터 은행 직원의 심사까지, 복잡한 금융 피해구제 절차를 하나의 사건으로 연결합니다.
 
-![Java](https://img.shields.io/badge/Java-21-ED8B00) ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1.3-6DB33F) ![React](https://img.shields.io/badge/React-19-61DAFB) ![Next.js](https://img.shields.io/badge/Next.js-16-000000) ![MySQL](https://img.shields.io/badge/MySQL-Database-4479A1)
+![Java](https://img.shields.io/badge/Java-21-ED8B00) ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1.3-6DB33F) ![React](https://img.shields.io/badge/React-19-61DAFB) ![Next.js](https://img.shields.io/badge/Next.js-16-000000) ![MySQL](https://img.shields.io/badge/MySQL-8.4-4479A1) ![AWS EKS](https://img.shields.io/badge/AWS%20EKS-1.36-FF9900) ![Terraform](https://img.shields.io/badge/Terraform-IaC-844FBA) ![Istio](https://img.shields.io/badge/Istio-ambient%201.31-466BB0) ![Argo](https://img.shields.io/badge/ArgoCD%20%2B%20Rollouts-GitOps-EF7B4D)
 
 > 우리WON 청년 IT 아카데미 풀스택 개발자 코스 A반 3팀 · 파이널 프로젝트<br>
 > 개발 기간: 2026.11 ~ 2026.12 · 6인 팀 프로젝트 · 최종 발표 예정: 2026.12.10<br>
@@ -105,9 +105,63 @@ flowchart LR
 - 고객과 직원 프론트엔드는 분리하고 공통 Spring Boot REST API를 사용합니다.
 - AI 분석은 Spring Boot 백엔드 내부 모듈에서 처리합니다.
 - `ai_jobs` 기반으로 증빙 버전별 읽기 작업과 사건 단위 후속 분석 작업을 관리합니다.
-- 증빙 원본은 기본적으로 백엔드의 `./storage/evidence`에 저장합니다.
+- 증빙 원본은 로컬 실행 시 백엔드의 `./storage/evidence`, 배포 환경에서는 S3(KMS 암호화)에 저장합니다 (`WITHWON_EVIDENCE_STORAGE=s3`).
 
-## 5. 기술 스택
+![System Architecture](infra/docs/architecture-system.png)
+
+## 5. 인프라 및 배포
+
+AWS 서울 리전에 Terraform으로 구성한 EKS 환경입니다. 매일 코드로 다시 만들고 내리는 방식으로 운영했으며(약 40~50분), 운영 절차와 스크립트는 [`infra/README.md`](infra/README.md)에 정리했습니다.
+
+![Summary Architecture](infra/docs/architecture-summary.png)
+
+| 구분 | 구성 |
+| --- | --- |
+| 진입 | 채널 ALB(고객, 전체 공개) · 업무 ALB(직원, 허용 IP) · GitLab ALB(허용 IP), 앞단 AWS WAF |
+| 네트워크 | VPC 2 AZ (2a·2c), Public · App(Private) · Data(Private, 인터넷 경로 없음) 서브넷, NAT ×2, S3 · Bedrock VPC 엔드포인트 |
+| 실행 환경 | Amazon EKS 1.36, 관리형 노드 t3.large 2~4대 (Cluster Autoscaler), HPA 파드 2~4개 |
+| 서비스 메시 | Istio ambient (사이드카 없음), mTLS STRICT, Gateway API로 도메인·경로 분리, `/actuator` 외부 차단 |
+| 데이터 | RDS MySQL 8.4 Multi-AZ (SSL 필수, App 서브넷에서만 3306) · S3 증빙 원본 · SBOM (KMS) |
+| 배포 | GitLab CI → ECR → manifest-repo → ArgoCD → Argo Rollouts (backend 카나리, 프론트 블루그린) |
+| 관측 | Prometheus · Grafana · Alertmanager(경보 규칙 25개) · Fluent Bit → OpenSearch(개인정보 마스킹, 30일) |
+| 보안 탐지 | CloudTrail · GuardDuty → EventBridge → Slack, SBOM 기반 AI 보안 에이전트 |
+| IaC | Terraform 8개 레이어 (bootstrap · 10-network · 20-security · 25-tools · 30-data · 40-eks · 45-platform · 50-cicd), Helm 차트 버전 고정 |
+
+### CI/CD
+
+팀원은 GitHub `dev`에 머지하고, 인프라 담당이 `infra/scripts/sync-withwon.sh`로 사내 GitLab(app-repo)에 옮기는 순간 배포가 시작됩니다. 이후 과정은 자동입니다.
+
+![CI/CD](infra/docs/architecture-cicd.png)
+
+1. **test**: backend(Gradle, 임시 MySQL) · customer(pnpm build) · employee(npm build)
+2. **quality**: SonarQube 품질 게이트 (경고만)
+3. **build**: 이미지 3개 빌드 → Trivy 스캔(고칠 수 있는 CRITICAL이면 중단) → ECR push(태그 = 커밋 해시, 덮어쓰기 금지) → CycloneDX SBOM을 S3로
+4. **deploy**: manifest-repo의 이미지 태그만 커밋 → ArgoCD 동기화 → Argo Rollouts
+   - backend 카나리 10 → 30 → 60 → 100%, 단계마다 2분, Istio 지표로 5xx 5% 넘으면 자동 롤백
+   - customer · employee 블루그린, preview 확인 후 120초 뒤 전환
+
+GitHub 머지만으로는 배포되지 않습니다. 배포 시점을 인프라 담당이 정해 시연 직전 변경을 막고, 사내 GitLab을 외부에 열지 않기 위한 구조입니다.
+
+### 인프라 보안
+
+| 층 | 적용 |
+| --- | --- |
+| Edge | AWS WAF (관리형 규칙 4종 + 로그인 요청 횟수 제한, 현재 탐지·기록 모드), ALB TLS 1.2 이상, 업무·GitLab 허용 IP |
+| Network | App · Data 서브넷 Private, RDS 인터넷 직접 접근 불가, 관리 화면은 공개하지 않고 kubectl · SSM 터널로만 |
+| Mesh | Istio mTLS STRICT, AuthorizationPolicy로 게이트웨이를 거친 요청만 허용 |
+| Workload | Pod Security Admission (앱 baseline, 보안 에이전트 restricted), Pod Identity로 파드별 최소 IAM |
+| Data | KMS 저장 암호화, 비밀값은 Secrets Manager (코드 · Git에 없음), 로그 수집 단계 개인정보 마스킹 |
+| Supply chain | Trivy 배포 차단, SBOM → AI 보안 에이전트(OSV · CISA KEV · EPSS 대조) → Slack 승인 후 수정 MR |
+| Detect · Audit | CloudTrail, GuardDuty(RDS 로그인 · EKS 감사 · S3) → Slack |
+
+<details>
+<summary>Detail Architecture (네임스페이스 · 관리형 서비스 · 보안 에이전트 흐름)</summary>
+
+![Detail Architecture](infra/docs/architecture-detail.png)
+
+</details>
+
+## 6. 기술 스택
 
 | 영역 | 기술 |
 | --- | --- |
@@ -118,10 +172,15 @@ flowchart LR
 | AI / Document | CLOVA OCR, CLOVA Speech, Anthropic Claude SDK, Apache PDFBox |
 | Build / Test | Gradle Wrapper 9.9.2, JUnit Platform, Spring Boot Test |
 | API / Collaboration | Swagger/OpenAPI, Git, GitHub |
+| Cloud / IaC | AWS (EKS 1.36, RDS, S3, ECR, ALB, Route 53, ACM, KMS, Secrets Manager), Terraform ≥ 1.11, Helm |
+| Mesh / Deploy | Istio ambient 1.31, ArgoCD, Argo Rollouts, GitLab CE · Runner (사내), Docker |
+| Quality / Security | SonarQube, Trivy 0.73, CycloneDX SBOM, AWS WAF, GuardDuty, CloudTrail |
+| Observability | Prometheus, Grafana, Alertmanager, Fluent Bit, OpenSearch, Kiali |
+| Security Agent | LangGraph, Amazon Bedrock (VPC 엔드포인트), Slack Socket Mode |
 
 버전은 저장소의 빌드 및 패키지 설정 기준입니다.
 
-## 6. 금융 데이터 보안 및 정합성
+## 7. 금융 데이터 보안 및 정합성
 
 - **인증·인가:** JWT와 서버 세션을 결합하고 BCrypt 비밀번호 검증, 토큰 SHA-256 해시 저장, 역할 및 고객 소유권 검증을 적용합니다.
 - **세션:** JWT 만료 및 유휴 시간 기본 설정은 각각 3,600초입니다. 세부 재발급 정책은 별도 계약을 따릅니다.
@@ -130,8 +189,9 @@ flowchart LR
 - **이력 관리:** 신청서 제출본과 증빙 버전을 구분하고 기존 제출 이력을 보존합니다.
 - **AI 안전:** 외부 LLM 호출 전에 텍스트 마스킹을 수행합니다. 고객 이름·계좌 정보 조회 연동을 완료하기 전까지 자동 분석 폴러는 기본 비활성화 상태입니다.
 - **최종 판단:** AI 결과는 참고 자료이며 직원이 최종 검토와 결정을 수행합니다.
+- **인프라 보안:** 네트워크 · 메시 · 데이터 · 공급망 단의 통제는 [5. 인프라 및 배포](#5-인프라-및-배포)의 인프라 보안 표를 참고합니다.
 
-## 7. 데이터베이스 설계
+## 8. 데이터베이스 설계
 
 Flyway V4까지 적용한 스키마는 **28개 테이블, 314개 컬럼, 65개 외래키**로 구성됩니다. V2는 `amendment_request_applications`를 추가해 정정 요청에 복수 신청을 연결하고, V4는 고객 연락처 컬럼 3개를 추가합니다.
 
@@ -166,12 +226,14 @@ flowchart LR
 - [V4 고객 연락처 컬럼 추가](backend/src/main/resources/db/migration/V4__customer_contact_details.sql)
 
 
-## 8. 저장소 구조
+## 9. 저장소 구조
 
 ```text
 with-won/
 ├── README.md
+├── .gitlab-ci.yml          # GitLab CI (test → quality → build → deploy)
 ├── backend/
+│   ├── Dockerfile
 │   ├── build.gradle
 │   ├── .env.example
 │   ├── docs/codex/
@@ -186,12 +248,21 @@ with-won/
 │       │   └── resources/
 │       │       └── db/migration/
 │       └── test/
-└── frontend/
-    ├── customer/       # React + Vite
-    └── employee/       # Next.js
+├── frontend/
+│   ├── customer/       # React + Vite (Dockerfile, nginx)
+│   └── employee/       # Next.js (Dockerfile)
+└── infra/              # 인프라 코드 (운영 방법은 infra/README.md)
+    ├── bootstrap/      # Terraform 상태 저장소
+    ├── envs/dev/       # Terraform 레이어 10-network ~ 50-cicd
+    ├── modules/
+    ├── scripts/        # infra.sh up/down, sync-withwon.sh, ui.sh 등
+    ├── repos/          # GitLab 저장소 원본 (manifest-repo, agent-tools)
+    └── docs/           # 아키텍처 그림, WAF · GuardDuty 문서
 ```
 
-## 9. 실행 방법
+`infra/`는 앱 빌드 · 테스트 · 이미지에 포함되지 않습니다. 공인 IP 등 환경 값은 비워 두었으며 실제 값은 인프라 담당 로컬에서만 관리합니다.
+
+## 10. 실행 방법
 
 ### 사전 준비
 
@@ -281,7 +352,7 @@ ANTHROPIC_API_KEY=
 
 외부 호출에는 비용이 발생할 수 있습니다. API 키 설정과 별개로 자동 폴러 설정(`withwon.ai.job-queue.enabled`)의 기본값은 `false`입니다. 현재 일시적 실패 재시도 간격 설정은 `2s,10s,30s`입니다.
 
-## 10. 대표 API
+## 11. 대표 API
 
 | 영역 | Method | Endpoint |
 | --- | --- | --- |
@@ -299,7 +370,7 @@ ANTHROPIC_API_KEY=
 
 전체 요청·응답 및 오류 계약은 Swagger와 팀 API 명세서를 참조합니다. 기존 요구사항 및 API ID는 유지합니다.
 
-## 11. 테스트
+## 12. 테스트
 
 ```bash
 cd backend
@@ -315,13 +386,13 @@ cd backend
 
 검증 대상: 인증·인가, 고객 소유권, 증빙 처리, 신청 및 보완, 상태 전이, AI 추출·마스킹·분석, 직원 심사, DB 스키마 및 애플리케이션 컨텍스트.
 
-## 12. 팀 프로젝트
+## 13. 팀 프로젝트
 
 우리WON 청년 IT 아카데미 풀스택 개발자 코스 A반 3팀의 6인 팀 프로젝트입니다. 금융 업무 분석, 서비스 기획, 시스템 설계, 기능 개발 및 통합 검증을 팀 단위로 진행합니다.
 
 <!-- 팀원 이름 및 GitHub 프로필은 팀 확인 후 추가 -->
 
-## 13. 프로젝트 일정 및 범위
+## 14. 프로젝트 일정 및 범위
 
 | 기간 | 주요 단계 |
 | --- | --- |
@@ -333,10 +404,12 @@ cd backend
 
 MVP 제외 범위: 실제 은행·외부기관 연동 및 실제 지급, 연관사건 분석, 사후관리, 법령·판례 추천. 고객 AI 신청서 작성 보조(CUS-26·CUS-27)는 현재 코드의 연동 계약 문서에서 구현 대상 제외로 기록되어 있습니다.
 
-## 14. 개발 문서 및 협업
+## 15. 개발 문서 및 협업
 
 - [AI 배치 연동 계약 초안](backend/docs/codex/BE1_BE2_AI_BATCH_CONTRACT.md)
 - [직원 프론트엔드 실행 안내](frontend/employee/README.md)
+- [인프라 운영 안내](infra/README.md) · [인프라 명세](infra/docs/infra-spec.md) · [WAF](infra/docs/waf/README.md) · [GuardDuty](infra/docs/guardduty/README.md)
+- 아키텍처 원본(draw.io): `infra/docs/architecture-system` · `-summary` · `-detail` · `-cicd`
 - 팀 관리 산출물: 프로젝트 개요, 고객·직원·공통 요구사항, API 명세, DB 명세 및 ERD, WBS, 테스트 명세
 
 기존 요구사항 번호와 API ID를 유지하고, 변경 사항은 팀 협의 후 명세와 코드에 함께 반영합니다. 환경 변수, API 키, 실제 개인정보 및 금융정보는 저장소에 커밋하지 않습니다.
