@@ -914,6 +914,11 @@
   align-items: center;
   gap: 12px;
 }
+/* 모달 제목 아래 부제(선택한 문장, 파일 종류 등)가 제목에 붙어 보이지 않게 띄운다. */
+.dialogHeader h1 + p {
+  margin-top: 10px;
+  line-height: 1.6;
+}
 .dialogFooter {
   border-top: 1px solid var(--line);
   margin-top: 15px;
@@ -1310,6 +1315,19 @@
 .checkBadge {
   display: inline-block;
 }
+/* 근거 원본 팝업을 여는 배지. 버튼 기본 모양을 지우고, 누를 수 있다는 걸 호버·포커스로 알린다. */
+.checkBadgeButton {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+  border-radius: 999px;
+  vertical-align: baseline;
+}
+.checkBadgeButton:hover { filter: brightness(.95); text-decoration: underline; text-underline-offset: 3px; }
+.checkBadgeButton:focus-visible { outline: 2px solid #0067ac; outline-offset: 2px; }
 .evidenceTrigger {
   position: relative;
 }

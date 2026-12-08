@@ -88,9 +88,16 @@ public class TimelineReviewService {
         return input;
     }
 
-    /** 날짜만 아는 항목(DAY)은 그날 0시로 저장한다(AI 항목과 같은 규칙, TimePrecision) */
+    /**
+     * 날짜만 아는 항목(DAY)은 그날 0시로 저장한다(AI 항목과 같은 규칙, TimePrecision).
+     * 시각만 아는 항목(TIME)은 클라이언트가 보낸 날짜를 버리고 TIME_ONLY_DATE로 고정해, 날짜 자리에 임의 값이 남지 않게 한다.
+     */
     private static java.time.LocalDateTime occurredAt(EventInput input) {
-        return input.timePrecision() == TimePrecision.DAY ? input.occurredAt().toLocalDate().atStartOfDay() : input.occurredAt();
+        return switch (input.timePrecision()) {
+            case DAY -> input.occurredAt().toLocalDate().atStartOfDay();
+            case TIME -> TimePrecision.TIME_ONLY_DATE.atTime(input.occurredAt().toLocalTime().withSecond(0).withNano(0));
+            default -> input.occurredAt();
+        };
     }
 
     private String evidenceData(long incidentId, EventInput input) {

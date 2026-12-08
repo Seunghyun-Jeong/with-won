@@ -288,7 +288,7 @@ export function jobTypeLabel(code: string): string {
 }
 
 // 근거(evidence)는 보내지 않는다. 백엔드에서 선택 입력이고, 서류 줄 목록 API가 아직 없어 화면에서 고를 수 없다.
-export type TimelineEventInput = { occurredAt?: string; timePrecision: "MINUTE" | "DAY" | "UNKNOWN"; description: string };
+export type TimelineEventInput = { occurredAt?: string; timePrecision: "MINUTE" | "DAY" | "TIME" | "UNKNOWN"; description: string };
 export type ReviewActionBody = { reason?: string; version: number } & (
   | { reviewType: "AI_CHANGE"; action: "APPROVE" | "DISMISS"; payload: { changeId: number } }
   | { reviewType: "TIMELINE"; action: "ADD"; payload: { event: TimelineEventInput } }

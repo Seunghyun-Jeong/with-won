@@ -15,11 +15,17 @@ function itemsOf(analysis: IncidentAnalysis): Item[] {
   return analysis.events.filter((event) => !event.excluded).map((event) => ({
     key: `e${event.id}`, at: event.occurredAt, precision: event.timePrecision, title: event.description,
     source: event.sourceType === "EMPLOYEE" ? "담당자 수정" : "AI 추출", event,
-  })).sort((a, b) => (a.at ?? "9999").localeCompare(b.at ?? "9999"));
+  })).sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
 }
 
-const dayOf = (item: Item) => item.at && item.precision !== "UNKNOWN" ? item.at.slice(0, 10).replaceAll("-", ".") : "시각 불명";
-const timeOf = (item: Item) => item.at && item.precision === "MINUTE" ? item.at.slice(11, 16) : item.precision === "DAY" ? "시각 미상" : "—";
+// 날짜가 있는 항목을 시간순으로 먼저 두고, 날짜 불명(TIME)은 시각순으로, 시각 불명(UNKNOWN)은 맨 뒤에 둔다.
+// TIME의 날짜 자리는 저장용 고정값(1970-01-01)이라 그대로 정렬하면 맨 앞으로 와 버린다.
+const sortKey = (item: Item) => !item.at || item.precision === "UNKNOWN" ? "9999-99"
+  : item.precision === "TIME" ? `9999-00T${item.at.slice(11, 16)}` : item.at;
+const dayOf = (item: Item) => !item.at || item.precision === "UNKNOWN" ? "시각 불명"
+  : item.precision === "TIME" ? "날짜 불명" : item.at.slice(0, 10).replaceAll("-", ".");
+const timeOf = (item: Item) => item.at && (item.precision === "MINUTE" || item.precision === "TIME") ? item.at.slice(11, 16)
+  : item.precision === "DAY" ? "시각 미상" : "—";
 
 export function TimelineSection({ data }: { data: CaseData }) {
   const { incidentId, summary, analysis, analysisError } = data;

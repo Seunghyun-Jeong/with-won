@@ -39,7 +39,7 @@ export const documentsPendingNotice = '첨부한 서류마다 읽은 내용을 �
 export const documentsConfirmed = (precheck?: Precheck) => precheck?.canProceed === true
 
 const blockedTitles: Record<string, string> = {
-  WRONG_DOCUMENT: '잘못된 서류예요', UNREADABLE: '서류를 읽을 수 없어요', NOT_CONSENTED: '외부 AI 동의가 필요해요',
+  WRONG_DOCUMENT: '잘못된 서류예요', UNREADABLE: '서류를 읽을 수 없어요', NOT_CONSENTED: 'AI 처리 동의가 필요해요',
 }
 
 export type BlockedDocument = { evidenceFileId: number; documentType: string; title: string }

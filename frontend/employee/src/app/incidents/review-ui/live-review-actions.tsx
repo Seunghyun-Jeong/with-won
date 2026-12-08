@@ -72,32 +72,37 @@ function Shell({ incidentId, title, screen, children }: { incidentId: string; ti
   </main>;
 }
 
-const precisionLabels = { MINUTE: "분까지", DAY: "날짜만", UNKNOWN: "시각 모름" } as const;
-type Precision = keyof typeof precisionLabels;
 type TimelineMode = { kind: "add" } | { kind: "update"; event: Events[number] } | { kind: "exclude"; event: Events[number] };
 
-// 시각은 "YYYY-MM-DDTHH:mm"으로 들고 있다가 보낼 때 백엔드의 LocalDateTime 형식으로 맞춘다.
-function toEvent(precision: Precision, at: string, description: string): TimelineEventInput {
-  if (precision === "UNKNOWN") return { timePrecision: precision, description };
-  return { timePrecision: precision, description, occurredAt: precision === "DAY" ? `${at.slice(0, 10)}T00:00:00` : `${at}:00` };
+// 화면은 날짜·시간을 따로 받고 각각 "모름"을 고르게 하며, 두 체크 조합을 백엔드 timePrecision 네 값으로 바꿔 보낸다.
+// 날짜를 모르고 시간만 알면 TIME인데, occurredAt은 날짜가 필요한 형식이라 자리만 채우고 백엔드가 고정 날짜로 덮어쓴다.
+function toEvent(date: string, time: string, dateUnknown: boolean, timeUnknown: boolean, description: string): TimelineEventInput {
+  if (dateUnknown && timeUnknown) return { timePrecision: "UNKNOWN", description };
+  if (dateUnknown) return { timePrecision: "TIME", description, occurredAt: `1970-01-01T${time}:00` };
+  if (timeUnknown) return { timePrecision: "DAY", description, occurredAt: `${date}T00:00:00` };
+  return { timePrecision: "MINUTE", description, occurredAt: `${date}T${time}:00` };
 }
 
 export function TimelineForm({ mode, busy, onSubmit, onCancel }: {
   mode: TimelineMode; busy: boolean; onSubmit: (body: SaveBody) => void; onCancel: () => void;
 }) {
   const source = mode.kind === "add" ? undefined : mode.event;
-  const [precision, setPrecision] = useState<Precision>(source?.timePrecision === "MINUTE" || source?.timePrecision === "DAY" ? source.timePrecision : "UNKNOWN");
-  const [at, setAt] = useState(source?.occurredAt?.slice(0, 16) ?? "");
+  // 새 항목은 날짜·시간을 입력하는 쪽을 기본으로 두고, 기존 항목은 저장된 정밀도에서 "모름" 상태를 되살린다.
+  const sourcePrecision = source?.timePrecision;
+  const [date, setDate] = useState(sourcePrecision === "MINUTE" || sourcePrecision === "DAY" ? source?.occurredAt?.slice(0, 10) ?? "" : "");
+  const [time, setTime] = useState(sourcePrecision === "MINUTE" || sourcePrecision === "TIME" ? source?.occurredAt?.slice(11, 16) ?? "" : "");
+  const [dateUnknown, setDateUnknown] = useState(source !== undefined && sourcePrecision !== "MINUTE" && sourcePrecision !== "DAY");
+  const [timeUnknown, setTimeUnknown] = useState(source !== undefined && sourcePrecision !== "MINUTE" && sourcePrecision !== "TIME");
   const [description, setDescription] = useState(source?.description ?? "");
   const [reason, setReason] = useState("");
   const editing = mode.kind !== "exclude";
-  const timeReady = precision === "UNKNOWN" || (precision === "DAY" ? at.length >= 10 : at.length === 16);
+  const timeReady = (dateUnknown || date.length === 10) && (timeUnknown || time.length === 5);
   const ready = !busy && reason.trim() !== "" && (!editing || (description.trim() !== "" && timeReady));
 
   function submit() {
     const why = reason.trim();
     if (mode.kind === "exclude") return onSubmit({ reviewType: "TIMELINE", action: "EXCLUDE", payload: { eventId: mode.event.id }, reason: why });
-    const event = toEvent(precision, at, description.trim());
+    const event = toEvent(date, time, dateUnknown, timeUnknown, description.trim());
     if (mode.kind === "add") return onSubmit({ reviewType: "TIMELINE", action: "ADD", payload: { event }, reason: why });
     onSubmit({ reviewType: "TIMELINE", action: "UPDATE", payload: { eventId: mode.event.id, event }, reason: why });
   }
@@ -106,12 +111,26 @@ export function TimelineForm({ mode, busy, onSubmit, onCancel }: {
     <strong>{mode.kind === "add" ? "항목 추가" : mode.kind === "update" ? "항목 수정" : "항목 제외"}</strong>
     {mode.kind === "exclude" && <p>{mode.event.description}</p>}
     {editing && <>
-      <label className={form.field}>시각 정밀도 <select value={precision} onChange={(event) => setPrecision(event.target.value as Precision)}>
-        {Object.entries(precisionLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-      {precision === "MINUTE" && <label className={form.field}>일시
-        <input type="datetime-local" value={at} onChange={(event) => setAt(event.target.value)} /></label>}
-      {precision === "DAY" && <label className={form.field}>날짜
-        <input type="date" value={at.slice(0, 10)} onChange={(event) => setAt(`${event.target.value}T${at.slice(11, 16) || "00:00"}`)} /></label>}
+      <div className={form.field}>
+        <span id="timeline-date-label">날짜</span>
+        <div className={form.inputRow}>
+          <input type="date" aria-labelledby="timeline-date-label" value={dateUnknown ? "" : date} disabled={dateUnknown}
+            onChange={(event) => setDate(event.target.value)} />
+          <label className={form.unknown}>
+            <input type="checkbox" checked={dateUnknown} onChange={(event) => setDateUnknown(event.target.checked)} /> 모름
+          </label>
+        </div>
+      </div>
+      <div className={form.field}>
+        <span id="timeline-time-label">시간</span>
+        <div className={form.inputRow}>
+          <input type="time" aria-labelledby="timeline-time-label" value={timeUnknown ? "" : time} disabled={timeUnknown}
+            onChange={(event) => setTime(event.target.value)} />
+          <label className={form.unknown}>
+            <input type="checkbox" checked={timeUnknown} onChange={(event) => setTimeUnknown(event.target.checked)} /> 모름
+          </label>
+        </div>
+      </div>
       <label className={form.field}>설명
         <textarea rows={3} value={description} onChange={(event) => setDescription(event.target.value)} /></label>
     </>}

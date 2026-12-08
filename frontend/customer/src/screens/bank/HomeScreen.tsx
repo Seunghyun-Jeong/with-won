@@ -299,19 +299,19 @@ export function HomeScreen({ easy, signedIn, checkingSession, setEasy, balanceHi
             <div className="grid grid-cols-2 gap-3">
               <button
                 onClick={onApply}
-                className={`rounded-2xl bg-white p-4 text-left font-bold break-keep shadow-sm ${textSize.body}`}
+                className={`rounded-2xl border border-[#cfe3fa] bg-[#edf5fd] p-4 text-left font-bold break-keep text-[#0b3a66] shadow-sm hover:bg-[#e2effc] focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 ${textSize.body}`}
               >
                 보이스피싱 피해구제
-                <small className={`mt-2 block font-normal text-[#596571] ${textSize.small}`}>
+                <small className={`mt-2 block font-normal text-[#24547f] ${textSize.small}`}>
                   WithWon 신청하기
                 </small>
               </button>
               <button
                 onClick={onHistory}
-                className={`rounded-2xl bg-white p-4 text-left font-bold break-keep shadow-sm ${textSize.body}`}
+                className={`rounded-2xl border border-[#cfe3fa] bg-[#edf5fd] p-4 text-left font-bold break-keep text-[#0b3a66] shadow-sm hover:bg-[#e2effc] focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 ${textSize.body}`}
               >
                 내 신청 내역
-                <small className={`mt-2 block font-normal text-[#596571] ${textSize.small}`}>
+                <small className={`mt-2 block font-normal text-[#24547f] ${textSize.small}`}>
                   제출 내역 확인하기
                 </small>
               </button>

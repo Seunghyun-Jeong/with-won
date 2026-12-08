@@ -44,17 +44,16 @@ export function ApplicationPrivacyConsentScreen({
         </p>
         <fieldset disabled={busy} className="mt-6 space-y-3">
           <legend className="mb-2 font-bold">필수 동의</legend>
-          {forms.map(({ consentType, consentVersion, content }) => (
+          {forms.map(({ consentType, content }) => (
             <label key={consentType} className="block space-y-2 rounded-xl border border-[#d9dee4] p-4">
               <span className="flex items-center gap-2 font-semibold">
                 <input type="checkbox" checked={agreements.includes(consentType)} onChange={(event) => {
                   const agreed = event.target.checked
                   setAgreements((previous) => agreed ? [...previous, consentType] : previous.filter((item) => item !== consentType))
                 }} />
-                {consentType === 'PRIVACY' ? '개인정보 수집·이용 동의' : '외부 AI 처리 동의'}
+                {consentType === 'PRIVACY' ? '개인정보 수집·이용 동의' : 'AI 처리 동의'}
               </span>
-              <span className="block text-sm leading-relaxed text-[#545d65]">{content}</span>
-              <span className="block text-xs text-[#545d65]">{consentVersion}</span>
+              <span className="block break-keep text-pretty text-sm leading-relaxed text-[#545d65]">{content}</span>
             </label>
           ))}
         </fieldset>
