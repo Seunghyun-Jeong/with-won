@@ -1,22 +1,41 @@
-# finance-infra — A3 보이스피싱 피해구제 심사 시스템 인프라 (dev)
+# infra — WITH WON 보이스피싱 피해구제 심사 시스템 인프라 (dev)
 
 Terraform 으로 AWS 서울 리전에 MVP 개발 환경을 만들고, `scripts/infra.sh` 로 매일 켜고 끈다.
 설계 배경·자동/수동 구분·비용은 [`docs/infra-spec.md`](docs/infra-spec.md) 참고.
 
+> **이 폴더는 인프라 작업 폴더(`~/finance-infra`)의 사본이다 (2026-12-08 부터 with-won 레포 `infra/`).**
+> - 공인 IP 는 비워서 올렸다: `env.tfvars` 의 `admin_cidrs` · `employee_allowed_cidrs`, `20-security` 의 `gitlab_allowed_cidrs` → 실제 값은 인프라 담당 로컬에만
+> - 그래서 **이 폴더에서 그대로 apply 하지 않는다.** 실제 작업·apply 는 `~/finance-infra` 에서, 크게 바뀌면 이 폴더를 갱신 (아래 "이 폴더 갱신하기")
+> - 상태 파일(`*.tfstate`)·`.terraform/`·kubeconfig·`.env` 는 `.gitignore` 로 막혀 있다. 비밀값은 전부 Secrets Manager (코드·Git 에 없음)
+> - 앱 배포는 `backend/` · `frontend/` 만 쓴다 (이미지 빌드 · SonarQube · Trivy 모두 `infra/` 를 보지 않음)
+
+## 현재 상태 (2026-12-08)
+
+| 구분 | 상태 |
+|---|---|
+| 서비스 | 채널 `volpino.site`(고객) · 업무 `withwon.site`(직원) · GitLab `gitlab.withwon.site` |
+| 배포 | GitHub dev → `sync-withwon.sh` → GitLab CI → ECR → manifest-repo → ArgoCD → Argo Rollouts (backend 카나리 · 프론트 블루그린) |
+| WAF | 채널 · 업무 ALB 둘 다 연결 (`a3-dev-channel-waf`, `a3-dev-work-waf`). **count 모드**(기록만) → 시연 흐름 오탐 확인 후 block |
+| GuardDuty | 우리가 만든 탐지기(계정 전체) + RDS 로그인 · EKS 감사 · S3 보호, 심각도 4 이상 A3 리소스만 Slack. 12/08 동작 확인 |
+| DB 직접 접속 | **닫음** (`db_dev_public = false`, `db_dev_cidrs = []`) → RDS 는 Data 서브넷, App 서브넷에서만 3306 |
+| GitLab 입구 | 아카데미 IP 만 (레포 사본은 `[]`) → 발표 뒤 `[]` (SSM 전용) |
+| 고가용성 | `ha = true` → RDS Multi-AZ · NAT 2개 |
+| 남은 일 | 업무 ALB 허용 IP 정리 · GitLab 2FA 전원 강제 확인 · WAF block 여부 결정 · **발표 뒤 GuardDuty · WAF 끄기** (아래 "보안 마감") |
+
 ```
-finance-infra/
+infra/
 ├── bootstrap/            state 저장용 S3 (최초 1회. state 도 같은 버킷 bootstrap/ 에 저장, A3 역할만 접근)
 ├── modules/
 │   ├── network/          VPC·서브넷·AZ별 라우팅·NAT(power 토글)·S3 엔드포인트·사설 DNS
 │   └── tools-server/     툴 EC2 + 데이터 EBS + 전원 상태(aws_ec2_instance_state)
 ├── envs/dev/
-│   ├── env.tfvars        공통 값 (TODO 채우기)
+│   ├── env.tfvars        공통 값 (TODO 채우기. 레포 사본은 IP 비움)
 │   ├── backend.hcl       state 버킷 (TODO 채우기)
 │   ├── _shared/common.tf 레이어 공통 변수·provider 원본 (infra.sh 가 각 레이어 common.tf 로 복사. 수정은 여기서만)
 │   ├── 10-network/       VPC          [NAT 만 매일 삭제]
-│   ├── 20-security/      KMS·CloudTrail·보안그룹·ACM·비밀값   [영구]
+│   ├── 20-security/      KMS·CloudTrail·보안그룹·ACM·비밀값·WAF·GuardDuty   [영구]
 │   ├── 25-tools/         GitLab·Runner·SonarQube EC2 + GitLab ALB   [EC2 stop, ALB 삭제]
-│   ├── 30-data/          RDS MySQL 8.4    [stop]
+│   ├── 30-data/          RDS MySQL 8.4 · S3(증빙·샘플·SBOM, KMS)    [RDS stop, S3 영구]
 │   ├── 40-eks/           EKS + 노드 + Pod Identity   [매일 삭제]
 │   ├── 45-platform/      ns·LB Controller·ExternalDNS·ArgoCD·Istio·Rollouts·모니터링·로그·앱 Secret   [매일 삭제]
 │   └── 50-cicd/          ECR   [영구]
@@ -29,6 +48,7 @@ finance-infra/
 │   ├── backend-keys.sh   백엔드 API 키(CLOVA·Claude) 입력 → Secrets Manager
 │   ├── manifest-values.sh manifest-repo 빈칸(계정·인증서·SG·호스트) 채우기 (새로 만들 때)
 │   ├── waf-attach.sh     채널·업무 ALB 에 WAF 연결/해제 (docs/waf/README.md)
+│   ├── db-check.sh       RDS 접속 한도·접속자·로그인 실패 IP (조회만)
 │   ├── gitlab-url.sh     GitLab 주소(external_url) 바꾸기
 │   ├── sync-repo.sh      repos/ → 내 PC 의 GitLab 저장소로 옮기기
 │   ├── fetch-charts.sh   Helm 차트 캐시 (GitHub 다운로드 실패 대비)
@@ -38,14 +58,48 @@ finance-infra/
 │   ├── agent-tools/      a3/agent-tools 전체 (보안 에이전트 · SBOM 툴킷 · CI)
 │   └── manifest-repo/    a3/manifest-repo 매니페스트 (relief-app · secops, 없는 파일만 추가됨)
 │                         앱 코드·.gitlab-ci.yml·Dockerfile 은 GitHub with-won 이 원본 (여기 없음)
-└── docs/                 명세 · 아키텍처(architecture.drawio)
+└── docs/                 명세(infra-spec.md) · 아키텍처 · waf/ · guardduty/
+                          architecture-summary · -detail · -portfolio · -cicd (.drawio + .png)
+                          architecture.drawio = 요약·상세 통합본, architecture_*.py = 생성기 (render.py 로 PNG)
 ```
 
 ---
 
-## 저장소 코드 옮기기 (zip → GitLab)
+## 이 폴더 갱신하기 (`~/finance-infra` → with-won `infra/`)
 
-zip 의 `repos/` 가 GitLab 저장소별 원본이다. 새 zip 을 받으면 저장소마다 한 줄로 옮기고, 확인 후 push 한다.
+인프라 담당이 크게 바꾼 뒤에만 한다. 브랜치 → PR(dev) 은 다른 작업과 같다.
+
+```bash
+# 1) Git Bash
+cd /c/withwon && git checkout dev && git pull && git checkout -b chore/infra/<이름>
+
+# 2) WSL: 복사 (상태 파일·키·캐시 제외, 지운 파일도 맞춤)
+rsync -a --delete --exclude='.git/' --exclude='.terraform/' --exclude='*.tfstate*' --exclude='*.tfplan' \
+  --exclude='crash*.log' --exclude='.terraform.tfstate.lock.info' --exclude='kubeconfig*' \
+  --exclude='*.pem' --exclude='.env' --exclude='*Zone.Identifier' \
+  --exclude='__pycache__/' --exclude='.pytest_cache/' --exclude='.venv/' --exclude='.gitattributes' \
+  ~/finance-infra/ /mnt/c/withwon/infra/
+
+# 3) WSL: 사본에서만 공인 IP 비우기 → 확인 (1.2.3.4 예시만 나오면 정상)
+cd /mnt/c/withwon/infra
+sed -i 's|^admin_cidrs *=.*|admin_cidrs = []  # 실제 값은 로컬에만 (EKS API · 업무 ALB 허용 IP)|' envs/dev/env.tfvars
+sed -i 's|^employee_allowed_cidrs *=.*|employee_allowed_cidrs = []|' envs/dev/env.tfvars
+sed -i 's|^gitlab_allowed_cidrs *=.*|gitlab_allowed_cidrs = []  # 실제 값은 로컬에만|' envs/dev/20-security/terraform.tfvars
+grep -rnE '([0-9]{1,3}\.){3}[0-9]{1,3}/32' . | grep -v '10\.10\.'
+
+# 4) Git Bash: 커밋 (윈도우 git 은 실행 권한을 못 읽어 직접 표시)
+cd /c/withwon
+git add -n infra | grep -E 'tfstate|\.terraform/|kubeconfig|\.env|\.pem'   # 아무것도 안 나와야 정상
+git add infra && git update-index --chmod=+x $(git ls-files -- 'infra/*.sh')
+git commit -m "[Chore] 인프라 코드 갱신" && git push -u origin chore/infra/<이름>
+```
+
+- `infra/.gitattributes` 가 `.sh` · `.tf` · `.tfvars` · `.py` 를 LF 로 고정한다 (CRLF 면 bash 스크립트가 깨짐)
+- **infra 만 바뀐 커밋을 sync 하면 앱 3개가 같은 코드로 다시 배포된다** (GitLab CI 에 경로 조건이 없음) → 앱 변경과 같이 sync 하거나, infra 만 바뀐 상태에선 sync 하지 않는다
+
+## 저장소 코드 옮기기 (repos/ → GitLab)
+
+`repos/` 가 GitLab 저장소별 원본이다. 바뀌면 저장소마다 한 줄로 옮기고, 확인 후 push 한다.
 
 ```bash
 ./scripts/sync-repo.sh agent-tools      # → ~/agent-tools   (zip 기준으로 전부 맞춤, 지운 파일도 반영)
@@ -56,6 +110,7 @@ zip 의 `repos/` 가 GitLab 저장소별 원본이다. 새 zip 을 받으면 저
 - 스크립트가 먼저 `git pull` 하고, commit 안 한 변경이 있으면 멈춘다 (내 작업을 덮어쓰지 않게)
 - 끝나면 바뀐 파일 목록과 다음 명령(`git commit` → `git push`)을 보여 준다. push 는 직접
 - 저장소 폴더가 아직 없으면: `git clone https://gitlab.withwon.site/a3/<이름>.git ~/<이름>`
+- 12/06 이전에 받은 폴더는 옛 주소(`gitlab.zmfltmvl.co.kr`)라 `Could not resolve host` → `git -C ~/<이름> remote set-url origin https://gitlab.withwon.site/a3/<이름>.git`
 - manifest-repo 는 이미지 태그를 CI 가 바꾸고 인증서 ARN 등 실제 값이 들어 있어서 덮어쓰지 않는다
 - app-repo 는 GitHub with-won 이 원본 → 아래 "WITH WON 앱 배포" 참고
 
@@ -96,12 +151,38 @@ zip 의 `repos/` 가 GitLab 저장소별 원본이다. 새 zip 을 받으면 저
 - GitHub 머지만으로는 아무것도 안 바뀐다. **배포 시점 = sync 를 친 순간** → 시연 직전엔 sync 하지 않는다
 - `./scripts/sync-withwon.sh --check` : 넘어갈 커밋만 보기
 - 같은 커밋으로 Run pipeline 다시 돌리면 build 는 "이미 있는 태그 → 빌드 생략"으로 지나간다 (ECR 태그 덮어쓰기 금지)
+- 배포 중 새 커밋이 또 들어오면 Rollouts 가 진행 중인 카나리를 멈추고 새 버전으로 처음부터 다시 한다 (정상)
+- 진행 확인 (kubectl-argo 플러그인 없이):
+  ```bash
+  watch -n 5 'kubectl -n relief-app get rollouts; echo; kubectl -n relief-app get analysisrun --sort-by=.metadata.creationTimestamp | tail -3; echo; kubectl -n relief-app get pods -L rollouts-pod-template-hash; echo; kubectl -n argocd get applications'
+  kubectl -n relief-app get rollout relief-backend -o jsonpath='{.status.phase}  step={.status.currentStepIndex}/7  canary={.status.canary.weights.canary.weight}%{"\n"}'
+  kubectl -n relief-app get rollout relief-backend -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'   # 태그 = 배포 중인 커밋
+  ```
+  `Paused` · ArgoCD `Suspended` 는 분석 · 전환 대기라 정상, `Healthy` 면 끝
 
-**GuardDuty (2026-12-08)**: 위협 탐지(기본 · RDS 로그인 · EKS 감사 · S3) + 심각도 4 이상 A3 리소스 탐지를 A3 Alerts(Slack)로. 20-security 가 만듦. **공유 계정이라 up 전에 `aws guardduty list-detectors` 로 기존 탐지기 확인** → 있으면 `guardduty_manage_detector = false`. 자세히는 `docs/guardduty/README.md`.
+**GuardDuty (2026-12-08)**: 위협 탐지(기본 · RDS 로그인 · EKS 감사 · S3) + 심각도 4 이상 A3 리소스 탐지를 A3 Alerts(Slack)로. 20-security 가 만듦. 자세히는 `docs/guardduty/README.md`.
+- 12/08 에 우리가 탐지기를 새로 만들었다 (`aws_guardduty_detector.main[0]`) → **탐지기는 계정 · 리전에 1개라 공유 계정 전체를 분석**하고, 비용도 계정 전체 로그 양 기준. 알림만 A3 리소스로 거른다
+- EBS 악성코드 검사 · Lambda 네트워크 로그는 AWS 가 만들 때 기본으로 켠 것 (우리 코드는 RDS · EKS · S3 세 개만 관리)
+- 처음 30일 무료 체험 → **프로젝트 끝나면 `enable_guardduty = false` 로 끈다** (체험 뒤 계정 전체 분량 과금)
+- 다른 계정에서 다시 쓸 때: up 전에 `aws guardduty list-detectors` → 이미 있으면 `guardduty_manage_detector = false`
+- Slack 시험: `guardduty_alert_all_resources = true` → apply → 샘플 생성(같은 종류를 다시 만들면 "업데이트"라 늦게 옴, 새 종류로) → 확인 즉시 줄 삭제 · apply
 
-**WAF (2026-12-08)**: 채널·업무 ALB 앞단 웹 방화벽. 20-security 가 만들고(`up` 때 자동) `./scripts/waf-attach.sh` → manifest-repo commit · push 로 연결. 처음엔 count(기록만) → 로그 확인 후 block. 자세히는 `docs/waf/README.md`.
+**WAF (2026-12-08)**: 채널·업무 ALB 앞단 웹 방화벽. 20-security 가 만들고(`up` 때 자동) `./scripts/waf-attach.sh` → manifest-repo commit · push 로 연결 (12/08 연결 완료, 이후 up 에서 새 ALB 에도 자동으로 붙음). 처음엔 count(기록만) → 로그 확인 후 block. 자세히는 `docs/waf/README.md`.
+- 업무 ALB 는 허용 IP 가 있어도 WAF 를 둔다: 허용된 PC 안의 공격(악성코드 · 내부자) · 직원 로그인 무작위 대입 제한, 비용은 ACL 하나 월 약 $10
+- `manifest-values.sh --switch` 를 다시 돌리면 ingress.yaml 이 원본으로 돌아가 WAF 줄이 빠진다 → `waf-attach.sh` 다시
+- 연결 확인:
+  ```bash
+  export AWS_DEFAULT_REGION=ap-northeast-2
+  for a in $(aws elbv2 describe-load-balancers --query "LoadBalancers[].LoadBalancerArn" --output text); do
+    n=$(aws wafv2 get-web-acl-for-resource --resource-arn "$a" --query WebACL.Name --output text 2>/dev/null)
+    [[ "$n" == a3-* ]] && echo "$n ← $a"
+  done
+  ```
 
-**업무계 허용 IP 바꾸기**: env.tfvars `employee_allowed_cidrs = ["1.2.3.4/32", ...]` → `./scripts/infra.sh up --yes` (1~2분).
+**업무계 허용 IP 바꾸기**: env.tfvars `employee_allowed_cidrs = ["1.2.3.4/32", ...]` → `./scripts/infra.sh up --yes` (1~2분). 비우면 `admin_cidrs` 만.
+
+**값이 어디 있나 (tfvars)**: `env.tfvars` 는 모든 레이어 공통(`-var-file=../env.tfvars`), 각 레이어 `terraform.tfvars` 는 그 레이어 전용(자동으로 읽힘). 이름이 겹치면 env.tfvars 가 이기지만 일부러 안 겹치게 나눴다.
+- 한 레이어만 반영: `terraform -chdir=envs/dev/<레이어> apply -var-file=../env.tfvars` (45-platform 은 `infra.sh up` 으로 — 차트 캐시 경로 때문)
 
 ---
 
@@ -270,7 +351,7 @@ AWS 세션이 만료되면 연결이 끊긴다 → 세션 다시 받고 `./scrip
 #### 로그 · 오토스케일 · 알림 (2026-11-25 추가)
 
 ```
-앱 파드 ─┬─ 지표 ─▶ Prometheus ─▶ Grafana (모니터링)      ─▶ Alertmanager ─▶ Discord/Slack
+앱 파드 ─┬─ 지표 ─▶ Prometheus ─▶ Grafana (모니터링)      ─▶ Alertmanager ─▶ Slack (A3 Alerts)
          └─ 로그 ─▶ Fluent Bit ─[개인정보 마스킹]─▶ 로그 EC2: OpenSearch ─▶ OpenSearch Dashboards (로그 전용)
 ```
 
@@ -280,10 +361,11 @@ AWS 세션이 만료되면 연결이 끊긴다 → 세션 다시 받고 `./scrip
   - 첫 부팅 설정이 실패하면: 로그 서버 SSM 접속 → `sudo /opt/logs/bootstrap.sh` (다시 돌려도 안전).
 - **오토스케일**: metrics-server + HPA(manifest-repo `apps/relief-app/hpa.yaml`, CPU 70%, 파드 2~4) + Cluster Autoscaler(노드 2~4).
   - backend 는 늘릴 때 1분 지켜보고 1개씩 (JVM 기동 순간 CPU 에 속아 6개까지 늘던 문제, 2026-12-05)
-- **알림**: `alerts/a3-rules.yaml` 19개 규칙 (11-26 롤아웃·메시 5개 추가). 채널 연결은 웹훅을 Secrets Manager 에 넣고 `enable_alert_webhook = true`:
+- **알림**: `alerts/a3-rules.yaml` 25개 규칙. 채널 연결은 웹훅을 Secrets Manager 에 넣고 `enable_alert_webhook = true`:
   ```bash
-  aws secretsmanager put-secret-value --secret-id a3-dev/alertmanager/webhook --secret-string '<Discord 웹훅 URL>'
+  aws secretsmanager put-secret-value --secret-id a3-dev/alertmanager/webhook --secret-string '<Slack 웹훅 URL>'
   ```
+  - 같은 웹훅을 GuardDuty 알림(EventBridge API 목적지)도 쓴다 → Slack A3 Alerts 한 채널로 모임 (클러스터가 꺼져도 GuardDuty 알림은 옴)
 
 시연용 명령:
 
@@ -482,12 +564,32 @@ aws s3 cp s3://$(terraform -chdir=envs/dev/30-data output -raw sbom_bucket)/stat
 | CI build Trivy 에서 실패 | 런타임 이미지에 CRITICAL 취약점 (nginx 이미지·npm 동봉 패키지) | with-won Dockerfile: 고객 웹 Alpine nginx, 직원 웹 런타임에서 npm 제거 |
 | CI build `tag ... is immutable` | 같은 커밋으로 파이프라인 재실행 | `.gitlab-ci.yml` 이 이미 있는 태그면 빌드 생략 (with-won PR) |
 | 45-platform plan 에 helm 14개 변경 | `infra.sh` 없이 `tf_apply` 만 실행 → 차트 캐시 경로 빠짐 | `infra.sh up` 으로 실행하거나 `TF_VAR_chart_cache_dir=$HOME/.cache/a3-helm-charts` 붙이기 |
+| `git pull` 에서 `Could not resolve host: gitlab.zmfltmvl.co.kr` | 12/06 GitLab 도메인 이전 전에 받은 폴더 | `git remote set-url origin https://gitlab.withwon.site/a3/<이름>.git` (2026-12-08) |
+| 직접 친 aws 명령이 `NoRegion` | 셸에 리전 없음 (스크립트는 안에서 지정) | `export AWS_DEFAULT_REGION=ap-northeast-2` (`~/.bashrc` 에 넣어 두기) |
+| GuardDuty 샘플 탐지가 Slack 에 안 옴 | 샘플 리소스 이름이 `GeneratedFinding...` 라 A3 거르기에 막힘 · 같은 종류 재생성은 "업데이트"(기본 6시간 뒤 전송) | 위 "GuardDuty" 의 시험 방법대로 거르기를 잠깐 끄고 새 종류로 |
+| WAF apply 실패 (description) | WAF 설명 문자열에 괄호 사용 불가 | 괄호 없는 설명 (코드 반영됨, 2026-12-08) |
 
-## DB 접속 (개발 기간)
+## DB 접속
 
-- RDS 주소:3306 으로 직접 접속 (`withwon_app` 계정 · DB `withwon`, **TLS 필수**). 인프라가 `up` 상태일 때만.
+- **2026-12-08 부터 PC 직접 접속은 닫혀 있다** (`30-data` `db_dev_public = false`, `20-security` `db_dev_cidrs = []`) → RDS 는 비공개 Data 서브넷, 앱(App 서브넷)만 3306
 - 로컬 개발용 DB 는 각자 준비.
-- 직접 접속은 **개발 기간 전용**: 발표·운영 전 `db_dev_public=false`, `db_dev_cidrs=[]`.
+- 잠깐 다시 열어야 할 때 (개발 기간 방식, TLS 필수 · `withwon_app` 계정 · DB `withwon`):
+  1. `20-security` `db_dev_cidrs = ["<내 IP>/32"]` → apply (전체 `0.0.0.0/0` 은 쓰지 않는다 — 12/07 무작위 대입 514회)
+  2. `30-data` `db_dev_public = true` → apply (DB 가 공개 서브넷으로 옮겨지며 몇 분 modifying)
+  3. 끝나면 둘 다 되돌리기. **30-data plan 에 `aws_db_instance` 가 `-/+ replace` 로 나오면 절대 yes 하지 않는다** (in-place 여야 정상)
+- 조회 전용 점검: `./scripts/db-check.sh` (접속 가능한 위치에서만)
+
+## 보안 마감 (발표 전 · 후)
+
+| 항목 | 상태 | 할 일 |
+|---|---|---|
+| RDS 공개 | ✅ 12/08 닫음 | — |
+| GitLab 입구 | 아카데미 IP 만 | 발표 뒤 `[]` → SSM 으로만 |
+| 업무 ALB | `employee_allowed_cidrs` 확인 | 시연 때 넓혔다면 발표 뒤 `[]` |
+| GitLab 2FA | 설정됨 (4-1) | 전원 적용됐는지 Admin → Users 에서 확인 |
+| WAF | 두 ALB 연결, count | 시연 흐름 로그 확인 → block 여부 결정 (`docs/waf/README.md`) |
+| GuardDuty | 동작 확인 | 프로젝트 종료 시 `enable_guardduty = false` |
+| WAF 비용 | down 중에도 하루 약 $0.66 | 프로젝트 종료 시 `waf-attach.sh --detach` → push → 반영 뒤 `waf.tf` 삭제 → 20-security apply (docs/waf) |
 
 ## 6. 운영 전환 스위치 (코드 수정 없이 값만)
 
@@ -496,11 +598,13 @@ aws s3 cp s3://$(terraform -chdir=envs/dev/30-data output -raw sbom_bucket)/stat
 | env.tfvars | `ha` | **true (현재)** | true — 켜면 아래 두 줄을 덮어씀 |
 | 30-data | `rds_multi_az` | false (ha=true 라 실제는 Multi-AZ) | true |
 | 10-network | `nat_per_az` | false (ha=true 라 실제는 NAT 2개) | true |
-| 20-security | `gitlab_allowed_cidrs` | 0.0.0.0/0 | 아카데미 IP → [] |
-| env.tfvars | `admin_cidrs` | 내 IP | 운영자 IP / VPN |
-| 30-data | `db_dev_public` | true | false |
-| 20-security | `db_dev_cidrs` | 0.0.0.0/0 | [] |
-| env.tfvars | `employee_allowed_cidrs` | [] (= admin_cidrs) | 은행 업무망 IP |
+| 20-security | `gitlab_allowed_cidrs` | 아카데미 IP (12/08, 레포 사본은 []) | [] (SSM 전용) |
+| env.tfvars | `admin_cidrs` | 내 IP (레포 사본은 []) | 운영자 IP / VPN |
+| 30-data | `db_dev_public` | **false (12/08 닫음)** | false |
+| 20-security | `db_dev_cidrs` | **[] (12/08 닫음)** | [] |
+| env.tfvars | `employee_allowed_cidrs` | [] (= admin_cidrs). 시연 때만 잠깐 넓힘 | 은행 업무망 IP |
+| 20-security | `waf_mode` | count (기록만) | block |
+| 20-security | `enable_guardduty` | true (체험 기간) | true (운영) / 프로젝트 종료 시 false |
 
 prod 환경은 `envs/dev` 를 `envs/prod` 로 복사 → CIDR `10.20.0.0/16`, `env = "prod"`, backend key 를 `prod/...` 로.
 
