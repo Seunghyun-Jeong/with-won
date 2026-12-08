@@ -240,7 +240,9 @@ export async function createApplicationPdf(procedure: Procedure, packet: TestPac
   const [templateBytes, fontBytes] = await Promise.all([templateResponse.arrayBuffer(), fontResponse.arrayBuffer()])
   const document = await PDFDocument.load(templateBytes, { updateMetadata: false })
   document.registerFontkit(fontkit)
-  const font = await document.embedFont(fontBytes)
+  // NotoSansKR의 calt는 한글 뒤 공백을, locl은 숫자를 유니코드가 없는 다른 글리프로 바꾼다.
+  // pdf-lib가 잰 폭과 pdf.js가 그린 폭이 달라져 긴 글이 칸 밖으로 나가므로 둘 다 끈다.
+  const font = await document.embedFont(fontBytes, { features: { calt: false, locl: false } })
   const parts = dayFormat.formatToParts(new Date(packet.signature.signedAt))
   const date = ['year', 'month', 'day'].map((type) => parts.find((part) => part.type === type)?.value ?? '')
   if (procedure === 'refund') fillRelief(document, font, packet, date)
