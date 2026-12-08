@@ -8,7 +8,7 @@ import styles from "../../page.module.css";
 import { ActionLink, InfoCard, WorkspaceTitle } from "../workspace";
 import work from "../workspace.module.css";
 import { LiveSecurity } from "./live-security";
-import { DiscrepancyList, SummarySentences, TimelineList } from "./analysis-findings";
+import { DiscrepancyList, FraudTypeLine, SummarySentences, TimelineList } from "./analysis-findings";
 import css from "./review.module.css";
 
 export type ReviewData = {
@@ -89,7 +89,7 @@ export function LiveAnalysis({ incidentId, screen }: { incidentId: string; scree
         </section>
       </div>
       {screen === "overview" && <>
-        <section className={work.panel}><h2>사건 요약</h2><SummarySentences summary={result.analysis.summary} /></section>
+        <section className={work.panel}><h2>사건 요약</h2><FraudTypeLine fraudType={result.analysis.fraudType} /><SummarySentences summary={result.analysis.summary} /></section>
         <div className={work.columns}>
           <section className={work.panel}><h2>사건 타임라인</h2><TimelineList events={result.analysis.events} incidentId={incidentId} /></section>
           <section className={work.panel}><h2>확인 필요 항목</h2><DiscrepancyList items={result.analysis.discrepancies} /></section>

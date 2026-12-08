@@ -58,13 +58,14 @@ public interface AiEvidenceRepository extends Repository<EvidenceVersion, Long> 
     List<EvidenceVersion> findAllVersions(@Param("incidentId") Long incidentId);
 
     /**
-     * 분석 작업(analysisTypes)이 하나도 없고 추출이 끝난 서류(DONE)가 있는 사건. 서류를 다 읽은 뒤 제출하면 READ 완료라는 계기가 없어서,
-     * 제출 뒤에 분석 작업을 만들 사건을 찾는 데 쓴다. 이미 작업이 있는 사건은 다시 돌지 않고, 작성 중(DRAFT)인 사건은 후보에서 뺀다.
+     * 분석 종류(analysisTypes) 중 작업이 없는 종류가 있고 추출이 끝난 서류(DONE)가 있는 사건. typeCount는 analysisTypes의 개수다.
+     * 서류를 다 읽은 뒤 제출하면 READ 완료라는 계기가 없고, 분석 종류를 새로 더하면 이미 분석한 사건에도 새 종류가 필요해서
+     * 제출 뒤에 분석 작업을 만들 사건을 찾는 데 쓴다. 작성 중(DRAFT)인 사건은 후보에서 뺀다.
      */
     @Query("select distinct f.incident.id from EvidenceVersion v join v.evidenceFile f "
-            + "where v.extractionStatus = :extractionStatus and f.incident.status <> 'DRAFT' and not exists "
-            + "(select 1 from AiJob j where j.incidentId = f.incident.id and j.jobType in :analysisTypes) "
+            + "where v.extractionStatus = :extractionStatus and f.incident.status <> 'DRAFT' and "
+            + "(select count(distinct j.jobType) from AiJob j where j.incidentId = f.incident.id and j.jobType in :analysisTypes) < :typeCount "
             + "order by f.incident.id")
-    List<Long> findIncidentsReadWithoutAnalysisJob(@Param("extractionStatus") String extractionStatus,
-            @Param("analysisTypes") Collection<JobType> analysisTypes);
+    List<Long> findIncidentsMissingAnalysisJobType(@Param("extractionStatus") String extractionStatus,
+            @Param("analysisTypes") Collection<JobType> analysisTypes, @Param("typeCount") long typeCount);
 }

@@ -21,7 +21,7 @@ class AnalysisStatusTest {
 
     private static List<AiJob> allDone() {
         return List.of(job(1, JobType.TIMELINE, JobStatus.DONE), job(2, JobType.SUMMARY, JobStatus.DONE),
-                job(3, JobType.DOC_CHECK, JobStatus.DONE), job(4, JobType.TAGGING, JobStatus.DONE));
+                job(3, JobType.DOC_CHECK, JobStatus.DONE), job(4, JobType.TAGGING, JobStatus.DONE), job(5, JobType.FRAUD_TYPE, JobStatus.DONE));
     }
 
     @Test
@@ -30,7 +30,7 @@ class AnalysisStatusTest {
     }
 
     @Test
-    void 네_종류가_모두_끝나면_완료다() {
+    void 분석_종류가_모두_끝나면_완료다() {
         assertThat(AnalysisQueryService.analysisStatus(allDone())).isEqualTo(AnalysisStatus.DONE);
     }
 

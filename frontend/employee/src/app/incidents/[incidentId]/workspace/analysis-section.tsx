@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { analysisHref } from "../../../analysis-routes";
 import { errorState, getAiJob, jobTypeLabel } from "../../../employee-service";
+import { FraudTypeLine } from "../../review-ui/analysis-findings";
 import { CheckedText } from "../../review-ui/checked-text";
 import { jobLabels } from "../../review-ui/live-analysis";
 import { caseSectionHref, type CaseSection } from "./case-sections";
@@ -114,6 +115,7 @@ export function AnalysisSection({ data }: { data: CaseData }) {
         <div><span className={styles.eyebrow}>사건 맥락</span><h2 id="analysis-summary-title">AI 핵심 요약</h2></div>
         {version && <span className={styles.version}>분석 v{version.versionNo}</span>}
       </header>
+      {analysis && <FraudTypeLine fraudType={analysis.fraudType} />}
       {analysisError ? <p role="alert">{analysisError}</p>
         : !analysis ? <p role="status">AI 분석 결과를 불러오는 중입니다.</p>
           : sentences.length === 0 ? <p className={styles.empty}>등록된 사건 요약이 없습니다.</p>

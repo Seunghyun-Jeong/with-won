@@ -10,6 +10,7 @@ import com.withwon.domain.ai.AnalysisVersionNotFoundException;
 import com.withwon.domain.ai.JobStatus;
 import com.withwon.domain.ai.JobType;
 import com.withwon.domain.evidence.EvidenceVersion;
+import com.withwon.domain.incident.FraudMethod;
 import com.withwon.domain.timeline.TimelineEventRepository;
 import com.withwon.domain.timeline.VisibleTimeline;
 import com.withwon.integration.ai.dto.ClassifySuggestion;
@@ -47,6 +48,9 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>최신 작업이 FAILED, QUEUED, RUNNING이어도 반영된 결과를 같이 준다. AI 실패가 심사 중단으로 이어지면 안 되기 때문이다(직원-8).
  * 그 결과는 최신 자료로 만든 것이 아니라서 outdated로 표시한다.
+ *
+ * <p>사건 분류(FRAUD_TYPE)는 서류 점검처럼 반영된 버전 규칙 없이 결과 행이 있는 가장 최근 작업의 결과를 준다(승인 대상이 아니다).
+ * 수단은 가장 최근 태깅 결과의 태그에서 근거가 있는 항목을 {@link FraudMethod}로 바꾼 것이다.
  *
  * <p>태깅(TAGGING) 결과는 명세상 EMP-28 몫이라 여기서 주지 않는다(DB에는 저장한다). 서류 점검(DOC_CHECK) 결과는 EMP-11이 {@link #docChecks}로 받는다.
  * 서류 점검은 참고용 요약이고 보완 여부는 사람이 보완 요청(직원-30)에서 정하며 승인(EMP-09)은 타임라인과 요약만 받으므로,
@@ -91,7 +95,7 @@ public class AnalysisQueryService {
                 .stream().collect(Collectors.groupingBy(AiJob::getJobType));
         Map<JobType, AiJob> latest = new EnumMap<>(JobType.class);
         List<Job> jobList = new ArrayList<>();
-        // 네 종류를 다 준다. 실패한 서류 점검, 태깅 작업도 재시도하려면 화면이 jobId를 알아야 하는데 아직 그 결과를 내려주는 API가 없다.
+        // 다섯 종류를 다 준다. 실패한 서류 점검, 태깅 작업도 재시도하려면 화면이 jobId를 알아야 하는데 아직 그 결과를 내려주는 API가 없다.
         for (JobType type : JobType.ANALYSIS_TYPES) {
             AiJob job = latest(byType.getOrDefault(type, List.of()));
             latest.put(type, job);
@@ -128,7 +132,19 @@ public class AnalysisQueryService {
                 timelineEvents.findShownRows(timelineRow == null ? null : timelineRow.getId(), incidentId));
         List<Change> changes = reflections.values().stream().flatMap(r -> r.pending().stream())
                 .sorted(Comparator.comparing((Change c) -> c.job().getId()).reversed()).toList();
-        return new IncidentAnalysis(jobList, versions, summary, events, changes);
+        return new IncidentAnalysis(jobList, versions, summary, events, changes, fraudResult(byType));
+    }
+
+    /** 수법은 성공한 가장 최근 사건 분류 결과, 수단은 성공한 가장 최근 태깅 결과(근거가 있는 태그만). 사건 분류 결과가 없으면 null이다. */
+    private IncidentAnalysis.FraudResult fraudResult(Map<JobType, List<AiJob>> byType) {
+        Optional<Picked> fraud = pickNewest(byType.getOrDefault(JobType.FRAUD_TYPE, List.of()));
+        if (fraud.isEmpty()) {
+            return null;
+        }
+        List<FraudMethod> methods = pickNewest(byType.getOrDefault(JobType.TAGGING, List.of()))
+                .map(tagging -> FraudMethod.fromItemCodes(AnalysisRows.tagCodes(tagging.row().getAnalysisData()))).orElse(List.of());
+        return new IncidentAnalysis.FraudResult(AnalysisRows.fraudType(fraud.get().row().getAnalysisData()), methods,
+                !fraud.get().latestJob());
     }
 
     /** 이 사건의 TIMELINE이나 SUMMARY 결과 버전 하나. 없는 행, 다른 사건의 행, 다른 종류의 행은 404다. */
@@ -210,8 +226,8 @@ public class AnalysisQueryService {
     }
 
     /**
-     * 한 사건의 분석 작업(네 종류 전부, 종류별 여러 개)에서 종류마다 최신 작업만 보고 상태를 정한다. DB 없이 도는 순수 함수다.
-     * 하나라도 FAILED면 FAILED, 아니면 하나라도 RUNNING이면 RUNNING, 네 종류가 모두 있고 모두 DONE이면 DONE, 나머지는 PENDING이다.
+     * 한 사건의 분석 작업(다섯 종류 전부, 종류별 여러 개)에서 종류마다 최신 작업만 보고 상태를 정한다. DB 없이 도는 순수 함수다.
+     * 하나라도 FAILED면 FAILED, 아니면 하나라도 RUNNING이면 RUNNING, 다섯 종류가 모두 있고 모두 DONE이면 DONE, 나머지는 PENDING이다.
      * 제출한 사건은 서류를 다 읽은 뒤 분석 작업이 생기므로 작업이 없는 사건도 대기로 본다.
      */
     static AnalysisStatus analysisStatus(List<AiJob> incidentJobs) {
@@ -285,11 +301,26 @@ public class AnalysisQueryService {
         return Optional.of(new SimilarExplained(job, row));
     }
 
+    /** 반영된 버전 규칙 없이 고른 결과 행과, 그 행이 같은 종류의 가장 최근 작업(상태 무관)의 것인지 */
+    private record Picked(AiAnalysisVersion row, boolean latestJob) {
+    }
+
+    /** rows 중 작업 id가 가장 큰 행. DB 없이 도는 순수 함수다. */
+    private static Optional<Picked> pickNewest(List<AiJob> sameTypeJobs, List<AiAnalysisVersion> rows) {
+        return rows.stream().max(Comparator.comparing(AiAnalysisVersion::getAiJobId))
+                .map(row -> new Picked(row, row.getAiJobId().equals(latest(sameTypeJobs).getId())));
+    }
+
+    /** sameTypeJobs 중 DONE인 작업의 결과 행으로 {@link #pickNewest(List, List)}를 고른다. */
+    private Optional<Picked> pickNewest(List<AiJob> sameTypeJobs) {
+        List<Long> doneIds = sameTypeJobs.stream().filter(j -> j.getStatus() == JobStatus.DONE).map(AiJob::getId).toList();
+        return pickNewest(sameTypeJobs, analyses.findAllByAiJobIdIn(doneIds));
+    }
+
     /** jobs는 사건의 서류 점검 작업 전부, rows는 그중 DONE 작업의 결과 행이다. DB 없이 도는 순수 함수다. */
     static Optional<DocChecked> pickDocChecks(List<AiJob> docCheckJobs, List<AiAnalysisVersion> rows) {
-        return rows.stream().max(Comparator.comparing(AiAnalysisVersion::getAiJobId))
-                .map(row -> new DocChecked(row, AnalysisRows.docChecks(row.getAnalysisData()),
-                        row.getAiJobId().equals(latest(docCheckJobs).getId())));
+        return pickNewest(docCheckJobs, rows)
+                .map(p -> new DocChecked(p.row(), AnalysisRows.docChecks(p.row().getAnalysisData()), p.latestJob()));
     }
 
     /** 같은 사건, 같은 종류의 작업 중 가장 큰 id의 작업. 없으면 null */

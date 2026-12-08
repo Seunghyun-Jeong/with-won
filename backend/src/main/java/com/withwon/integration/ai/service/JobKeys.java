@@ -53,7 +53,7 @@ final class JobKeys {
     }
 
     /**
-     * 분석 작업(TIMELINE, SUMMARY, DOC_CHECK, TAGGING)의 fingerprint. 서류 버전 번호가 아니라 LLM에 실제로 가는 것으로 만든다:
+     * 분석 작업(TIMELINE, SUMMARY, DOC_CHECK, TAGGING, FRAUD_TYPE)의 fingerprint. 서류 버전 번호가 아니라 LLM에 실제로 가는 것으로 만든다:
      * 작업 종류, inputVersion(프롬프트 버전, 태깅의 점검 항목 목록, 재분석이면 요청문), 모델, 정렬 규칙 버전, 정렬된 (서류 종류, 파일 sha256) 목록.
      * 같은 입력이면 같은 키라 저장한 결과를 쓰고, 업로드 순서나 서류 버전 번호만 달라서는 키가 바뀌지 않는다.
      * documentKeys는 AiJobService.select가 정렬해 준 순서 그대로 잇는다. 여기서 다시 정렬하지 않는다(순서가 LLM 입력과 근거 번호가 되므로).

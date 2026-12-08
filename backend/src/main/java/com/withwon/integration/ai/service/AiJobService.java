@@ -73,11 +73,11 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * AI 분석 작업 관리(직원-4). ai_jobs 테이블이 큐다. 폴러가 주기적으로 runOnce를 부르고, 테스트도 runOnce를 직접 부른다.
- * 처리 순서는 텍스트 추출(OCR, PDF 텍스트 레이어) → 마스킹(코드) → 분석 작업 넷(LLM: 타임라인, 요약, 서류 점검, 태깅)이다.
+ * 처리 순서는 텍스트 추출(OCR, PDF 텍스트 레이어) → 마스킹(코드) → 분석 작업 다섯(LLM: 타임라인, 요약, 서류 점검, 태깅, 사건 분류)이다.
  * 코드 검증은 각 작업 서비스가, 담당자 확정은 사람이 한다.
  *
- * <p>서류 분류(CLASSIFY, 직원-5)는 분석 넷과 따로 돈다. 서류 버전 하나의 READ가 성공하면 그 서류가 기타 증빙(EVIDENCE)이고 담당자가 고친 적이 없을 때 READ와 같은 트랜잭션에서
- * 작업을 만든다. 분석 넷은 분류를 기다리지 않는다(분류는 종류를 제안할 뿐 분석 입력을 바꾸지 않는다). 마스킹된 줄이 하나도 없는 서류는 분석 입력 고르기(select)와 같은 규칙으로
+ * <p>서류 분류(CLASSIFY, 직원-5)는 분석 다섯과 따로 돈다. 서류 버전 하나의 READ가 성공하면 그 서류가 기타 증빙(EVIDENCE)이고 담당자가 고친 적이 없을 때 READ와 같은 트랜잭션에서
+ * 작업을 만든다. 분석 다섯은 분류를 기다리지 않는다(분류는 종류를 제안할 뿐 분석 입력을 바꾸지 않는다). 마스킹된 줄이 하나도 없는 서류는 분석 입력 고르기(select)와 같은 규칙으로
  * 작업을 만들지 않는다. READ가 끝난 서류 버전의 마스킹된 줄은 바뀌지 않아 돌 때 다시 검사하지 않는다. 돌기 전에 담당자가 종류를 고쳤으면 LLM을 부르지 않고 DONE으로 끝내며
  * 결과 행은 만들지 않는다(사람의 결정이 먼저). 결과는 서류 종류 제안이라 evidence_files.document_type을 바꾸지 않는다(ClassifyService).
  *
@@ -98,8 +98,10 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <p>작업은 DB 상태를 보고 만든다. PENDING이고 지원 형식(PDF, PNG, JPG)이며 READ 작업이 아직 없는 서류 버전마다 READ를 만든다.
  * 녹음, 카톡 같은 다른 형식은 작업을 만들지 않고 PENDING으로 둔다. 읽기(READ), 분류, 사전 점검은 사건이 DRAFT인지 보지 않는다(연동 작업에서 붙임).
- * 제출한 사건(DRAFT가 아님)의 텍스트 추출이 모두 끝나면 서류들로 TIMELINE, SUMMARY, DOC_CHECK, TAGGING을 만든다. 담당자 분석은 제출 시점의 서류 버전만 쓰고
+ * 제출한 사건(DRAFT가 아님)의 텍스트 추출이 모두 끝나면 서류들로 TIMELINE, SUMMARY, DOC_CHECK, TAGGING, FRAUD_TYPE을 만든다. 담당자 분석은 제출 시점의 서류 버전만 쓰고
  * 사전 점검 결과는 섞지 않는다. 서류를 다 읽은 뒤 제출하면 READ가 끝나는 계기가 없어서 runOnce가 분석 작업이 없는 사건을 찾아 만든다.
+ * 종류를 새로 더한 뒤에도 이미 분석을 끝낸 사건(과거 사건 25건 포함)에 새 종류가 생기도록, 찾는 기준은 "분석 종류 중 작업이 없는 종류가 있는 사건"이고 없는 종류만 만든다.
+ * 이미 있는 종류는 다시 만들지 않는다. 과거 시드의 request_key 형식이 지금 계산과 다를 수 있어 key 비교에 맡기면 같은 분석을 또 돌린다.
  * 서류는 종류와 sha256 순으로 정렬해 LLM에 보내고(select), request_key에 모델과 정렬된 서류 목록을 넣는다. 같은 입력이면 같은 키라
  * 같은 request_key의 작업이 있으면 만들지 않아, 같은 서류를 같은 프롬프트와 모델로 다시 분석하지 않고 저장한 결과를 쓴다.
  *
@@ -113,7 +115,7 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <p>LLM 입력은 masked_chunks만 읽어 만든다. 원문(extracted_chunks)이 LLM 쪽 코드로 갈 길이 구조적으로 없게 한 것이다.
  *
- * <p>비슷한 사례 비교 설명(SIMILAR)은 담당자가 화면에서 요청할 때만 만들어(createSimilarJob) 분석 넷, 재분석과 따로 돈다. 입력은 요청 시점의 상위 3건이고
+ * <p>비슷한 사례 비교 설명(SIMILAR)은 담당자가 화면에서 요청할 때만 만들어(createSimilarJob) 분석 다섯, 재분석과 따로 돈다. 입력은 요청 시점의 상위 3건이고
  * request_data에 사건과 결과 버전, 결정 id만 두어 돌 때 저장된 결과를 다시 읽는다. 결과 조회(EMP-05)의 종류별 목록은 ANALYSIS_TYPES, RESULT_TYPES로 찾아 SIMILAR가 섞이지 않는다.
  *
  * <p>일시적 실패(TransientCallException: CLOVA, LLM의 시간 초과, 호출 한도 초과, 서버 오류)는 RetryPolicy 횟수까지 다시 시도한다(직원-8).
@@ -155,6 +157,7 @@ public class AiJobService {
     private final SummaryService summary;
     private final DocCheckService docCheck;
     private final TaggingService tagging;
+    private final FraudTypeService fraudType;
     private final SimilarCaseService similar;
     private final SimilarCaseFinder similarFinder;
     private final ClassifyService classifier;
@@ -168,7 +171,7 @@ public class AiJobService {
             IncidentRepository incidents, AiAnalysisVersionRepository analyses, TimelineEventRepository timelineEvents,
             EvidenceStorage storage, ReadService reader, MaskService masker, CaseKnownReader knownReader,
             MaskLabelStore labelStore, TimelineService timeline, SummaryService summary, DocCheckService docCheck,
-            TaggingService tagging, SimilarCaseService similar, SimilarCaseFinder similarFinder, ClassifyService classifier, UploadPrecheckService prechecker, TransactionRepository transactions,
+            TaggingService tagging, FraudTypeService fraudType, SimilarCaseService similar, SimilarCaseFinder similarFinder, ClassifyService classifier, UploadPrecheckService prechecker, TransactionRepository transactions,
             TransactionTemplate tx, LlmClient llm,
             @Value("${withwon.ai.job-queue.retry-delays}") List<Duration> retryDelays) {
         this.jobs = jobs;
@@ -186,6 +189,7 @@ public class AiJobService {
         this.summary = summary;
         this.docCheck = docCheck;
         this.tagging = tagging;
+        this.fraudType = fraudType;
         this.similar = similar;
         this.similarFinder = similarFinder;
         this.classifier = classifier;
@@ -727,14 +731,19 @@ public class AiJobService {
         finishLlm(job, outcome, input.table(), input.maskingStatus());
     }
 
-    // ---- 분석: 사건의 마스킹된 서류들로 네 종류를 만든다 ----
+    // ---- 분석: 사건의 마스킹된 서류들로 다섯 종류를 만든다 ----
 
     /**
      * 제출한 사건(DRAFT가 아님)에 추출 대기인 서류도 추출 작업도 없을 때, 서류 파일마다 최신 버전 중 추출이 끝나고 마스킹된 줄이 하나라도 있는 것으로
-     * 분석 작업 넷을 만든다. 담당자 분석은 제출 시점의 서류만 쓰므로 작성 중(DRAFT)인 사건에는 만들지 않는다(서류 읽기, 분류, 사전 점검은 DRAFT에서도 돈다).
+     * 분석 작업 다섯을 만든다. 담당자 분석은 제출 시점의 서류만 쓰므로 작성 중(DRAFT)인 사건에는 만들지 않는다(서류 읽기, 분류, 사전 점검은 DRAFT에서도 돈다).
      * 넣을 것이 없거나 같은 fingerprint의 작업이 이미 있으면 그 작업은 만들지 않는다.
      */
     private void createAnalysisJobsIfReady(long incidentId) {
+        createAnalysisJobsIfReady(incidentId, JobType.ANALYSIS_TYPES);
+    }
+
+    /** types만 만든다. 서류를 다시 읽은 뒤에는 전부(새 서류 묶음이라 key가 다르다), 이미 분석한 사건을 채울 때는 없는 종류만 넘긴다. */
+    private void createAnalysisJobsIfReady(long incidentId, List<JobType> types) {
         tx.executeWithoutResult(status -> {
             if (incidents.findById(incidentId).orElseThrow().isDraft() || isReadingEvidence(incidentId)) {
                 return;
@@ -744,7 +753,7 @@ public class AiJobService {
                 return;
             }
             String requestData = AnalysisRows.requestData(selection.evidenceVersionIds(), selection.table());
-            for (JobType type : JobType.ANALYSIS_TYPES) {
+            for (JobType type : types) {
                 String fingerprint = analysisFingerprint(type, inputVersion(type), selection);
                 String key = JobKeys.analysisKey(type, incidentId, fingerprint);
                 if (!jobs.existsByRequestKey(key)) {
@@ -754,11 +763,20 @@ public class AiJobService {
         });
     }
 
-    /** 서류를 다 읽은 뒤 제출한 사건은 READ가 끝나는 계기가 없어서, 분석 작업이 하나도 없는 사건을 찾아 만든다. */
+    /** 서류를 다 읽은 뒤 제출한 사건은 READ가 끝나는 계기가 없고 새 종류는 이미 분석한 사건에도 필요해서, 작업이 없는 분석 종류가 있는 사건을 찾아 그 종류만 만든다. */
     private void createAnalysisJobsForSubmitted() {
-        List<Long> incidentIds = tx.execute(status -> evidences.findIncidentsReadWithoutAnalysisJob(
-                ExtractionStatus.DONE.name(), JobType.ANALYSIS_TYPES));
-        incidentIds.forEach(this::createAnalysisJobsIfReady);
+        List<Long> incidentIds = tx.execute(status -> evidences.findIncidentsMissingAnalysisJobType(
+                ExtractionStatus.DONE.name(), JobType.ANALYSIS_TYPES, JobType.ANALYSIS_TYPES.size()));
+        for (long incidentId : incidentIds) {
+            List<JobType> existing = tx.execute(status -> jobs.findAllByIncidentIdAndJobTypeIn(incidentId, JobType.ANALYSIS_TYPES))
+                    .stream().map(AiJob::getJobType).toList();
+            createAnalysisJobsIfReady(incidentId, missingAnalysisTypes(existing));
+        }
+    }
+
+    /** 이미 작업이 있는 종류(상태와 key가 무엇이든)를 뺀 분석 종류 */
+    static List<JobType> missingAnalysisTypes(Collection<JobType> existing) {
+        return JobType.ANALYSIS_TYPES.stream().filter(type -> !existing.contains(type)).toList();
     }
 
     /** 텍스트를 읽는 중이거나 읽을 차례인 서류가 있는지. 자동 분석과 담당자의 사건 전체 재분석 요청이 같이 쓴다. */
@@ -817,7 +835,7 @@ public class AiJobService {
     }
 
     /**
-     * 분석 네 종류(타임라인, 요약, 서류 점검, 태깅)에 넣을 서류 버전. select에서 신분증을 뺀다. 신분증 글에는 분석에 쓸 사건 내용이 없고
+     * 분석 다섯 종류(타임라인, 요약, 서류 점검, 태깅, 사건 분류)에 넣을 서류 버전. select에서 신분증을 뺀다. 신분증 글에는 분석에 쓸 사건 내용이 없고
      * 주민번호 같은 고유식별정보가 몰려 있어, 마스킹이 OCR 오인식을 놓치면 그대로 LLM으로 나간다. 신분증 확인은 사전 점검이 코드로 한다.
      */
     static EvidenceSelection analysisSelection(Collection<EvidenceVersion> candidates) {
@@ -841,6 +859,7 @@ public class AiJobService {
             case SUMMARY -> SummaryService.PROMPT_VERSION;
             case DOC_CHECK -> DocCheckService.PROMPT_VERSION;
             case TAGGING -> TaggingService.PROMPT_VERSION + "\n" + TaggingService.itemList(CheckItems.TAG_TARGETS);
+            case FRAUD_TYPE -> FraudTypeService.PROMPT_VERSION;
             case READ, CLASSIFY, PRECHECK, SIMILAR -> throw new IllegalArgumentException("분석 작업이 아님: " + type);
         };
     }
@@ -941,6 +960,12 @@ public class AiJobService {
                         : Outcome.succeeded(r.calls(), AnalysisRows.taggingData(TaggingService.PROMPT_VERSION,
                                 model(r.calls()), ids, CheckItems.TAG_TARGETS, r, table));
             }
+            case FRAUD_TYPE -> {
+                var r = fraudType.classify(input.fragments(), labels);
+                return r.failure() != null ? Outcome.failed(r.failure(), r.calls())
+                        : Outcome.succeeded(r.calls(), AnalysisRows.fraudTypeData(FraudTypeService.PROMPT_VERSION,
+                                model(r.calls()), ids, r, table));
+            }
             default -> throw new IllegalArgumentException("분석 작업이 아님: " + type);
         }
     }
@@ -1017,7 +1042,7 @@ public class AiJobService {
     }
 
     /**
-     * LLM 작업의 끝맺음(분석 넷과 분류가 같이 쓴다). 실패면 JobError로 바꿔 다시 대기하거나 실패로 끝내고, 성공이면 결과 행(과 타임라인 항목)을 저장하고 작업을 끝낸다.
+     * LLM 작업의 끝맺음(분석 다섯과 분류가 같이 쓴다). 실패면 JobError로 바꿔 다시 대기하거나 실패로 끝내고, 성공이면 결과 행(과 타임라인 항목)을 저장하고 작업을 끝낸다.
      */
     private void finishLlm(AiJob job, Outcome outcome, List<FragmentRef> table, MaskingStatus maskingStatus) {
         String history = llmHistory(outcome.calls());

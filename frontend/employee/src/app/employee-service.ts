@@ -184,6 +184,10 @@ export type IncidentAnalysis = {
   changes: { changeId: number; jobType: string; jobId: number; beforeAnalysisVersionId: number | null; createdAt: string }[];
   // 서버가 occurredAt 오름차순으로 준다. 모양의 주인은 백엔드 IncidentAnalysisResponse.BankEvent.
   bankSecurityEvents: BankSecurityEvent[];
+  // 사건 분류. 결과가 없으면 null이고, outdated는 최근 분류 작업이 실패해 이전 결과를 보인다는 뜻이다. 모양의 주인은 백엔드 IncidentAnalysisResponse.FraudClassification.
+  fraudType: {
+    value: string; label: string; reason: string; finding: Finding; methods: { code: string; label: string }[]; outdated: boolean;
+  } | null;
 };
 // eventData는 eventType마다 모양이 다르고 값이 빠질 수 있어, 쓰는 쪽에서 없는 값은 건너뛴다.
 export type BankSecurityEvent = {
@@ -267,7 +271,7 @@ export function documentTypeLabel(code: string): string {
 // 작업 종류 이름표. 주인은 백엔드 domain.ai.JobType이고 응답에 이름이 없어 사본을 둔다. 바꾸면 같이 고친다.
 const jobTypeLabels: Record<string, string> = {
   READ: "서류 읽기", TIMELINE: "타임라인", SUMMARY: "사건 요약", DOC_CHECK: "서류 점검", TAGGING: "자율배상 점검 태깅",
-  CLASSIFY: "서류 분류", PRECHECK: "업로드 사전 점검", SIMILAR: "유사 사례 비교",
+  CLASSIFY: "서류 분류", PRECHECK: "업로드 사전 점검", SIMILAR: "유사 사례 비교", FRAUD_TYPE: "사건 분류",
 };
 export function jobTypeLabel(code: string): string {
   return jobTypeLabels[code] ?? code;
