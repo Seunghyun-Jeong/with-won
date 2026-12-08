@@ -9,7 +9,7 @@ import css from "../review-ui/review.module.css";
 import styles from "../../page.module.css";
 
 type EvidenceFile = ReviewData["evidenceFiles"][number];
-type Original = { url: string; type: string };
+type Original = { url: string; type: string; text?: string };
 
 function OriginalView({ original, file }: { original: Original; file: EvidenceFile }) {
   if (original.type === "application/pdf") return <iframe src={original.url} title={file.fileName} className={css.originalFrame} />;
@@ -17,6 +17,7 @@ function OriginalView({ original, file }: { original: Original; file: EvidenceFi
     // eslint-disable-next-line @next/next/no-img-element -- 로그인 토큰으로 받은 blob이라 next/image를 쓸 수 없다.
     return <img src={original.url} alt={file.fileName} className={css.originalImage} />;
   }
+  if (original.type.startsWith("text/plain")) return <pre className={css.originalText}>{original.text}</pre>;
   if (original.type.startsWith("audio/")) return <audio src={original.url} controls />;
   return <p>이 형식은 화면에서 볼 수 없습니다. <a href={original.url} download={file.fileName}>내려받기</a></p>;
 }
@@ -31,9 +32,12 @@ export function OriginalPane({ incidentId, file }: { incidentId: string; file: E
     const controller = new AbortController();
     let url: string | undefined;
     downloadEvidence(incidentId, file.evidenceFileId, file.evidenceVersionId, controller.signal)
-      .then((blob) => {
+      .then(async (blob) => {
+        const type = blob.type || file.mimeType;
+        const text = type.startsWith("text/plain") ? await blob.text() : undefined;
+        if (controller.signal.aborted) return;
         url = URL.createObjectURL(blob);
-        setOriginal({ url, type: blob.type || file.mimeType });
+        setOriginal({ url, type, text });
       })
       .catch((reason: unknown) => {
         if (controller.signal.aborted) return;

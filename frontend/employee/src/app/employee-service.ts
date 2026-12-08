@@ -265,7 +265,7 @@ export function requestSimilarExplanation(incidentId: string) {
 // 서류 종류 이름표. 주인은 백엔드 domain.evidence.DocumentType(label())이고 응답에 이름이 없어 사본을 둔다. 바꾸면 같이 고친다.
 const documentTypeLabels = {
   PRIVACY_CONSENT: "개인정보 수집 동의서", ID_CARD: "신분증", INCIDENT_CONFIRMATION: "사건사고사실확인원", TRANSFER_HISTORY: "이체 내역 캡처",
-  RELIEF_APPLICATION: "피해구제신청서", PHOTO: "사진", CALL_RECORDING: "통화 녹음", TRANSCRIPT: "녹취록", EVIDENCE: "기타 증빙",
+  RELIEF_APPLICATION: "피해구제신청서", PHOTO: "사진", CALL_RECORDING: "통화 녹음", TRANSCRIPT: "대화 기록", EVIDENCE: "기타 증빙",
 } as const;
 export const documentTypes = Object.keys(documentTypeLabels) as (keyof typeof documentTypeLabels)[];
 // 표에 없는 코드는 빠진 것이 화면에서 드러나도록 코드 그대로 보인다.
