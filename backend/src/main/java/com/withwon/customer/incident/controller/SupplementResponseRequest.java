@@ -1,10 +1,19 @@
 package com.withwon.customer.incident.controller;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+
 import java.util.List;
 
 public record SupplementResponseRequest(
+        @NotNull List<@Valid ApplicationUpdate> applicationUpdates,
         String message,
-        List<Long> evidenceVersionIds,
-        List<Long> formVersionIds
+        @NotNull List<Long> evidenceVersionIds,
+        @NotNull Long version
 ) {
+    /** Uses the same shape as the CUS-04 relief application form. */
+    public record ApplicationUpdate(
+            @NotNull Long applicationId,
+            @NotNull @Valid ReliefApplicationFormRequest compensationForm) {
+    }
 }

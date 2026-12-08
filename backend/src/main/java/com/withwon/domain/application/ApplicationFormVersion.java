@@ -61,4 +61,30 @@ public class ApplicationFormVersion {
     public Integer getVersionNo() {
         return versionNo;
     }
+
+    public Application getApplication() {
+        return application;
+    }
+
+    public String getVersionType() {
+        return versionType;
+    }
+
+    public String getFormData() {
+        return formData;
+    }
+
+    public String getSchemaVersion() {
+        return schemaVersion;
+    }
+
+    public void markSubmitted(LocalDateTime submittedAt) {
+        this.versionType = "SUBMITTED";
+        this.submittedAt = submittedAt;
+    }
+
+    // EMP-15: 담당자가 심사 전 신청서 제출본을 확정한다. 고객 제출 내용(form_data)은 그대로 두고 상태만 바꾼다.
+    public void confirm() {
+        this.versionType = "CONFIRMED";
+    }
 }

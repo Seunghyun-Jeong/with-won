@@ -1,16 +1,20 @@
 package com.withwon.domain.incident;
 
 import com.withwon.domain.application.ApplicationRepository;
+import com.withwon.domain.application.Application;
 import com.withwon.domain.application.ApplicationConsentRepository;
+import com.withwon.domain.application.ApplicationFormVersionRepository;
 import com.withwon.domain.supplement.SupplementRequestRepository;
 import com.withwon.domain.amendment.AmendmentRequestRepository;
 import com.withwon.domain.refund.RefundResultRecordRepository;
+import com.withwon.domain.refund.RefundCompletionService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -27,7 +31,10 @@ class CustomerIncidentServiceTest {
     private SupplementRequestRepository supplementRequestRepository;
     private AmendmentRequestRepository amendmentRequestRepository;
     private RefundResultRecordRepository refundResultRecordRepository;
+    private IncidentTransactionRepository incidentTransactionRepository;
+    private ApplicationFormVersionRepository applicationFormVersionRepository;
     private CustomerIncidentService customerIncidentService;
+    private RefundCompletionService refundCompletionService;
 
     @BeforeEach
     void setUp() {
@@ -37,9 +44,31 @@ class CustomerIncidentServiceTest {
         supplementRequestRepository = mock(SupplementRequestRepository.class);
         amendmentRequestRepository = mock(AmendmentRequestRepository.class);
         refundResultRecordRepository = mock(RefundResultRecordRepository.class);
+        incidentTransactionRepository = mock(IncidentTransactionRepository.class);
+        applicationFormVersionRepository = mock(ApplicationFormVersionRepository.class);
+        refundCompletionService = mock(RefundCompletionService.class);
         customerIncidentService = new CustomerIncidentService(
                 incidentRepository, applicationRepository, applicationConsentRepository,
-                supplementRequestRepository, amendmentRequestRepository, refundResultRecordRepository);
+                supplementRequestRepository, amendmentRequestRepository, refundResultRecordRepository,
+                incidentTransactionRepository, applicationFormVersionRepository, refundCompletionService);
+    }
+
+    @Test
+    void customerStatusKeepsRefundConfirmationSeparateFromPayment() {
+        var incident = mock(Incident.class);
+        when(incident.getId()).thenReturn(12L);
+        var refund = new Application(incident, "REFUND", "FSS_SUBMITTED");
+        var compensation = new Application(incident, "COMPENSATION", "PAYOUT_PENDING");
+        when(applicationRepository.findAllByIncident_Customer_IdAndIncident_IdInOrderByIdAsc(7L, List.of(12L)))
+                .thenReturn(List.of(refund, compensation));
+
+        assertEquals(Map.of("REFUND", "FSS_SUBMITTED", "COMPENSATION", "PAYOUT_PENDING"),
+                customerIncidentService.findCustomerApplicationStatuses(7L, List.of(12L)).get(12L));
+        when(refundCompletionService.isCompleted(12L)).thenReturn(true);
+        assertEquals(Map.of("REFUND", "REFUND_CONFIRMED", "COMPENSATION", "PAYOUT_PENDING"),
+                customerIncidentService.customerApplicationStatuses(12L, List.of(refund, compensation)));
+        assertEquals(Map.of("REFUND", "REFUNDED"), customerIncidentService.customerApplicationStatuses(12L,
+                List.of(new Application(incident, "REFUND", "REFUNDED"))));
     }
 
     @Test
@@ -128,6 +157,31 @@ class CustomerIncidentServiceTest {
 
         assertEquals(results, customerIncidentService.findCustomerRefundResults(7L, 12L));
         verify(refundResultRecordRepository).findAllByIncident_IdOrderByVersionNoDesc(12L);
+    }
+
+    @Test
+    void findsIncidentTransactionsOnlyForCustomerOwnedIncident() {
+        List<IncidentTransaction> transactions = List.of(mock(IncidentTransaction.class));
+        when(incidentRepository.findByIdAndCustomer_Id(12L, 7L)).thenReturn(Optional.of(mock(Incident.class)));
+        when(incidentTransactionRepository.findAllByIncident_IdOrderByIdAsc(12L)).thenReturn(transactions);
+
+        assertEquals(transactions,
+                customerIncidentService.findCustomerIncidentTransactions(7L, 12L));
+        verify(incidentTransactionRepository).findAllByIncident_IdOrderByIdAsc(12L);
+    }
+
+    @Test
+    void findsApplicationFormVersionsOnlyForCustomerOwnedIncident() {
+        List<com.withwon.domain.application.ApplicationFormVersion> versions = List.of(
+                mock(com.withwon.domain.application.ApplicationFormVersion.class));
+        when(incidentRepository.findByIdAndCustomer_Id(12L, 7L)).thenReturn(Optional.of(mock(Incident.class)));
+        when(applicationFormVersionRepository
+                .findAllByApplication_Incident_IdOrderByApplication_IdAscVersionNoDesc(12L))
+                .thenReturn(versions);
+
+        assertEquals(versions, customerIncidentService.findCustomerApplicationFormVersions(7L, 12L));
+        verify(applicationFormVersionRepository)
+                .findAllByApplication_Incident_IdOrderByApplication_IdAscVersionNoDesc(12L);
     }
 
     @Test

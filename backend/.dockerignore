@@ -1,0 +1,10 @@
+# 이미지 빌드에 필요 없는 것 / 들어가면 안 되는 것
+.env
+.env.*
+!.env.example
+build/
+.gradle/
+storage/
+docs/
+*.iml
+.idea/

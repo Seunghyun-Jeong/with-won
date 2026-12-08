@@ -1,0 +1,82 @@
+# agent-tools 저장소 파이프라인 (a3sbom 툴킷 + secops-agent 보안 에이전트)
+# 흐름: test(pytest) → build(이미지 → Trivy 검사 → ECR push → SBOM 업로드) → deploy(manifest-repo 태그 수정) → ArgoCD
+#   앱(app-repo)과 같은 GitOps: manifest-repo apps/secops/sbom-agent.yaml 의 image 줄만 바꾼다
+#   보안 에이전트는 자기 자신을 고치는 MR 을 만들지 않는다 (APP_COMPONENTS 에 없음)
+#
+# CI 변수: ECR_REGISTRY · SBOM_BUCKET (그룹 변수) + MANIFEST_TOKEN (이 프로젝트 변수 — manifest-repo Project access token, write_repository)
+#   MANIFEST_TOKEN 이 없으면 update-manifest 단계가 아예 생기지 않는다 (2026-12-02 실제 발생)
+stages:
+  - test
+  - build
+  - deploy
+
+variables:
+  AWS_REGION: ap-northeast-2
+  IMAGE: a3-dev-secops-agent
+  IMAGE_TAG: $CI_COMMIT_SHORT_SHA
+  TRIVY_IMAGE: aquasec/trivy:0.73.0
+  MANIFEST_REPO: gitlab.a3.internal/a3/manifest-repo.git
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+test:
+  stage: test
+  image: python:3.12-slim-bookworm
+  script:
+    - pip install -q -r secops-agent/requirements-dev.txt
+    - python -m pytest -q a3sbom/tests secops-agent/tests
+
+build:
+  stage: build
+  image: docker:27-cli
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $ECR_REGISTRY
+  before_script:
+    - apk add --no-cache aws-cli
+    - aws ecr get-login-password --region $AWS_REGION | docker login --username AWS --password-stdin $ECR_REGISTRY
+  script:
+    - docker build --pull -f secops-agent/Dockerfile -t $ECR_REGISTRY/$IMAGE:$IMAGE_TAG .
+    - >
+      docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache/
+      $TRIVY_IMAGE image --exit-code 1 --severity CRITICAL --ignore-unfixed --no-progress
+      $ECR_REGISTRY/$IMAGE:$IMAGE_TAG
+    - docker push $ECR_REGISTRY/$IMAGE:$IMAGE_TAG
+    - >
+      docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache/
+      $TRIVY_IMAGE image --quiet --format cyclonedx $ECR_REGISTRY/$IMAGE:$IMAGE_TAG > sbom.cdx.json
+    - |
+      if [ -n "$SBOM_BUCKET" ]; then
+        aws s3 cp sbom.cdx.json "s3://$SBOM_BUCKET/apps/$IMAGE/$IMAGE_TAG.cdx.json" --region $AWS_REGION
+        aws s3 cp sbom.cdx.json "s3://$SBOM_BUCKET/apps/$IMAGE/latest.cdx.json" --region $AWS_REGION
+      fi
+    - echo "이미지 $IMAGE:$IMAGE_TAG → 다음 단계(update-manifest)가 manifest-repo 에 반영"
+  artifacts:
+    paths: [sbom.cdx.json]
+    expire_in: 30 days
+
+# manifest-repo 의 보안 에이전트 이미지 태그만 바꾼다 → ArgoCD 가 3분 안에 새 버전으로 교체
+#   app-repo CI 와 동시에 push 하면 충돌할 수 있어 rebase 후 3번까지 다시 시도
+update-manifest:
+  stage: deploy
+  image: alpine:3.22
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $ECR_REGISTRY && $MANIFEST_TOKEN
+  before_script:
+    - apk add --no-cache git sed
+    - git config --global user.name "gitlab-ci"
+    - git config --global user.email "ci@a3.internal"
+  script:
+    - git clone "http://oauth2:${MANIFEST_TOKEN}@${MANIFEST_REPO}" manifest
+    - cd manifest
+    - 'sed -i -E "s#(image: .*/${IMAGE}:).*#\1${IMAGE_TAG}#" apps/secops/sbom-agent.yaml'
+    - grep -n "image:" apps/secops/sbom-agent.yaml
+    - git commit -am "deploy secops-agent ${IMAGE_TAG}" || { echo "no changes"; exit 0; }
+    - |
+      for i in 1 2 3; do
+        git push origin HEAD:main && exit 0
+        git pull --rebase origin main
+      done
+      exit 1

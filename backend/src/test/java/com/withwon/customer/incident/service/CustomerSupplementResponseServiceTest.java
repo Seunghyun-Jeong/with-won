@@ -1,8 +1,11 @@
 package com.withwon.customer.incident.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.withwon.customer.incident.controller.SupplementResponseConflictException;
 import com.withwon.customer.incident.controller.SupplementResponseRequest;
+import com.withwon.customer.incident.controller.ReliefApplicationFormRequest;
 import com.withwon.domain.application.ApplicationFormVersionRepository;
+import com.withwon.domain.application.ApplicationRepository;
 import com.withwon.domain.evidence.EvidenceVersionRepository;
 import com.withwon.domain.supplement.SupplementRequest;
 import com.withwon.domain.supplement.SupplementRequestRepository;
@@ -12,7 +15,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.Optional;
+import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -25,7 +30,9 @@ class CustomerSupplementResponseServiceTest {
     private SupplementResponseRepository responseRepository;
     private EvidenceVersionRepository evidenceVersionRepository;
     private ApplicationFormVersionRepository formVersionRepository;
+    private ApplicationRepository applicationRepository;
     private CustomerSupplementResponseService service;
+    private SupplementRequest supplementRequest;
 
     @BeforeEach
     void setUp() {
@@ -33,34 +40,102 @@ class CustomerSupplementResponseServiceTest {
         responseRepository = mock(SupplementResponseRepository.class);
         evidenceVersionRepository = mock(EvidenceVersionRepository.class);
         formVersionRepository = mock(ApplicationFormVersionRepository.class);
+        applicationRepository = mock(ApplicationRepository.class);
         service = new CustomerSupplementResponseService(
-                requestRepository, responseRepository, evidenceVersionRepository, formVersionRepository);
+                requestRepository, responseRepository, evidenceVersionRepository,
+                formVersionRepository, applicationRepository, new ObjectMapper());
+        supplementRequest = mock(SupplementRequest.class);
+        when(supplementRequest.getIncidentId()).thenReturn(12L);
+        when(supplementRequest.getIncidentVersion()).thenReturn(3L);
+        when(supplementRequest.getStatus()).thenReturn("SENT");
     }
 
     @Test
-    void returnsExistingResponseForSameIdempotencyKeyAndRequest() {
+    void returnsConflictForSameKeyWithDifferentRequest() {
         SupplementResponse existing = mock(SupplementResponse.class);
-        when(existing.getRequestHash()).thenReturn(
-                "7c3c2a8c4d6a0c5f3dbe4d29c5e0dfb20a0f68f38ce8e72d4d7e5a7e2e7f0f3a");
+        when(existing.getRequestHash()).thenReturn("different-hash");
         when(responseRepository.findByRequestKey("key-1")).thenReturn(Optional.of(existing));
+        when(requestRepository.findByIdAndIncident_Customer_Id(55L, 7L))
+                .thenReturn(Optional.of(supplementRequest));
+        var request = new SupplementResponseRequest(
+                List.of(new SupplementResponseRequest.ApplicationUpdate(1L,
+                        new ReliefApplicationFormRequest(null, null, null, null, null, null))),
+                "message", null, 3L);
 
-        // The hash is intentionally verified through the conflict path below; this test only checks lookup wiring.
         assertThrows(SupplementResponseConflictException.class,
-                () -> service.submit(7L, 12L, 55L,
-                        new SupplementResponseRequest("message", null, null), "key-1"));
+                () -> service.submitWithResult(7L, 55L, request, "key-1"));
         verify(responseRepository).findByRequestKey("key-1");
+    }
+
+    @Test
+    void createsNewSubmittedFormVersionAndMarksRequestResponded() {
+        when(responseRepository.findByRequestKey("key-success")).thenReturn(Optional.empty());
+        when(requestRepository.findByIdAndIncident_Customer_Id(55L, 7L))
+                .thenReturn(Optional.of(supplementRequest));
+
+        var application = mock(com.withwon.domain.application.Application.class);
+        when(application.getId()).thenReturn(1L);
+        when(application.getApplicationType()).thenReturn("REFUND");
+        when(supplementRequest.isRefundTarget()).thenReturn(true);
+        when(applicationRepository.findByIdAndIncident_Id(1L, 12L))
+                .thenReturn(Optional.of(application));
+
+        var latestVersion = mock(com.withwon.domain.application.ApplicationFormVersion.class);
+        when(latestVersion.getVersionNo()).thenReturn(2);
+        when(latestVersion.getFormData()).thenReturn("{}");
+        when(latestVersion.getSchemaVersion()).thenReturn("v1");
+        when(formVersionRepository.findTopByApplication_IdOrderByVersionNoDesc(1L))
+                .thenReturn(Optional.of(latestVersion));
+
+        var savedVersion = mock(com.withwon.domain.application.ApplicationFormVersion.class);
+        when(savedVersion.getId()).thenReturn(901L);
+        when(formVersionRepository.save(any(com.withwon.domain.application.ApplicationFormVersion.class)))
+                .thenReturn(savedVersion);
+
+        var savedResponse = mock(SupplementResponse.class);
+        when(savedResponse.getId()).thenReturn(902L);
+        when(savedResponse.getSupplementRequestId()).thenReturn(55L);
+        when(responseRepository.save(any(SupplementResponse.class))).thenReturn(savedResponse);
+
+        var request = new SupplementResponseRequest(
+                List.of(new SupplementResponseRequest.ApplicationUpdate(1L,
+                        new ReliefApplicationFormRequest(null, null, null, null, null, null))),
+                "message", List.of(), 3L);
+
+        var result = service.submitWithResult(7L, 55L, request, "key-success");
+
+        assertEquals(List.of(901L), result.newFormVersionIds());
+        verify(supplementRequest).markResponded();
+        verify(formVersionRepository).save(any(com.withwon.domain.application.ApplicationFormVersion.class));
+        verify(responseRepository).save(any(SupplementResponse.class));
     }
 
     @Test
     void rejectsEvidenceVersionOwnedByAnotherIncident() {
         when(responseRepository.findByRequestKey("key-2")).thenReturn(Optional.empty());
-        when(requestRepository.findByIdAndIncident_IdAndIncident_Customer_Id(55L, 12L, 7L))
-                .thenReturn(Optional.of(mock(SupplementRequest.class)));
+        when(requestRepository.findByIdAndIncident_Customer_Id(55L, 7L))
+                .thenReturn(Optional.of(supplementRequest));
         when(evidenceVersionRepository.countByIdInAndEvidenceFile_Incident_IdAndEvidenceFile_Incident_Customer_Id(
-                any(), any(), any())).thenReturn(0L);
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any())).thenReturn(0L);
+        var request = new SupplementResponseRequest(
+                List.of(new SupplementResponseRequest.ApplicationUpdate(1L,
+                        new ReliefApplicationFormRequest(null, null, null, null, null, null))),
+                "message", List.of(101L), 3L);
 
         assertThrows(IllegalArgumentException.class,
-                () -> service.submit(7L, 12L, 55L,
-                        new SupplementResponseRequest("message", java.util.List.of(101L), null), "key-2"));
+                () -> service.submitWithResult(7L, 55L, request, "key-2"));
+    }
+
+    @Test
+    void rejectsSubmissionWithoutContent() {
+        when(responseRepository.findByRequestKey("key-3")).thenReturn(Optional.empty());
+        when(requestRepository.findByIdAndIncident_Customer_Id(55L, 7L))
+                .thenReturn(Optional.of(supplementRequest));
+
+        var request = new SupplementResponseRequest(List.of(), "", List.of(), 3L);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> service.submitWithResult(7L, 55L, request, "key-3"));
     }
 }

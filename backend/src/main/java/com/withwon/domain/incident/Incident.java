@@ -19,6 +19,13 @@ import java.time.LocalDateTime;
 @Table(name = "incidents")
 public class Incident {
 
+    // 사건번호 형식의 주인. IncidentRepository.findMaxPcNumber 쿼리도 이 값을 이어 붙여 쓴다.
+    public static final String NUMBER_PREFIX = "INC-PC";
+
+    public static String numberOf(long sequence) {
+        return String.format("%s%02d", NUMBER_PREFIX, sequence);
+    }
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -31,7 +38,8 @@ public class Incident {
     @JoinColumn(name = "assigned_employee_id")
     private Employee assignedEmployee;
 
-    @Column(name = "incident_number", nullable = false, unique = true, length = 40)
+    // 제출할 때 매기므로 초안(DRAFT)은 null이다.
+    @Column(name = "incident_number", unique = true, length = 40)
     private String incidentNumber;
 
     @Column(nullable = false, length = 32)
@@ -68,9 +76,8 @@ public class Incident {
     protected Incident() {
     }
 
-    public Incident(Customer customer, String incidentNumber, String status, String description) {
+    public Incident(Customer customer, String status, String description) {
         this.customer = customer;
-        this.incidentNumber = incidentNumber;
         this.status = status;
         this.description = description;
     }
@@ -142,5 +149,27 @@ public class Incident {
 
     public void updateDescription(String description) {
         this.description = description;
+    }
+
+    public void assignNumber(String incidentNumber) {
+        this.incidentNumber = incidentNumber;
+    }
+
+    public void submit(LocalDateTime submittedAt) {
+        this.status = "RECEIVED";
+        this.submittedAt = submittedAt;
+    }
+
+    // EMP-32: 직원-44 상태 머신이 따로 구현되기 전까지, 이 결정으로 사건의 모든 신청 절차가 끝났을 때만 이 호출이 사건을 종결한다.
+    public void close(LocalDateTime closedAt) {
+        this.status = "CLOSED";
+        this.closedAt = closedAt;
+    }
+
+    public void reopen() {
+        if ("CLOSED".equals(status)) {
+            this.status = "RECEIVED";
+            this.closedAt = null;
+        }
     }
 }

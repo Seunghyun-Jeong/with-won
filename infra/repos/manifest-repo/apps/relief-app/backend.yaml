@@ -1,0 +1,108 @@
+# ===========================================================================
+# WITH WON 백엔드 (Spring Boot 4 · Java 21) — 고객·직원 화면이 같이 쓰는 API 하나
+#   이미지 태그는 GitLab CI(update-manifest)가 자동으로 바꾼다 → 그 순간 카나리 시작 (rollout-backend.yaml)
+#   설정은 전부 45-platform(Terraform)이 만든 3개에서 받는다 (이 파일에 값 없음)
+#     relief-backend-db  Secret     DB_HOST·PORT·NAME·USERNAME·PASSWORD (withwon DB, withwon_app 계정)
+#     relief-backend-api Secret     WITHWON_JWT_SECRET, OCR_*, SPEECH_*, ANTHROPIC_API_KEY
+#     relief-backend-env ConfigMap  AWS_REGION, 증빙·샘플 S3 버킷
+#   AWS 권한(S3 증빙·샘플)은 서비스계정 relief-backend 의 Pod Identity (40-eks) → 코드·이미지에 키 없음
+#   시작할 때 Flyway 가 DB 마이그레이션을 먼저 돌린다 → 처음 뜨는 데 1분 안팎
+# ===========================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: relief-backend
+  labels:
+    app: relief-backend
+spec:
+  # replicas 는 HPA(hpa.yaml)가 관리 → 여기 적으면 ArgoCD 와 HPA 가 서로 덮어쓴다
+  selector:
+    matchLabels:
+      app: relief-backend
+  template:
+    metadata:
+      labels:
+        app: relief-backend
+    spec:
+      # AZ 분산: 같은 노드엔 절대 같이 안 뜨고(노드 2대 → 자연히 2a·2c 로 갈림), AZ 도 최대한 나눈다
+      #   matchLabelKeys: 카나리 중 새·옛 버전을 각각 따로 분산 (Argo Rollouts 가 붙이는 해시 라벨)
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app: relief-backend
+          matchLabelKeys: [rollouts-pod-template-hash]
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: relief-backend
+          matchLabelKeys: [rollouts-pod-template-hash]
+      # 서비스계정 = 메시 신원(mTLS) + AWS 권한(Pod Identity) 두 가지에 쓰인다
+      serviceAccountName: relief-backend
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: backend
+          image: ACCOUNT_ID.dkr.ecr.ap-northeast-2.amazonaws.com/a3-dev-relief-backend:initial
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - secretRef:
+                name: relief-backend-db
+            - secretRef:
+                name: relief-backend-api
+            - configMapRef:
+                name: relief-backend-env
+          resources:
+            requests:
+              cpu: 300m
+              memory: 768Mi
+            limits:
+              memory: 1Gi
+          # 2026-12-06: actuator 반영 (with-won #122) → tcp 검사에서 health 엔드포인트로 전환
+          #   liveness  = 앱만 확인 (DB 끊겨도 재시작 안 함)
+          #   readiness = DB 연결까지 확인 (끊기면 트래픽만 뺌)
+          #   외부(/actuator)는 게이트웨이에서 403, probe 는 kubelet 이 파드에 직접 붙음
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 5
+            failureThreshold: 36 # 최대 3분 (Flyway + 스프링 기동)
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 20
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: relief-backend
+spec:
+  selector:
+    app: relief-backend
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080

@@ -1,9 +1,11 @@
 package com.withwon.auth;
 
 import jakarta.validation.Valid;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -39,11 +41,19 @@ public class AuthController {
         return ResponseEntity.ok(employeeAuthService.login(request));
     }
 
+    @ExceptionHandler(LoginRateLimitException.class)
+    public ResponseEntity<AuthErrorResponse> loginRateLimited(LoginRateLimitException exception) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, Long.toString(exception.retryAfterSeconds()))
+                .body(new AuthErrorResponse("LOGIN_RATE_LIMITED", exception.getMessage()));
+    }
+
     @GetMapping("/session")
     public ResponseEntity<SessionResponse> session(Authentication authentication) {
         AuthSessionService.SessionPrincipal principal =
                 (AuthSessionService.SessionPrincipal) authentication.getPrincipal();
-        return ResponseEntity.ok(new SessionResponse(principal.userId(), principal.role()));
+        return ResponseEntity.ok(new SessionResponse(
+                principal.userId(), principal.role(), principal.profile(), principal.idleExpiresAt()));
     }
 
     @PostMapping("/logout")

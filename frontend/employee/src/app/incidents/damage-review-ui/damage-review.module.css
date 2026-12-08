@@ -1,0 +1,574 @@
+.compact {
+  padding-top: 34px;
+}
+
+.compact[data-confirm] {
+  padding-top: 38px;
+}
+
+.compact > header:first-child {
+  margin-bottom: 22px;
+}
+
+.trail {
+  display: block;
+  line-height: 17px;
+}
+
+.compact > header h1 {
+  margin-top: 7px;
+  line-height: 38px;
+}
+
+.compact > header p {
+  margin-top: 7px;
+  line-height: 19px;
+}
+
+.compact .panel {
+  padding: 22px 20px 22px 22px;
+  border-color: #d5e2ef;
+  border-radius: 14px;
+}
+
+.compact .panel h2 {
+  line-height: 24px;
+  margin-bottom: 15px;
+}
+
+.panel > div:not(.selectionSummary), .selectionSummary > div, .transactionOption {
+  display: grid;
+  gap: 4px;
+  padding: 9px 12px;
+  line-height: 17px;
+}
+
+.panel > div + div, .selectionSummary > div + div, .transactionOption + .transactionOption {
+  margin-top: 15px;
+}
+
+.transactionOption {
+  cursor: pointer;
+}
+
+.transactionOption > span:first-child {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.transactionOption > span:last-child {
+  color: var(--muted);
+}
+
+.transactionOption input {
+  margin: 0;
+  accent-color: #60696f;
+  cursor: inherit;
+}
+
+.actions {
+  gap: 20px;
+}
+
+.actions > .backAction {
+  min-width: 152px;
+  padding-inline: 10px;
+}
+
+.actions > .primaryAction, .actions .shortcut {
+  min-width: 0;
+  min-height: 37px;
+  padding-inline: 17px;
+  font-size: 14px;
+  letter-spacing: -.22px;
+}
+
+.actions .shortcut {
+  background: #e7f3ff;
+  border: 0;
+}
+
+.removeShortcut {
+  margin-left: clamp(0px, calc(100vw - 1112px), 328px);
+  transform: translateY(7px);
+}
+
+.removeShortcut .shortcut {
+  min-height: 33px;
+  padding-inline: 14px;
+}
+
+.confirmTotal {
+  display: grid;
+  gap: 4px;
+  background: var(--surface);
+  border-radius: 12px;
+  padding: 22px;
+  line-height: 17px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.confirmTotal strong {
+  color: var(--ink);
+  font-size: 32px;
+  line-height: 38px;
+}
+
+.note {
+  margin: 22px 0;
+  line-height: 17px;
+}
+
+.overview {
+  padding-top: 19px;
+  background: url("/figma/damage-review/overview-background.svg") no-repeat -238px -68px, var(--inset);
+}
+
+.overview > header {
+  margin-bottom: 11px;
+}
+
+.overview > header h1 {
+  line-height: 46px;
+}
+
+.overview > header p {
+  margin-top: 2px;
+  line-height: 20px;
+}
+
+.overviewActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 9px;
+}
+
+.overview .overviewButton {
+  min-height: 35px;
+  border-radius: 7px;
+  padding-inline: 16px;
+}
+
+.overviewActions > a:nth-child(2) {
+  min-width: 113px;
+}
+
+.overviewActions > a:nth-child(3) {
+  min-width: 123px;
+}
+
+.overviewActions > .refundReviewLink {
+  min-width: 173px;
+  min-height: 38px;
+  justify-content: space-between;
+  gap: 12px;
+  padding-inline: 12px 10px;
+}
+
+.card {
+  border: 1px solid #d9e4ef;
+  border-radius: 12px;
+  background: var(--surface);
+  min-width: 0;
+}
+
+.caseMeta {
+  display: grid;
+  grid-template-columns: 310fr repeat(2, 257fr) 316fr;
+  align-items: center;
+  min-height: 75px;
+  margin-bottom: 16px;
+}
+
+.caseMeta > div {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  min-height: 42px;
+  padding: 0 16px;
+}
+
+.caseMeta > div + div, .progress > div + div {
+  border-left: 1px solid #dce7f0;
+}
+
+.caseMeta > div > span {
+  color: #617a94;
+  font-size: 12px;
+  line-height: 17px;
+}
+
+.caseMeta > div > strong, .caseMeta > div > div > strong {
+  font-size: 16px;
+  line-height: 23px;
+}
+
+.caseMeta > div > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px 40px;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  width: max-content;
+  max-width: 100%;
+  min-height: 25px;
+  padding: 3px 9px;
+  border-radius: 5px;
+  background: #eef4fa;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 17px;
+  font-weight: 700;
+}
+
+.badge[data-tone="green"] { background: #e4f4ed; color: #15705b; }
+.badge[data-tone="amber"] { background: #fff3db; color: #8b5708; }
+.badge[data-tone="blue"] { background: #e8f4fe; color: var(--blue); }
+
+.progress {
+  display: grid;
+  grid-template-columns: 378fr 382fr 380fr;
+  align-items: center;
+  min-height: 65px;
+  margin-bottom: 15px;
+}
+
+.progress > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 9px;
+  min-height: 36px;
+  padding: 0 15px;
+}
+
+.progress > div > strong {
+  width: 130px;
+}
+
+.overviewColumns {
+  display: grid;
+  grid-template-columns: minmax(0, 556fr) minmax(0, 570fr);
+  gap: 16px;
+}
+
+.overviewColumns > div {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  min-width: 0;
+}
+
+.overviewColumns h2 {
+  line-height: 29px;
+}
+
+.cardHeader, .refundFooter, .transactionFooter, .compensationRow, .decisionRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.transactions, .refunds {
+  padding: 10px 15px 7px;
+}
+
+.transactions {
+  min-height: 257px;
+}
+
+.transactions .cardHeader > a {
+  min-width: 122px;
+}
+
+.transactions h2, .refunds h2, .refunds > p {
+  margin-left: 2px;
+}
+
+.table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  text-align: left;
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.table :is(th, td) {
+  padding: 4px 11px;
+  overflow-wrap: anywhere;
+}
+
+.table thead th {
+  height: 34px;
+  background: #eef4fa;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.table thead th:first-child, .table tr[data-attention] > :first-child, .table tr[data-pending] > :first-child {
+  border-radius: 6px 0 0 6px;
+}
+
+.table thead th:last-child, .table tr[data-attention] > :last-child, .table tr[data-pending] > :last-child {
+  border-radius: 0 6px 6px 0;
+}
+
+.damageTable {
+  margin-top: 8px;
+  border-spacing: 0 2px;
+}
+
+.damageTable col:nth-child(1) { width: 25%; }
+.damageTable col:nth-child(2) { width: 21%; }
+.damageTable col:nth-child(3) { width: 54%; }
+.damageTable tr > :nth-child(2) { text-align: right; }
+.damageTable tr > :nth-child(3) { padding-left: 19%; }
+.damageTable tbody tr { height: 38px; }
+
+.table tr[data-attention] {
+  background: #fff4dd;
+}
+
+.transactionFooter {
+  padding: 2px 0 0 2px;
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.transactionFooter > div {
+  display: flex;
+  justify-content: end;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.transactionFooter > div > a:first-child { min-width: 112px; }
+.transactionFooter > div > a:last-child { min-width: 116px; }
+
+.refunds {
+  min-height: 355px;
+  padding-top: 11px;
+  padding-bottom: 22px;
+}
+
+.refunds .cardHeader > span {
+  margin-right: 20px;
+}
+
+.refunds > p {
+  margin-top: 11px;
+  line-height: 19px;
+  font-size: 13px;
+}
+
+.refundTable {
+  margin-top: 20px;
+  border-spacing: 0 4px;
+}
+
+.refundTable col:nth-child(1) { width: 24%; }
+.refundTable col:nth-child(2) { width: 27.5%; }
+.refundTable col:nth-child(3) { width: 26.5%; }
+.refundTable col:nth-child(4) { width: 22%; }
+.refundTable tbody tr { height: 44px; }
+.refundTable tbody tr + tr > * { border-top: 1px solid var(--line); }
+.refundTable tr[data-pending] { background: var(--inset); }
+
+.refundTable input {
+  display: block;
+  min-width: 0;
+  width: 100%;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--muted);
+  line-height: 19px;
+}
+
+.refundTable input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.dateInput {
+  position: relative;
+  display: block;
+}
+
+.dateInput > span {
+  position: absolute;
+  inset: 2px 0 0;
+  pointer-events: none;
+  color: var(--muted);
+}
+
+.dateInput[data-empty]:not(:focus-within) input {
+  color: transparent;
+}
+
+.dateInput:focus-within > span {
+  visibility: hidden;
+}
+
+.dateInput:not(:focus-within, :hover) input::-webkit-calendar-picker-indicator {
+  opacity: 0;
+}
+
+.refundFooter {
+  align-items: flex-end;
+  border-top: 1px solid var(--line);
+  margin-top: 30px;
+  padding: 21px 2px 0;
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.refundFooter strong {
+  display: block;
+  color: var(--blue);
+  margin-bottom: 8px;
+}
+
+.refundFooter button:disabled {
+  background: #eef4fa;
+  border-color: transparent;
+  color: #61768a;
+  opacity: 1;
+}
+
+.compensation, .decisions {
+  padding: 11px 17px 14px;
+}
+
+.compensation {
+  min-height: 302px;
+}
+
+.compensationRow {
+  border-bottom: 1px solid var(--line);
+  padding: 14px 0;
+  min-height: 70px;
+  line-height: 20px;
+}
+
+.compensationRow p {
+  font-size: 12px;
+  line-height: 17px;
+  margin-top: 2px;
+}
+
+.compensationRow > a {
+  min-width: 115px;
+}
+
+.compensationRow:first-of-type > a { min-width: 132px; }
+.compensationRow:last-of-type > a { min-width: 123px; }
+
+.compensationNote {
+  margin-top: 13px;
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.decisions {
+  min-height: 310px;
+}
+
+.decisions h2 {
+  margin-bottom: 21px;
+}
+
+.decisionRow {
+  align-items: flex-start;
+  min-height: 99px;
+  padding: 13px 14px;
+  border-radius: 8px;
+  background: var(--inset);
+}
+
+.decisionRow > a {
+  min-width: 127px;
+  margin-top: 17px;
+}
+
+.decisionRow + .decisionRow {
+  margin-top: 14px;
+  min-height: 108px;
+}
+
+.decisionRow header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px 14px;
+  margin-bottom: 5px;
+}
+
+.decisionRow h3 {
+  font-size: 16px;
+  line-height: 23px;
+}
+
+.decisionRow p {
+  font-size: 13px;
+  line-height: 19px;
+}
+
+@media (max-width: 1250px) {
+  .overview > header {
+    flex-wrap: wrap;
+  }
+  .overviewColumns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 1050px) {
+  .overview {
+    background-position: -195px -68px;
+  }
+  .removeShortcut {
+    margin-left: 0;
+    transform: none;
+  }
+}
+
+@media (max-width: 700px) {
+  .compact, .compact[data-confirm] {
+    padding: 16px;
+  }
+  .overview {
+    background-position: 0 0;
+  }
+  .caseMeta, .progress {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px 0;
+    padding: 10px 0;
+  }
+  .caseMeta > div:nth-child(3), .progress > div:nth-child(3) {
+    border-left: 0;
+  }
+  .cardHeader, .transactionFooter, .refundFooter, .decisionRow {
+    flex-wrap: wrap;
+  }
+  .decisionRow > a {
+    margin-top: 0;
+  }
+  .refundTable :is(th, td) {
+    padding-inline: 6px;
+  }
+}
+.transactionRecord details { padding: 6px 10px 10px; }
+.transactionRecord textarea { width: 100%; resize: vertical; margin-top: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; }

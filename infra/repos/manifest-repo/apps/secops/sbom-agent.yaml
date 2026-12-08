@@ -1,0 +1,70 @@
+# 보안 에이전트 (SBOM 취약점 → Slack 승인 → 수정 MR)
+#   image 태그 = agent-tools CI 가 빌드 후 자동으로 바꾼다 (사람이 직접 고치지 않음)
+#   서비스 계정(sbom-agent)·설정(sbom-agent-config·a3-llm-config·a3-asset-inventory) = Terraform 45-platform 이 만든다
+#   1개 고정 + Recreate: 상태(S3 JSON)를 한 프로세스만 쓰게
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sbom-agent
+  labels: { app: sbom-agent }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: sbom-agent }
+  template:
+    metadata:
+      labels: { app: sbom-agent }
+    spec:
+      serviceAccountName: sbom-agent
+      automountServiceAccountToken: true   # Pod Identity 토큰용
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: agent
+          image: 541271671655.dkr.ecr.ap-northeast-2.amazonaws.com/a3-dev-secops-agent:73ff7274
+          envFrom:
+            - configMapRef: { name: sbom-agent-config }
+            - configMapRef: { name: a3-llm-config, optional: true }
+          env:
+            - { name: HOME, value: /tmp }
+          ports:
+            - { name: metrics, containerPort: 9108 }
+          readinessProbe:
+            httpGet: { path: /healthz, port: metrics }
+            periodSeconds: 15
+          livenessProbe:
+            httpGet: { path: /healthz, port: metrics }
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            failureThreshold: 5
+          resources:
+            requests: { cpu: 50m, memory: 256Mi }
+            limits: { memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: inventory, mountPath: /etc/a3/inventory, readOnly: true }
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 256Mi }
+        - name: inventory
+          configMap: { name: a3-asset-inventory }
+---
+# Prometheus 수집용 (45-platform monitoring.tf job "secops")
+apiVersion: v1
+kind: Service
+metadata:
+  name: sbom-agent-metrics
+  labels: { app: sbom-agent }
+spec:
+  selector: { app: sbom-agent }
+  ports:
+    - { name: metrics, port: 9108, targetPort: metrics, protocol: TCP }

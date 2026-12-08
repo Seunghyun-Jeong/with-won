@@ -1,0 +1,15 @@
+.list { width: 100%; border-collapse: collapse; }
+.list th, .list td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; }
+.list td.amount, .list th.amount { text-align: right; }
+.summary { display: flex; gap: 24px; flex-wrap: wrap; margin-bottom: 14px; }
+.choices { display: flex; gap: 20px; border: 0; padding: 0; margin: 0 0 14px; }
+.choices legend { font-weight: 700; margin-bottom: 7px; padding: 0; }
+.choices label { display: flex; align-items: center; gap: 6px; }
+.field { display: grid; gap: 7px; margin-top: 14px; font-weight: 700; }
+.field textarea { width: 100%; resize: vertical; border: 1px solid var(--line); border-radius: 8px; padding: 10px; font-weight: 400; }
+.count { font-weight: 400; text-align: right; }
+.confirmBox { margin-top: 14px; padding: 14px; border: 1px solid var(--line); border-radius: 8px; }
+.confirmBox p { margin: 0 0 8px; }
+.input { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+.error { color: #b92323; margin: 4px 0 0; }
+.note { margin-top: 10px; }

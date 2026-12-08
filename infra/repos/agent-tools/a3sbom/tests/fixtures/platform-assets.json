@@ -1,0 +1,8 @@
+{
+  "schema": "a3-asset-inventory/v1",
+  "assets": [
+    {"id": "istio", "name": "Istio", "version": "1.31.4", "ecosystem": "Go", "package": "istio.io/istio", "exposure": "internet", "owner": "infra", "update_via": "chart_versions.istio"},
+    {"id": "gitlab", "name": "GitLab", "version": "19.5.8", "ecosystem": null, "cpe": "cpe:2.3:a:gitlab:gitlab:19.5.8", "exposure": "internet", "owner": "infra"}
+  ],
+  "apps": {"owners": {"a3-dev-relief-backend": "backend"}}
+}

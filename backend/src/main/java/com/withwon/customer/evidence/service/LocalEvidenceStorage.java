@@ -1,6 +1,7 @@
 package com.withwon.customer.evidence.service;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Component;
@@ -14,9 +15,9 @@ import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
-import java.util.UUID;
 
 @Component
+@ConditionalOnProperty(name = "withwon.evidence.storage", havingValue = "local", matchIfMissing = true)
 public class LocalEvidenceStorage implements EvidenceStorage {
 
     private final Path root;
@@ -27,15 +28,15 @@ public class LocalEvidenceStorage implements EvidenceStorage {
     }
 
     @Override
-    public StoredEvidence store(MultipartFile file) {
-        String storageKey = UUID.randomUUID().toString();
+    public StoredEvidence store(Long incidentId, MultipartFile file) {
+        String storageKey = EvidenceStorage.newStorageKey(incidentId);
         Path target = root.resolve(storageKey).normalize();
         if (!target.startsWith(root)) {
             throw new IllegalStateException("Invalid evidence storage path.");
         }
 
         try {
-            Files.createDirectories(root);
+            Files.createDirectories(target.getParent());
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             long size;
             try (InputStream input = file.getInputStream()) {

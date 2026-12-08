@@ -17,7 +17,6 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HashSet;
 import java.util.List;
-import java.util.UUID;
 
 @Service
 public class CustomerIncidentIntakeService {
@@ -59,7 +58,8 @@ public class CustomerIncidentIntakeService {
 
         Customer customer = customerRepository.findById(customerId)
                 .orElseThrow(EntityNotFoundException::new);
-        Incident incident = new Incident(customer, "INC-" + UUID.randomUUID(), DRAFT_STATUS, null);
+        // 사건번호는 제출 때 매긴다(CustomerIncidentSubmitService).
+        Incident incident = new Incident(customer, DRAFT_STATUS, null);
         incident.setSubmitRequest(idempotencyKey, requestHash);
         Incident savedIncident = incidentRepository.save(incident);
 

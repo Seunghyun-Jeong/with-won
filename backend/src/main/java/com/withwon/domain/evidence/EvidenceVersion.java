@@ -1,5 +1,6 @@
 package com.withwon.domain.evidence;
 
+import com.withwon.domain.ai.ExtractionStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -54,6 +55,9 @@ public class EvidenceVersion {
     @Column(name = "masked_chunks", columnDefinition = "json")
     private String maskedChunks;
 
+    @Column(name = "customer_confirmation", columnDefinition = "json")
+    private String customerConfirmation;
+
     @Column(name = "extraction_error", length = 255)
     private String extractionError;
 
@@ -75,6 +79,25 @@ public class EvidenceVersion {
         this.sha256 = sha256;
         this.status = status;
         this.extractionStatus = extractionStatus;
+    }
+
+    /** 텍스트 추출 완료(직원-4). 원문 fragment와 마스킹된 fragment JSON을 저장하고 PENDING에서 DONE으로 바꾼다. */
+    public void completeExtraction(String extractedChunks, String maskedChunks) {
+        this.extractionStatus = ExtractionStatus.DONE.name();
+        this.extractedChunks = extractedChunks;
+        this.maskedChunks = maskedChunks;
+        this.extractionError = null;
+    }
+
+    /** 텍스트 추출 실패(직원-4). reason은 화면에 보일 이유이고 255자 안으로 자른다. */
+    public void failExtraction(String reason) {
+        this.extractionStatus = ExtractionStatus.FAILED.name();
+        this.extractionError = reason.length() > 255 ? reason.substring(0, 255) : reason;
+    }
+
+    /** 고객이 서류 내용을 확인한 결과(CustomerConfirmation JSON). 서류를 다시 올리면 새 버전이라 확인도 새로 받는다. */
+    public void confirmByCustomer(String customerConfirmation) {
+        this.customerConfirmation = customerConfirmation;
     }
 
     public Long getId() {
@@ -123,6 +146,10 @@ public class EvidenceVersion {
 
     public String getMaskedChunks() {
         return maskedChunks;
+    }
+
+    public String getCustomerConfirmation() {
+        return customerConfirmation;
     }
 
     public String getExtractionError() {

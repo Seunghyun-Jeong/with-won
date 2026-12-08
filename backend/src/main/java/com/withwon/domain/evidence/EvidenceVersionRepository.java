@@ -3,6 +3,7 @@ package com.withwon.domain.evidence;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.List;
+import java.util.Optional;
 
 public interface EvidenceVersionRepository extends JpaRepository<EvidenceVersion, Long> {
 
@@ -13,4 +14,10 @@ public interface EvidenceVersionRepository extends JpaRepository<EvidenceVersion
             java.util.Collection<Long> ids, Long incidentId, Long customerId);
 
     void deleteAllByEvidenceFile_Id(Long evidenceFileId);
+
+    List<EvidenceVersion> findAllByEvidenceFile_IdOrderByVersionNoDesc(Long evidenceFileId);
+
+    Optional<EvidenceVersion> findByIdAndEvidenceFile_Id(Long id, Long evidenceFileId);
+
+    Optional<EvidenceVersion> findByIdAndEvidenceFile_Incident_Id(Long id, Long incidentId);
 }

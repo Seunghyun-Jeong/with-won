@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Values.serviceAccount }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: llm-fetch-model
+data:
+  fetch_model.py: |
+{{ .Files.Get "files/fetch_model.py" | indent 4 }}

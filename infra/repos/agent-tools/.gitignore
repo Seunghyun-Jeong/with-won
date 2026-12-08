@@ -1,0 +1,14 @@
+# Python 실행·테스트 부산물
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+
+# 로컬 비밀값
+.env
+
+# Windows 에서 복사할 때 생기는 다운로드 표시 파일
+*:Zone.Identifier
+*Zone.Identifier

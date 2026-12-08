@@ -1,0 +1,82 @@
+{{- if .Values.authz.enabled }}
+# ---------------------------------------------------------------------------
+# 최소 권한 접근 정책 (ALLOW 정책이 붙은 파드는 목록에 없는 호출을 전부 거부)
+#   customer(고객 웹), employee(직원 웹), backend ← 입구 게이트웨이에서 온 요청만
+#   → 파드끼리 서로 직접 부를 수 없다 (클러스터 안에서 뚫려도 옆으로 못 번짐)
+#   신원은 IP 가 아니라 mTLS 인증서 안의 서비스계정(SPIFFE ID)으로 판단
+#   2026-12-06: frontend 1개 → customer·employee 2개, 업무용 relief-agent 정책 삭제
+# ---------------------------------------------------------------------------
+{{- range $app := list "relief-customer" "relief-employee" "relief-backend" }}
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: {{ trimPrefix "relief-" $app }}-from-gateway
+  namespace: {{ $.Values.appNamespace }}
+spec:
+  selector:
+    matchLabels:
+      app: {{ $app }}
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/{{ $.Values.appNamespace }}/sa/relief-gateway-istio
+{{- end }}
+{{- end }}
+{{- if and .Values.authz.enabled .Values.channelHost }}
+---
+# ---------------------------------------------------------------------------
+# 채널계 도메인으로 직원 API·API 문서 접근 → 입구 게이트웨이에서 403 (2026-12-06)
+#   HTTPRoute 에서도 이 경로는 채널 도메인에 연결하지 않지만(이중 차단),
+#   여기서 명시적으로 거부해 "정책으로 막았다"가 응답(403 RBAC: access denied)과 로그에 남게 한다
+# ---------------------------------------------------------------------------
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: channel-deny-employee-api
+  namespace: {{ .Values.appNamespace }}
+spec:
+  targetRefs:
+    - kind: Gateway
+      group: gateway.networking.k8s.io
+      name: relief-gateway
+  action: DENY
+  rules:
+    - to:
+        - operation:
+            hosts:
+              - {{ .Values.channelHost | quote }}
+              - {{ printf "%s:*" .Values.channelHost | quote }}
+            paths:
+              - /api/v1/employee*
+              - /api/v1/auth/employee*
+              - /swagger-ui*
+              - /v3/api-docs*
+{{- end }}
+{{- if .Values.authz.enabled }}
+---
+# ---------------------------------------------------------------------------
+# Spring Boot Actuator 외부 차단 (2026-12-06) — 두 도메인 모두
+#   health probe 는 kubelet 이 파드에 직접 붙으므로 게이트웨이를 거치지 않는다.
+#   /actuator/env·heapdump 등이 실수로 열려도 외부에서는 403
+# ---------------------------------------------------------------------------
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: gateway-deny-actuator
+  namespace: {{ .Values.appNamespace }}
+spec:
+  targetRefs:
+    - kind: Gateway
+      group: gateway.networking.k8s.io
+      name: relief-gateway
+  action: DENY
+  rules:
+    - to:
+        - operation:
+            paths:
+              - /actuator
+              - /actuator/*
+{{- end }}

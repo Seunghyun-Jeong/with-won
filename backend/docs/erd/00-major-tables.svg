@@ -1,0 +1,550 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1980" height="1114" viewBox="0 0 1980 1114">
+<defs>
+    <pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse"><path d="M 36 0 L 0 0 0 36" fill="none" stroke="#DFE5EA" stroke-width="1"/></pattern>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#1F3349" flood-opacity="0.18"/></filter>
+    <style>
+      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; }
+      .title { font-size: 29px; font-weight: 760; fill: #172235; }
+      .subtitle { font-size: 14px; fill: #667085; }
+      .table-title { font-size: 16px; font-weight: 750; fill: #16324A; }
+      .column { font-size: 12px; fill: #27364A; }
+      .type { font-size: 11px; fill: #7A8798; }
+      .relation-label { font-size: 10px; fill: #526273; font-weight: 600; }
+    </style>
+  </defs>
+<rect width="100%" height="100%" fill="#FAFBFC"/>
+<rect width="100%" height="100%" fill="url(#grid)"/>
+<rect x="24" y="22" width="1932" height="72" fill="#FFFFFF" stroke="#172235" stroke-width="3"/>
+<text class="title" x="990" y="55" text-anchor="middle">With-Won Major Tables ERD</text>
+<text class="subtitle" x="990" y="78" text-anchor="middle">사건 접수·AI 분석부터 심사·환급·자율배상까지의 핵심 데이터 모델 · Flyway V1–V13</text>
+<path d="M 360 527.75 H 388 V 204 H 360" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linejoin="round"/>
+<path d="M 360 527.75 H 388 V 204 H 360" fill="none" stroke="#526273" stroke-width="1.45" stroke-linejoin="round"/>
+<line x1="365" y1="519.75" x2="365" y2="535.75" stroke="#526273" stroke-width="1.7"/>
+<line x1="372" y1="519.75" x2="372" y2="535.75" stroke="#526273" stroke-width="1.7"/>
+<path d="M 378 204 L 365 196 M 378 204 L 365 204 M 378 204 L 365 212" fill="none" stroke="#526273" stroke-width="1.7" stroke-linecap="round"/>
+<circle cx="386" cy="204" r="4.2" fill="#FFFFFF" stroke="#526273" stroke-width="1.6"/>
+<path d="M 360 555.5 H 405 V 534 H 450" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linejoin="round"/>
+<path d="M 360 555.5 H 405 V 534 H 450" fill="none" stroke="#526273" stroke-width="1.45" stroke-linejoin="round"/>
+<line x1="365" y1="547.5" x2="365" y2="563.5" stroke="#526273" stroke-width="1.7"/>
+<line x1="372" y1="547.5" x2="372" y2="563.5" stroke="#526273" stroke-width="1.7"/>
+<path d="M 432 534 L 445 526 M 432 534 L 445 534 M 432 534 L 445 542" fill="none" stroke="#526273" stroke-width="1.7" stroke-linecap="round"/>
+<circle cx="424" cy="534" r="4.2" fill="#FFFFFF" stroke="#526273" stroke-width="1.6"/>
+<path d="M 750 517 H 800 V 534 H 840" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linejoin="round"/>
+<path d="M 750 517 H 800 V 534 H 840" fill="none" stroke="#526273" stroke-width="1.45" stroke-linejoin="round"/>
+<line x1="755" y1="509" x2="755" y2="525" stroke="#526273" stroke-width="1.7"/>
+<line x1="762" y1="509" x2="762" y2="525" stroke="#526273" stroke-width="1.7"/>
+<path d="M 822 534 L 835 526 M 822 534 L 835 534 M 822 534 L 835 542" fill="none" stroke="#526273" stroke-width="1.7" stroke-linecap="round"/>
+<circle cx="814" cy="534" r="4.2" fill="#FFFFFF" stroke="#526273" stroke-width="1.6"/>
+<path d="M 1140 537 H 1158 V 421 H 1597 V 534 H 1620" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linejoin="round"/>
+<path d="M 1140 537 H 1158 V 421 H 1597 V 534 H 1620" fill="none" stroke="#526273" stroke-width="1.45" stroke-linejoin="round"/>
+<line x1="1145" y1="529" x2="1145" y2="545" stroke="#526273" stroke-width="1.7"/>
+<line x1="1152" y1="529" x2="1152" y2="545" stroke="#526273" stroke-width="1.7"/>
+<path d="M 1602 534 L 1615 526 M 1602 534 L 1615 534 M 1602 534 L 1615 542" fill="none" stroke="#526273" stroke-width="1.7" stroke-linecap="round"/>
+<circle cx="1594" cy="534" r="4.2" fill="#FFFFFF" stroke="#526273" stroke-width="1.6"/>
+<path d="M 360 207 H 383 V 437 H 1592 V 634 H 1620" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linejoin="round"/>
+<path d="M 360 207 H 383 V 437 H 1592 V 634 H 1620" fill="none" stroke="#526273" stroke-width="1.45" stroke-linejoin="round"/>
+<line x1="365" y1="199" x2="365" y2="215" stroke="#526273" stroke-width="1.7"/>
+<line x1="372" y1="199" x2="372" y2="215" stroke="#526273" stroke-width="1.7"/>
+<path d="M 1602 634 L 1615 626 M 1602 634 L 1615 634 M 1602 634 L 1615 642" fill="none" stroke="#526273" stroke-width="1.7" stroke-linecap="round"/>
+<circle cx="1594" cy="634" r="4.2" fill="#FFFFFF" stroke="#526273" stroke-width="1.6"/>
+<path d="M 360 244 H 410 V 204 H 450" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linejoin="round"/>
+<path d="M 360 244 H 410 V 204 H 450" fill="none" stroke="#526273" stroke-width="1.45" stroke-linejoin="round"/>
+<line x1="365" y1="236" x2="365" y2="252" stroke="#526273" stroke-width="1.7"/>
+<line x1="372" y1="236" x2="372" y2="252" stroke="#526273" stroke-width="1.7"/>
+<path d="M 432 204 L 445 196 M 432 204 L 445 204 M 432 204 L 445 212" fill="none" stroke="#526273" stroke-width="1.7" stroke-linecap="round"/>
+<circle cx="424" cy="204" r="4.2" fill="#FFFFFF" stroke="#526273" stroke-width="1.6"/>
+<path d="M 1620 605.5 H 1602 V 427 H 773 V 229 H 750" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linejoin="round"/>
+<path d="M 1620 605.5 H 1602 V 427 H 773 V 229 H 750" fill="none" stroke="#526273" stroke-width="1.45" stroke-linejoin="round"/>
+<line x1="1615" y1="597.5" x2="1615" y2="613.5" stroke="#526273" stroke-width="1.7"/>
+<line x1="1608" y1="597.5" x2="1608" y2="613.5" stroke="#526273" stroke-width="1.7"/>
+<line x1="755" y1="221" x2="755" y2="237" stroke="#526273" stroke-width="1.7"/>
+<circle cx="765" cy="229" r="4.2" fill="#FFFFFF" stroke="#526273" stroke-width="1.6"/>
+<path d="M 750 534 H 773 V 422 H 812 V 204 H 840" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linejoin="round"/>
+<path d="M 750 534 H 773 V 422 H 812 V 204 H 840" fill="none" stroke="#526273" stroke-width="1.45" stroke-linejoin="round"/>
+<line x1="755" y1="526" x2="755" y2="542" stroke="#526273" stroke-width="1.7"/>
+<line x1="762" y1="526" x2="762" y2="542" stroke="#526273" stroke-width="1.7"/>
+<path d="M 822 204 L 835 196 M 822 204 L 835 204 M 822 204 L 835 212" fill="none" stroke="#526273" stroke-width="1.7" stroke-linecap="round"/>
+<circle cx="814" cy="204" r="4.2" fill="#FFFFFF" stroke="#526273" stroke-width="1.6"/>
+<path d="M 750 250.5 H 800 V 229 H 840" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linejoin="round"/>
+<path d="M 750 250.5 H 800 V 229 H 840" fill="none" stroke="#526273" stroke-width="1.45" stroke-linejoin="round"/>
+<line x1="755" y1="242.5" x2="755" y2="258.5" stroke="#526273" stroke-width="1.7"/>
+<line x1="762" y1="242.5" x2="762" y2="258.5" stroke="#526273" stroke-width="1.7"/>
+<path d="M 822 229 L 835 221 M 822 229 L 835 229 M 822 229 L 835 237" fill="none" stroke="#526273" stroke-width="1.7" stroke-linecap="round"/>
+<circle cx="814" cy="229" r="4.2" fill="#FFFFFF" stroke="#526273" stroke-width="1.6"/>
+<path d="M 750 551 H 787 V 864 H 750" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linejoin="round"/>
+<path d="M 750 551 H 787 V 864 H 750" fill="none" stroke="#526273" stroke-width="1.45" stroke-linejoin="round"/>
+<line x1="755" y1="543" x2="755" y2="559" stroke="#526273" stroke-width="1.7"/>
+<line x1="762" y1="543" x2="762" y2="559" stroke="#526273" stroke-width="1.7"/>
+<path d="M 768 864 L 755 856 M 768 864 L 755 864 M 768 864 L 755 872" fill="none" stroke="#526273" stroke-width="1.7" stroke-linecap="round"/>
+<circle cx="776" cy="864" r="4.2" fill="#FFFFFF" stroke="#526273" stroke-width="1.6"/>
+<path d="M 750 898 H 795 V 864 H 840" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linejoin="round"/>
+<path d="M 750 898 H 795 V 864 H 840" fill="none" stroke="#526273" stroke-width="1.45" stroke-linejoin="round"/>
+<line x1="755" y1="890" x2="755" y2="906" stroke="#526273" stroke-width="1.7"/>
+<line x1="762" y1="890" x2="762" y2="906" stroke="#526273" stroke-width="1.7"/>
+<path d="M 822 864 L 835 856 M 822 864 L 835 864 M 822 864 L 835 872" fill="none" stroke="#526273" stroke-width="1.7" stroke-linecap="round"/>
+<circle cx="814" cy="864" r="4.2" fill="#FFFFFF" stroke="#526273" stroke-width="1.6"/>
+<path d="M 750 568 H 778 V 752 H 1212 V 864 H 1230" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linejoin="round"/>
+<path d="M 750 568 H 778 V 752 H 1212 V 864 H 1230" fill="none" stroke="#526273" stroke-width="1.45" stroke-linejoin="round"/>
+<line x1="755" y1="560" x2="755" y2="576" stroke="#526273" stroke-width="1.7"/>
+<line x1="762" y1="560" x2="762" y2="576" stroke="#526273" stroke-width="1.7"/>
+<path d="M 1212 864 L 1225 856 M 1212 864 L 1225 864 M 1212 864 L 1225 872" fill="none" stroke="#526273" stroke-width="1.7" stroke-linecap="round"/>
+<circle cx="1204" cy="864" r="4.2" fill="#FFFFFF" stroke="#526273" stroke-width="1.6"/>
+<path d="M 360 583.25 H 378 V 767 H 1207 V 901.5 H 1230" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linejoin="round"/>
+<path d="M 360 583.25 H 378 V 767 H 1207 V 901.5 H 1230" fill="none" stroke="#526273" stroke-width="1.45" stroke-linejoin="round"/>
+<line x1="365" y1="575.25" x2="365" y2="591.25" stroke="#526273" stroke-width="1.7"/>
+<line x1="372" y1="575.25" x2="372" y2="591.25" stroke="#526273" stroke-width="1.7"/>
+<path d="M 1212 901.5 L 1225 893.5 M 1212 901.5 L 1225 901.5 M 1212 901.5 L 1225 909.5" fill="none" stroke="#526273" stroke-width="1.7" stroke-linecap="round"/>
+<circle cx="1204" cy="901.5" r="4.2" fill="#FFFFFF" stroke="#526273" stroke-width="1.6"/>
+<path d="M 750 585 H 773 V 762 H 1592 V 864 H 1620" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linejoin="round"/>
+<path d="M 750 585 H 773 V 762 H 1592 V 864 H 1620" fill="none" stroke="#526273" stroke-width="1.45" stroke-linejoin="round"/>
+<line x1="755" y1="577" x2="755" y2="593" stroke="#526273" stroke-width="1.7"/>
+<line x1="762" y1="577" x2="762" y2="593" stroke="#526273" stroke-width="1.7"/>
+<path d="M 1602 864 L 1615 856 M 1602 864 L 1615 864 M 1602 864 L 1615 872" fill="none" stroke="#526273" stroke-width="1.7" stroke-linecap="round"/>
+<circle cx="1594" cy="864" r="4.2" fill="#FFFFFF" stroke="#526273" stroke-width="1.6"/>
+<path d="M 1530 910.5 H 1580 V 889 H 1620" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linejoin="round"/>
+<path d="M 1530 910.5 H 1580 V 889 H 1620" fill="none" stroke="#526273" stroke-width="1.45" stroke-linejoin="round"/>
+<line x1="1535" y1="902.5" x2="1535" y2="918.5" stroke="#526273" stroke-width="1.7"/>
+<line x1="1542" y1="902.5" x2="1542" y2="918.5" stroke="#526273" stroke-width="1.7"/>
+<line x1="1615" y1="881" x2="1615" y2="897" stroke="#526273" stroke-width="1.7"/>
+<circle cx="1605" cy="889" r="4.2" fill="#FFFFFF" stroke="#526273" stroke-width="1.6"/>
+<path d="M 750 602 H 768 V 422 H 1597 V 204 H 1620" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linejoin="round"/>
+<path d="M 750 602 H 768 V 422 H 1597 V 204 H 1620" fill="none" stroke="#526273" stroke-width="1.45" stroke-linejoin="round"/>
+<line x1="755" y1="594" x2="755" y2="610" stroke="#526273" stroke-width="1.7"/>
+<line x1="762" y1="594" x2="762" y2="610" stroke="#526273" stroke-width="1.7"/>
+<path d="M 1602 204 L 1615 196 M 1602 204 L 1615 204 M 1602 204 L 1615 212" fill="none" stroke="#526273" stroke-width="1.7" stroke-linecap="round"/>
+<circle cx="1594" cy="204" r="4.2" fill="#FFFFFF" stroke="#526273" stroke-width="1.6"/>
+<path d="M 1920 898 H 1948 V 229 H 1920" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linejoin="round"/>
+<path d="M 1920 898 H 1948 V 229 H 1920" fill="none" stroke="#526273" stroke-width="1.45" stroke-linejoin="round"/>
+<line x1="1925" y1="890" x2="1925" y2="906" stroke="#526273" stroke-width="1.7"/>
+<line x1="1932" y1="890" x2="1932" y2="906" stroke="#526273" stroke-width="1.7"/>
+<path d="M 1938 229 L 1925 221 M 1938 229 L 1925 229 M 1938 229 L 1925 237" fill="none" stroke="#526273" stroke-width="1.7" stroke-linecap="round"/>
+<circle cx="1946" cy="229" r="4.2" fill="#FFFFFF" stroke="#526273" stroke-width="1.6"/>
+<path d="M 750 619 H 778 V 431 H 1212 V 534 H 1230" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linejoin="round"/>
+<path d="M 750 619 H 778 V 431 H 1212 V 534 H 1230" fill="none" stroke="#526273" stroke-width="1.45" stroke-linejoin="round"/>
+<line x1="755" y1="611" x2="755" y2="627" stroke="#526273" stroke-width="1.7"/>
+<line x1="762" y1="611" x2="762" y2="627" stroke="#526273" stroke-width="1.7"/>
+<path d="M 1212 534 L 1225 526 M 1212 534 L 1225 534 M 1212 534 L 1225 542" fill="none" stroke="#526273" stroke-width="1.7" stroke-linecap="round"/>
+<circle cx="1204" cy="534" r="4.2" fill="#FFFFFF" stroke="#526273" stroke-width="1.6"/>
+<path d="M 1140 574 H 1180 V 559 H 1230" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linejoin="round"/>
+<path d="M 1140 574 H 1180 V 559 H 1230" fill="none" stroke="#526273" stroke-width="1.45" stroke-linejoin="round"/>
+<line x1="1145" y1="566" x2="1145" y2="582" stroke="#526273" stroke-width="1.7"/>
+<line x1="1152" y1="566" x2="1152" y2="582" stroke="#526273" stroke-width="1.7"/>
+<path d="M 1212 559 L 1225 551 M 1212 559 L 1225 559 M 1212 559 L 1225 567" fill="none" stroke="#526273" stroke-width="1.7" stroke-linecap="round"/>
+<circle cx="1204" cy="559" r="4.2" fill="#FFFFFF" stroke="#526273" stroke-width="1.6"/>
+<g filter="url(#shadow)">
+<rect x="60" y="120" width="300" height="193" rx="5" fill="#FFFFFF" stroke="#8294A5" stroke-width="1.5"/>
+<path d="M 65 120 H 355 Q 360 120 360 125 V 162 H 60 V 125 Q 60 120 65 120" fill="#92BED8"/>
+<rect x="72" y="131" width="18" height="19" rx="2" fill="#EAF3FA" stroke="#4F86B2"/>
+<line x1="77" y1="131" x2="77" y2="150" stroke="#82A9C7"/><line x1="84" y1="131" x2="84" y2="150" stroke="#82A9C7"/>
+<text class="table-title" x="99" y="147">accounts</text>
+<circle cx="78" cy="179" r="5" fill="#F2B705"/>
+<rect x="77" y="183" width="2" height="6" fill="#F2B705"/>
+<text class="column" x="91" y="182">id</text>
+<text class="type" x="346" y="182" text-anchor="end">BIGINT</text>
+<circle cx="78" cy="204" r="5" fill="#D05252"/>
+<rect x="77" y="208" width="2" height="6" fill="#D05252"/>
+<text class="column" x="91" y="207">customer_id</text>
+<text class="type" x="346" y="207" text-anchor="end">BIGINT</text>
+<rect x="74" y="225" width="9" height="9" rx="2" transform="rotate(45 78.5 229.5)" fill="#7B61A8" opacity="0.8"/>
+<text class="column" x="91" y="232">account_number</text>
+<text class="type" x="346" y="232" text-anchor="end">VARCHAR</text>
+<rect x="74" y="250" width="9" height="9" rx="2" transform="rotate(45 78.5 254.5)" fill="#3CB7C5" opacity="0.8"/>
+<text class="column" x="91" y="257">balance</text>
+<text class="type" x="346" y="257" text-anchor="end">DECIMAL</text>
+<rect x="74" y="275" width="9" height="9" rx="2" transform="rotate(45 78.5 279.5)" fill="#3CB7C5" opacity="0.8"/>
+<text class="column" x="91" y="282">active</text>
+<text class="type" x="346" y="282" text-anchor="end">BOOLEAN</text>
+<rect x="60" y="291" width="300" height="22" rx="4" fill="#D7DDE3"/>
+<text x="74" y="306" font-family="Arial" font-size="10" fill="#718096">Indexes</text>
+</g>
+<g filter="url(#shadow)">
+<rect x="450" y="120" width="300" height="243" rx="5" fill="#FFFFFF" stroke="#8294A5" stroke-width="1.5"/>
+<path d="M 455 120 H 745 Q 750 120 750 125 V 162 H 450 V 125 Q 450 120 455 120" fill="#92BED8"/>
+<rect x="462" y="131" width="18" height="19" rx="2" fill="#EAF3FA" stroke="#4F86B2"/>
+<line x1="467" y1="131" x2="467" y2="150" stroke="#82A9C7"/><line x1="474" y1="131" x2="474" y2="150" stroke="#82A9C7"/>
+<text class="table-title" x="489" y="147">transactions</text>
+<circle cx="468" cy="179" r="5" fill="#F2B705"/>
+<rect x="467" y="183" width="2" height="6" fill="#F2B705"/>
+<text class="column" x="481" y="182">id</text>
+<text class="type" x="736" y="182" text-anchor="end">BIGINT</text>
+<circle cx="468" cy="204" r="5" fill="#D05252"/>
+<rect x="467" y="208" width="2" height="6" fill="#D05252"/>
+<text class="column" x="481" y="207">account_id</text>
+<text class="type" x="736" y="207" text-anchor="end">BIGINT</text>
+<circle cx="468" cy="229" r="5" fill="#D05252"/>
+<rect x="467" y="233" width="2" height="6" fill="#D05252"/>
+<text class="column" x="481" y="232">decision_id</text>
+<text class="type" x="736" y="232" text-anchor="end">BIGINT</text>
+<circle cx="468" cy="254" r="5" fill="#D05252"/>
+<rect x="467" y="258" width="2" height="6" fill="#D05252"/>
+<text class="column" x="481" y="257">reversal_of_id</text>
+<text class="type" x="736" y="257" text-anchor="end">BIGINT</text>
+<rect x="464" y="275" width="9" height="9" rx="2" transform="rotate(45 468.5 279.5)" fill="#3CB7C5" opacity="0.8"/>
+<text class="column" x="481" y="282">direction</text>
+<text class="type" x="736" y="282" text-anchor="end">VARCHAR</text>
+<rect x="464" y="300" width="9" height="9" rx="2" transform="rotate(45 468.5 304.5)" fill="#3CB7C5" opacity="0.8"/>
+<text class="column" x="481" y="307">amount</text>
+<text class="type" x="736" y="307" text-anchor="end">DECIMAL</text>
+<rect x="464" y="325" width="9" height="9" rx="2" transform="rotate(45 468.5 329.5)" fill="#3CB7C5" opacity="0.8"/>
+<text class="column" x="481" y="332">occurred_at</text>
+<text class="type" x="736" y="332" text-anchor="end">DATETIME</text>
+<rect x="450" y="341" width="300" height="22" rx="4" fill="#D7DDE3"/>
+<text x="464" y="356" font-family="Arial" font-size="10" fill="#718096">Indexes</text>
+</g>
+<g filter="url(#shadow)">
+<rect x="840" y="120" width="300" height="243" rx="5" fill="#FFFFFF" stroke="#8294A5" stroke-width="1.5"/>
+<path d="M 845 120 H 1135 Q 1140 120 1140 125 V 162 H 840 V 125 Q 840 120 845 120" fill="#92BED8"/>
+<rect x="852" y="131" width="18" height="19" rx="2" fill="#EAF3FA" stroke="#4F86B2"/>
+<line x1="857" y1="131" x2="857" y2="150" stroke="#82A9C7"/><line x1="864" y1="131" x2="864" y2="150" stroke="#82A9C7"/>
+<text class="table-title" x="879" y="147">incident_transactions</text>
+<circle cx="858" cy="179" r="5" fill="#F2B705"/>
+<rect x="857" y="183" width="2" height="6" fill="#F2B705"/>
+<text class="column" x="871" y="182">id</text>
+<text class="type" x="1126" y="182" text-anchor="end">BIGINT</text>
+<circle cx="858" cy="204" r="5" fill="#D05252"/>
+<rect x="857" y="208" width="2" height="6" fill="#D05252"/>
+<text class="column" x="871" y="207">incident_id</text>
+<text class="type" x="1126" y="207" text-anchor="end">BIGINT</text>
+<circle cx="858" cy="229" r="5" fill="#D05252"/>
+<rect x="857" y="233" width="2" height="6" fill="#D05252"/>
+<text class="column" x="871" y="232">transaction_id</text>
+<text class="type" x="1126" y="232" text-anchor="end">BIGINT</text>
+<circle cx="858" cy="254" r="5" fill="#D05252"/>
+<rect x="857" y="258" width="2" height="6" fill="#D05252"/>
+<text class="column" x="871" y="257">reviewed_by</text>
+<text class="type" x="1126" y="257" text-anchor="end">BIGINT</text>
+<rect x="854" y="275" width="9" height="9" rx="2" transform="rotate(45 858.5 279.5)" fill="#3CB7C5" opacity="0.8"/>
+<text class="column" x="871" y="282">refund_target</text>
+<text class="type" x="1126" y="282" text-anchor="end">BOOLEAN</text>
+<rect x="854" y="300" width="9" height="9" rx="2" transform="rotate(45 858.5 304.5)" fill="#3CB7C5" opacity="0.8"/>
+<text class="column" x="871" y="307">compensation_target</text>
+<text class="type" x="1126" y="307" text-anchor="end">BOOLEAN</text>
+<rect x="854" y="325" width="9" height="9" rx="2" transform="rotate(45 858.5 329.5)" fill="#3CB7C5" opacity="0.8"/>
+<text class="column" x="871" y="332">review_status</text>
+<text class="type" x="1126" y="332" text-anchor="end">VARCHAR</text>
+<rect x="840" y="341" width="300" height="22" rx="4" fill="#D7DDE3"/>
+<text x="854" y="356" font-family="Arial" font-size="10" fill="#718096">Indexes</text>
+</g>
+<g filter="url(#shadow)">
+<rect x="1620" y="120" width="300" height="243" rx="5" fill="#FFFFFF" stroke="#8294A5" stroke-width="1.5"/>
+<path d="M 1625 120 H 1915 Q 1920 120 1920 125 V 162 H 1620 V 125 Q 1620 120 1625 120" fill="#92BED8"/>
+<rect x="1632" y="131" width="18" height="19" rx="2" fill="#EAF3FA" stroke="#4F86B2"/>
+<line x1="1637" y1="131" x2="1637" y2="150" stroke="#82A9C7"/><line x1="1644" y1="131" x2="1644" y2="150" stroke="#82A9C7"/>
+<text class="table-title" x="1659" y="147">timeline_events</text>
+<circle cx="1638" cy="179" r="5" fill="#F2B705"/>
+<rect x="1637" y="183" width="2" height="6" fill="#F2B705"/>
+<text class="column" x="1651" y="182">id</text>
+<text class="type" x="1906" y="182" text-anchor="end">BIGINT</text>
+<circle cx="1638" cy="204" r="5" fill="#D05252"/>
+<rect x="1637" y="208" width="2" height="6" fill="#D05252"/>
+<text class="column" x="1651" y="207">incident_id</text>
+<text class="type" x="1906" y="207" text-anchor="end">BIGINT</text>
+<circle cx="1638" cy="229" r="5" fill="#D05252"/>
+<rect x="1637" y="233" width="2" height="6" fill="#D05252"/>
+<text class="column" x="1651" y="232">analysis_version_id</text>
+<text class="type" x="1906" y="232" text-anchor="end">BIGINT</text>
+<circle cx="1638" cy="254" r="5" fill="#D05252"/>
+<rect x="1637" y="258" width="2" height="6" fill="#D05252"/>
+<text class="column" x="1651" y="257">bank_event_id</text>
+<text class="type" x="1906" y="257" text-anchor="end">BIGINT</text>
+<circle cx="1638" cy="279" r="5" fill="#D05252"/>
+<rect x="1637" y="283" width="2" height="6" fill="#D05252"/>
+<text class="column" x="1651" y="282">previous_event_id</text>
+<text class="type" x="1906" y="282" text-anchor="end">BIGINT</text>
+<circle cx="1638" cy="304" r="5" fill="#D05252"/>
+<rect x="1637" y="308" width="2" height="6" fill="#D05252"/>
+<text class="column" x="1651" y="307">edited_by</text>
+<text class="type" x="1906" y="307" text-anchor="end">BIGINT</text>
+<rect x="1634" y="325" width="9" height="9" rx="2" transform="rotate(45 1638.5 329.5)" fill="#3CB7C5" opacity="0.8"/>
+<text class="column" x="1651" y="332">occurred_at</text>
+<text class="type" x="1906" y="332" text-anchor="end">DATETIME</text>
+<rect x="1620" y="341" width="300" height="22" rx="4" fill="#D7DDE3"/>
+<text x="1634" y="356" font-family="Arial" font-size="10" fill="#718096">Indexes</text>
+</g>
+<g filter="url(#shadow)">
+<rect x="60" y="450" width="300" height="193" rx="5" fill="#FFFFFF" stroke="#8294A5" stroke-width="1.5"/>
+<path d="M 65 450 H 355 Q 360 450 360 455 V 492 H 60 V 455 Q 60 450 65 450" fill="#92BED8"/>
+<rect x="72" y="461" width="18" height="19" rx="2" fill="#EAF3FA" stroke="#4F86B2"/>
+<line x1="77" y1="461" x2="77" y2="480" stroke="#82A9C7"/><line x1="84" y1="461" x2="84" y2="480" stroke="#82A9C7"/>
+<text class="table-title" x="99" y="477">customers</text>
+<circle cx="78" cy="509" r="5" fill="#F2B705"/>
+<rect x="77" y="513" width="2" height="6" fill="#F2B705"/>
+<text class="column" x="91" y="512">id</text>
+<text class="type" x="346" y="512" text-anchor="end">BIGINT</text>
+<rect x="74" y="530" width="9" height="9" rx="2" transform="rotate(45 78.5 534.5)" fill="#7B61A8" opacity="0.8"/>
+<text class="column" x="91" y="537">bank_customer_key</text>
+<text class="type" x="346" y="537" text-anchor="end">VARCHAR</text>
+<rect x="74" y="555" width="9" height="9" rx="2" transform="rotate(45 78.5 559.5)" fill="#7B61A8" opacity="0.8"/>
+<text class="column" x="91" y="562">login_id</text>
+<text class="type" x="346" y="562" text-anchor="end">VARCHAR</text>
+<rect x="74" y="580" width="9" height="9" rx="2" transform="rotate(45 78.5 584.5)" fill="#3CB7C5" opacity="0.8"/>
+<text class="column" x="91" y="587">name</text>
+<text class="type" x="346" y="587" text-anchor="end">VARCHAR</text>
+<rect x="74" y="605" width="9" height="9" rx="2" transform="rotate(45 78.5 609.5)" fill="#3CB7C5" opacity="0.8"/>
+<text class="column" x="91" y="612">active</text>
+<text class="type" x="346" y="612" text-anchor="end">BOOLEAN</text>
+<rect x="60" y="621" width="300" height="22" rx="4" fill="#D7DDE3"/>
+<text x="74" y="636" font-family="Arial" font-size="10" fill="#718096">Indexes</text>
+</g>
+<g filter="url(#shadow)">
+<rect x="450" y="450" width="300" height="218" rx="5" fill="#FFFFFF" stroke="#8294A5" stroke-width="1.5"/>
+<path d="M 455 450 H 745 Q 750 450 750 455 V 492 H 450 V 455 Q 450 450 455 450" fill="#92BED8"/>
+<rect x="462" y="461" width="18" height="19" rx="2" fill="#EAF3FA" stroke="#4F86B2"/>
+<line x1="467" y1="461" x2="467" y2="480" stroke="#82A9C7"/><line x1="474" y1="461" x2="474" y2="480" stroke="#82A9C7"/>
+<text class="table-title" x="489" y="477">incidents</text>
+<circle cx="468" cy="509" r="5" fill="#F2B705"/>
+<rect x="467" y="513" width="2" height="6" fill="#F2B705"/>
+<text class="column" x="481" y="512">id</text>
+<text class="type" x="736" y="512" text-anchor="end">BIGINT</text>
+<circle cx="468" cy="534" r="5" fill="#D05252"/>
+<rect x="467" y="538" width="2" height="6" fill="#D05252"/>
+<text class="column" x="481" y="537">customer_id</text>
+<text class="type" x="736" y="537" text-anchor="end">BIGINT</text>
+<circle cx="468" cy="559" r="5" fill="#D05252"/>
+<rect x="467" y="563" width="2" height="6" fill="#D05252"/>
+<text class="column" x="481" y="562">assigned_employee_id</text>
+<text class="type" x="736" y="562" text-anchor="end">BIGINT</text>
+<rect x="464" y="580" width="9" height="9" rx="2" transform="rotate(45 468.5 584.5)" fill="#7B61A8" opacity="0.8"/>
+<text class="column" x="481" y="587">incident_number</text>
+<text class="type" x="736" y="587" text-anchor="end">VARCHAR</text>
+<rect x="464" y="605" width="9" height="9" rx="2" transform="rotate(45 468.5 609.5)" fill="#3CB7C5" opacity="0.8"/>
+<text class="column" x="481" y="612">status</text>
+<text class="type" x="736" y="612" text-anchor="end">VARCHAR</text>
+<rect x="464" y="630" width="9" height="9" rx="2" transform="rotate(45 468.5 634.5)" fill="#3CB7C5" opacity="0.8"/>
+<text class="column" x="481" y="637">version</text>
+<text class="type" x="736" y="637" text-anchor="end">BIGINT</text>
+<rect x="450" y="646" width="300" height="22" rx="4" fill="#D7DDE3"/>
+<text x="464" y="661" font-family="Arial" font-size="10" fill="#718096">Indexes</text>
+</g>
+<g filter="url(#shadow)">
+<rect x="840" y="450" width="300" height="193" rx="5" fill="#FFFFFF" stroke="#8294A5" stroke-width="1.5"/>
+<path d="M 845 450 H 1135 Q 1140 450 1140 455 V 492 H 840 V 455 Q 840 450 845 450" fill="#92BED8"/>
+<rect x="852" y="461" width="18" height="19" rx="2" fill="#EAF3FA" stroke="#4F86B2"/>
+<line x1="857" y1="461" x2="857" y2="480" stroke="#82A9C7"/><line x1="864" y1="461" x2="864" y2="480" stroke="#82A9C7"/>
+<text class="table-title" x="879" y="477">applications</text>
+<circle cx="858" cy="509" r="5" fill="#F2B705"/>
+<rect x="857" y="513" width="2" height="6" fill="#F2B705"/>
+<text class="column" x="871" y="512">id</text>
+<text class="type" x="1126" y="512" text-anchor="end">BIGINT</text>
+<circle cx="858" cy="534" r="5" fill="#D05252"/>
+<rect x="857" y="538" width="2" height="6" fill="#D05252"/>
+<text class="column" x="871" y="537">incident_id</text>
+<text class="type" x="1126" y="537" text-anchor="end">BIGINT</text>
+<rect x="854" y="555" width="9" height="9" rx="2" transform="rotate(45 858.5 559.5)" fill="#7B61A8" opacity="0.8"/>
+<text class="column" x="871" y="562">application_type</text>
+<text class="type" x="1126" y="562" text-anchor="end">VARCHAR</text>
+<rect x="854" y="580" width="9" height="9" rx="2" transform="rotate(45 858.5 584.5)" fill="#3CB7C5" opacity="0.8"/>
+<text class="column" x="871" y="587">status</text>
+<text class="type" x="1126" y="587" text-anchor="end">VARCHAR</text>
+<rect x="854" y="605" width="9" height="9" rx="2" transform="rotate(45 858.5 609.5)" fill="#3CB7C5" opacity="0.8"/>
+<text class="column" x="871" y="612">version</text>
+<text class="type" x="1126" y="612" text-anchor="end">BIGINT</text>
+<rect x="840" y="621" width="300" height="22" rx="4" fill="#D7DDE3"/>
+<text x="854" y="636" font-family="Arial" font-size="10" fill="#718096">Indexes</text>
+</g>
+<g filter="url(#shadow)">
+<rect x="1230" y="450" width="300" height="268" rx="5" fill="#FFFFFF" stroke="#8294A5" stroke-width="1.5"/>
+<path d="M 1235 450 H 1525 Q 1530 450 1530 455 V 492 H 1230 V 455 Q 1230 450 1235 450" fill="#92BED8"/>
+<rect x="1242" y="461" width="18" height="19" rx="2" fill="#EAF3FA" stroke="#4F86B2"/>
+<line x1="1247" y1="461" x2="1247" y2="480" stroke="#82A9C7"/><line x1="1254" y1="461" x2="1254" y2="480" stroke="#82A9C7"/>
+<text class="table-title" x="1269" y="477">application_reviews</text>
+<circle cx="1248" cy="509" r="5" fill="#F2B705"/>
+<rect x="1247" y="513" width="2" height="6" fill="#F2B705"/>
+<text class="column" x="1261" y="512">id</text>
+<text class="type" x="1516" y="512" text-anchor="end">BIGINT</text>
+<circle cx="1248" cy="534" r="5" fill="#D05252"/>
+<rect x="1247" y="538" width="2" height="6" fill="#D05252"/>
+<text class="column" x="1261" y="537">incident_id</text>
+<text class="type" x="1516" y="537" text-anchor="end">BIGINT</text>
+<circle cx="1248" cy="559" r="5" fill="#D05252"/>
+<rect x="1247" y="563" width="2" height="6" fill="#D05252"/>
+<text class="column" x="1261" y="562">application_id</text>
+<text class="type" x="1516" y="562" text-anchor="end">BIGINT</text>
+<circle cx="1248" cy="584" r="5" fill="#D05252"/>
+<rect x="1247" y="588" width="2" height="6" fill="#D05252"/>
+<text class="column" x="1261" y="587">form_version_id</text>
+<text class="type" x="1516" y="587" text-anchor="end">BIGINT</text>
+<circle cx="1248" cy="609" r="5" fill="#D05252"/>
+<rect x="1247" y="613" width="2" height="6" fill="#D05252"/>
+<text class="column" x="1261" y="612">employee_id</text>
+<text class="type" x="1516" y="612" text-anchor="end">BIGINT</text>
+<circle cx="1248" cy="634" r="5" fill="#D05252"/>
+<rect x="1247" y="638" width="2" height="6" fill="#D05252"/>
+<text class="column" x="1261" y="637">previous_review_id</text>
+<text class="type" x="1516" y="637" text-anchor="end">BIGINT</text>
+<rect x="1244" y="655" width="9" height="9" rx="2" transform="rotate(45 1248.5 659.5)" fill="#3CB7C5" opacity="0.8"/>
+<text class="column" x="1261" y="662">version_no</text>
+<text class="type" x="1516" y="662" text-anchor="end">INT</text>
+<rect x="1244" y="680" width="9" height="9" rx="2" transform="rotate(45 1248.5 684.5)" fill="#3CB7C5" opacity="0.8"/>
+<text class="column" x="1261" y="687">status</text>
+<text class="type" x="1516" y="687" text-anchor="end">VARCHAR</text>
+<rect x="1230" y="696" width="300" height="22" rx="4" fill="#D7DDE3"/>
+<text x="1244" y="711" font-family="Arial" font-size="10" fill="#718096">Indexes</text>
+</g>
+<g filter="url(#shadow)">
+<rect x="1620" y="450" width="300" height="293" rx="5" fill="#FFFFFF" stroke="#8294A5" stroke-width="1.5"/>
+<path d="M 1625 450 H 1915 Q 1920 450 1920 455 V 492 H 1620 V 455 Q 1620 450 1625 450" fill="#92BED8"/>
+<rect x="1632" y="461" width="18" height="19" rx="2" fill="#EAF3FA" stroke="#4F86B2"/>
+<line x1="1637" y1="461" x2="1637" y2="480" stroke="#82A9C7"/><line x1="1644" y1="461" x2="1644" y2="480" stroke="#82A9C7"/>
+<text class="table-title" x="1659" y="477">decisions</text>
+<circle cx="1638" cy="509" r="5" fill="#F2B705"/>
+<rect x="1637" y="513" width="2" height="6" fill="#F2B705"/>
+<text class="column" x="1651" y="512">id</text>
+<text class="type" x="1906" y="512" text-anchor="end">BIGINT</text>
+<circle cx="1638" cy="534" r="5" fill="#D05252"/>
+<rect x="1637" y="538" width="2" height="6" fill="#D05252"/>
+<text class="column" x="1651" y="537">application_id</text>
+<text class="type" x="1906" y="537" text-anchor="end">BIGINT</text>
+<circle cx="1638" cy="559" r="5" fill="#D05252"/>
+<rect x="1637" y="563" width="2" height="6" fill="#D05252"/>
+<text class="column" x="1651" y="562">employee_id</text>
+<text class="type" x="1906" y="562" text-anchor="end">BIGINT</text>
+<circle cx="1638" cy="584" r="5" fill="#D05252"/>
+<rect x="1637" y="588" width="2" height="6" fill="#D05252"/>
+<text class="column" x="1651" y="587">calculation_id</text>
+<text class="type" x="1906" y="587" text-anchor="end">BIGINT</text>
+<circle cx="1638" cy="609" r="5" fill="#D05252"/>
+<rect x="1637" y="613" width="2" height="6" fill="#D05252"/>
+<text class="column" x="1651" y="612">previous_decision_id</text>
+<text class="type" x="1906" y="612" text-anchor="end">BIGINT</text>
+<circle cx="1638" cy="634" r="5" fill="#D05252"/>
+<rect x="1637" y="638" width="2" height="6" fill="#D05252"/>
+<text class="column" x="1651" y="637">payout_account_id</text>
+<text class="type" x="1906" y="637" text-anchor="end">BIGINT</text>
+<rect x="1634" y="655" width="9" height="9" rx="2" transform="rotate(45 1638.5 659.5)" fill="#7B61A8" opacity="0.8"/>
+<text class="column" x="1651" y="662">version_no</text>
+<text class="type" x="1906" y="662" text-anchor="end">INT</text>
+<rect x="1634" y="680" width="9" height="9" rx="2" transform="rotate(45 1638.5 684.5)" fill="#3CB7C5" opacity="0.8"/>
+<text class="column" x="1651" y="687">decision_type</text>
+<text class="type" x="1906" y="687" text-anchor="end">VARCHAR</text>
+<rect x="1634" y="705" width="9" height="9" rx="2" transform="rotate(45 1638.5 709.5)" fill="#3CB7C5" opacity="0.8"/>
+<text class="column" x="1651" y="712">amount</text>
+<text class="type" x="1906" y="712" text-anchor="end">DECIMAL</text>
+<rect x="1620" y="721" width="300" height="22" rx="4" fill="#D7DDE3"/>
+<text x="1634" y="736" font-family="Arial" font-size="10" fill="#718096">Indexes</text>
+</g>
+<g filter="url(#shadow)">
+<rect x="450" y="780" width="300" height="218" rx="5" fill="#FFFFFF" stroke="#8294A5" stroke-width="1.5"/>
+<path d="M 455 780 H 745 Q 750 780 750 785 V 822 H 450 V 785 Q 450 780 455 780" fill="#92BED8"/>
+<rect x="462" y="791" width="18" height="19" rx="2" fill="#EAF3FA" stroke="#4F86B2"/>
+<line x1="467" y1="791" x2="467" y2="810" stroke="#82A9C7"/><line x1="474" y1="791" x2="474" y2="810" stroke="#82A9C7"/>
+<text class="table-title" x="489" y="807">evidence_files</text>
+<circle cx="468" cy="839" r="5" fill="#F2B705"/>
+<rect x="467" y="843" width="2" height="6" fill="#F2B705"/>
+<text class="column" x="481" y="842">id</text>
+<text class="type" x="736" y="842" text-anchor="end">BIGINT</text>
+<circle cx="468" cy="864" r="5" fill="#D05252"/>
+<rect x="467" y="868" width="2" height="6" fill="#D05252"/>
+<text class="column" x="481" y="867">incident_id</text>
+<text class="type" x="736" y="867" text-anchor="end">BIGINT</text>
+<rect x="464" y="885" width="9" height="9" rx="2" transform="rotate(45 468.5 889.5)" fill="#3CB7C5" opacity="0.8"/>
+<text class="column" x="481" y="892">document_type</text>
+<text class="type" x="736" y="892" text-anchor="end">VARCHAR</text>
+<rect x="464" y="910" width="9" height="9" rx="2" transform="rotate(45 468.5 914.5)" fill="#3CB7C5" opacity="0.8"/>
+<text class="column" x="481" y="917">status</text>
+<text class="type" x="736" y="917" text-anchor="end">VARCHAR</text>
+<rect x="464" y="935" width="9" height="9" rx="2" transform="rotate(45 468.5 939.5)" fill="#3CB7C5" opacity="0.8"/>
+<text class="column" x="481" y="942">refund_target</text>
+<text class="type" x="736" y="942" text-anchor="end">BOOLEAN</text>
+<rect x="464" y="960" width="9" height="9" rx="2" transform="rotate(45 468.5 964.5)" fill="#3CB7C5" opacity="0.8"/>
+<text class="column" x="481" y="967">compensation_target</text>
+<text class="type" x="736" y="967" text-anchor="end">BOOLEAN</text>
+<rect x="450" y="976" width="300" height="22" rx="4" fill="#D7DDE3"/>
+<text x="464" y="991" font-family="Arial" font-size="10" fill="#718096">Indexes</text>
+</g>
+<g filter="url(#shadow)">
+<rect x="840" y="780" width="300" height="218" rx="5" fill="#FFFFFF" stroke="#8294A5" stroke-width="1.5"/>
+<path d="M 845 780 H 1135 Q 1140 780 1140 785 V 822 H 840 V 785 Q 840 780 845 780" fill="#92BED8"/>
+<rect x="852" y="791" width="18" height="19" rx="2" fill="#EAF3FA" stroke="#4F86B2"/>
+<line x1="857" y1="791" x2="857" y2="810" stroke="#82A9C7"/><line x1="864" y1="791" x2="864" y2="810" stroke="#82A9C7"/>
+<text class="table-title" x="879" y="807">evidence_versions</text>
+<circle cx="858" cy="839" r="5" fill="#F2B705"/>
+<rect x="857" y="843" width="2" height="6" fill="#F2B705"/>
+<text class="column" x="871" y="842">id</text>
+<text class="type" x="1126" y="842" text-anchor="end">BIGINT</text>
+<circle cx="858" cy="864" r="5" fill="#D05252"/>
+<rect x="857" y="868" width="2" height="6" fill="#D05252"/>
+<text class="column" x="871" y="867">evidence_file_id</text>
+<text class="type" x="1126" y="867" text-anchor="end">BIGINT</text>
+<rect x="854" y="885" width="9" height="9" rx="2" transform="rotate(45 858.5 889.5)" fill="#7B61A8" opacity="0.8"/>
+<text class="column" x="871" y="892">version_no</text>
+<text class="type" x="1126" y="892" text-anchor="end">INT</text>
+<rect x="854" y="910" width="9" height="9" rx="2" transform="rotate(45 858.5 914.5)" fill="#7B61A8" opacity="0.8"/>
+<text class="column" x="871" y="917">storage_key</text>
+<text class="type" x="1126" y="917" text-anchor="end">VARCHAR</text>
+<rect x="854" y="935" width="9" height="9" rx="2" transform="rotate(45 858.5 939.5)" fill="#3CB7C5" opacity="0.8"/>
+<text class="column" x="871" y="942">extraction_status</text>
+<text class="type" x="1126" y="942" text-anchor="end">VARCHAR</text>
+<rect x="854" y="960" width="9" height="9" rx="2" transform="rotate(45 858.5 964.5)" fill="#3CB7C5" opacity="0.8"/>
+<text class="column" x="871" y="967">customer_confirmation</text>
+<text class="type" x="1126" y="967" text-anchor="end">JSON</text>
+<rect x="840" y="976" width="300" height="22" rx="4" fill="#D7DDE3"/>
+<text x="854" y="991" font-family="Arial" font-size="10" fill="#718096">Indexes</text>
+</g>
+<g filter="url(#shadow)">
+<rect x="1230" y="780" width="300" height="243" rx="5" fill="#FFFFFF" stroke="#8294A5" stroke-width="1.5"/>
+<path d="M 1235 780 H 1525 Q 1530 780 1530 785 V 822 H 1230 V 785 Q 1230 780 1235 780" fill="#92BED8"/>
+<rect x="1242" y="791" width="18" height="19" rx="2" fill="#EAF3FA" stroke="#4F86B2"/>
+<line x1="1247" y1="791" x2="1247" y2="810" stroke="#82A9C7"/><line x1="1254" y1="791" x2="1254" y2="810" stroke="#82A9C7"/>
+<text class="table-title" x="1269" y="807">ai_jobs</text>
+<circle cx="1248" cy="839" r="5" fill="#F2B705"/>
+<rect x="1247" y="843" width="2" height="6" fill="#F2B705"/>
+<text class="column" x="1261" y="842">id</text>
+<text class="type" x="1516" y="842" text-anchor="end">BIGINT</text>
+<circle cx="1248" cy="864" r="5" fill="#D05252"/>
+<rect x="1247" y="868" width="2" height="6" fill="#D05252"/>
+<text class="column" x="1261" y="867">incident_id</text>
+<text class="type" x="1516" y="867" text-anchor="end">BIGINT</text>
+<circle cx="1248" cy="889" r="5" fill="#D05252"/>
+<rect x="1247" y="893" width="2" height="6" fill="#D05252"/>
+<text class="column" x="1261" y="892">requested_by</text>
+<text class="type" x="1516" y="892" text-anchor="end">BIGINT</text>
+<circle cx="1248" cy="914" r="5" fill="#D05252"/>
+<rect x="1247" y="918" width="2" height="6" fill="#D05252"/>
+<text class="column" x="1261" y="917">requested_customer_id</text>
+<text class="type" x="1516" y="917" text-anchor="end">BIGINT</text>
+<rect x="1244" y="935" width="9" height="9" rx="2" transform="rotate(45 1248.5 939.5)" fill="#3CB7C5" opacity="0.8"/>
+<text class="column" x="1261" y="942">job_type</text>
+<text class="type" x="1516" y="942" text-anchor="end">VARCHAR</text>
+<rect x="1244" y="960" width="9" height="9" rx="2" transform="rotate(45 1248.5 964.5)" fill="#3CB7C5" opacity="0.8"/>
+<text class="column" x="1261" y="967">status</text>
+<text class="type" x="1516" y="967" text-anchor="end">VARCHAR</text>
+<rect x="1244" y="985" width="9" height="9" rx="2" transform="rotate(45 1248.5 989.5)" fill="#7B61A8" opacity="0.8"/>
+<text class="column" x="1261" y="992">request_key</text>
+<text class="type" x="1516" y="992" text-anchor="end">VARCHAR</text>
+<rect x="1230" y="1001" width="300" height="22" rx="4" fill="#D7DDE3"/>
+<text x="1244" y="1016" font-family="Arial" font-size="10" fill="#718096">Indexes</text>
+</g>
+<g filter="url(#shadow)">
+<rect x="1620" y="780" width="300" height="218" rx="5" fill="#FFFFFF" stroke="#8294A5" stroke-width="1.5"/>
+<path d="M 1625 780 H 1915 Q 1920 780 1920 785 V 822 H 1620 V 785 Q 1620 780 1625 780" fill="#92BED8"/>
+<rect x="1632" y="791" width="18" height="19" rx="2" fill="#EAF3FA" stroke="#4F86B2"/>
+<line x1="1637" y1="791" x2="1637" y2="810" stroke="#82A9C7"/><line x1="1644" y1="791" x2="1644" y2="810" stroke="#82A9C7"/>
+<text class="table-title" x="1659" y="807">ai_analysis_versions</text>
+<circle cx="1638" cy="839" r="5" fill="#F2B705"/>
+<rect x="1637" y="843" width="2" height="6" fill="#F2B705"/>
+<text class="column" x="1651" y="842">id</text>
+<text class="type" x="1906" y="842" text-anchor="end">BIGINT</text>
+<circle cx="1638" cy="864" r="5" fill="#D05252"/>
+<rect x="1637" y="868" width="2" height="6" fill="#D05252"/>
+<text class="column" x="1651" y="867">incident_id</text>
+<text class="type" x="1906" y="867" text-anchor="end">BIGINT</text>
+<circle cx="1638" cy="889" r="5" fill="#D05252"/>
+<rect x="1637" y="893" width="2" height="6" fill="#D05252"/>
+<text class="column" x="1651" y="892">ai_job_id</text>
+<text class="type" x="1906" y="892" text-anchor="end">BIGINT</text>
+<circle cx="1638" cy="914" r="5" fill="#D05252"/>
+<rect x="1637" y="918" width="2" height="6" fill="#D05252"/>
+<text class="column" x="1651" y="917">reviewed_by</text>
+<text class="type" x="1906" y="917" text-anchor="end">BIGINT</text>
+<rect x="1634" y="935" width="9" height="9" rx="2" transform="rotate(45 1638.5 939.5)" fill="#7B61A8" opacity="0.8"/>
+<text class="column" x="1651" y="942">version_no</text>
+<text class="type" x="1906" y="942" text-anchor="end">INT</text>
+<rect x="1634" y="960" width="9" height="9" rx="2" transform="rotate(45 1638.5 964.5)" fill="#3CB7C5" opacity="0.8"/>
+<text class="column" x="1651" y="967">review_status</text>
+<text class="type" x="1906" y="967" text-anchor="end">VARCHAR</text>
+<rect x="1620" y="976" width="300" height="22" rx="4" fill="#D7DDE3"/>
+<text x="1634" y="991" font-family="Arial" font-size="10" fill="#718096">Indexes</text>
+</g>
+<text class="subtitle" x="60" y="1092">노란 키 PK · 빨간 키 FK · 보라색 UK · 직각선은 실제 외래 키 관계</text>
+</svg>

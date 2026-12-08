@@ -1,0 +1,29 @@
+{
+  "schema": "a3-asset-inventory/v1",
+  "env": "${env}",
+  "note": "앱 이미지(backend·customer·employee) 부품은 CI 가 만든 SBOM(s3://${sbom_bucket}/apps/) 에 있다. 여기는 그 밖의 플랫폼·툴 자산. ecosystem 이 있으면 OSV 로, 없으면 cpe 로 NVD 대조",
+  "assets": [
+    {"id": "istio", "name": "Istio (ambient: istiod·ztunnel·게이트웨이·waypoint)", "version": "${istio}", "ecosystem": "Go", "package": "istio.io/istio", "exposure": "internet", "owner": "infra", "update_via": "45-platform/terraform.tfvars chart_versions.istio"},
+    {"id": "argo-cd", "name": "Argo CD", "version": "3.6.2", "ecosystem": "Go", "package": "github.com/argoproj/argo-cd/v3", "exposure": "internal", "owner": "infra", "update_via": "45-platform/terraform.tfvars chart_versions.argo_cd (차트 버전 → 앱 버전 확인)"},
+    {"id": "argo-rollouts", "name": "Argo Rollouts", "version": "1.10.2", "ecosystem": "Go", "package": "github.com/argoproj/argo-rollouts", "exposure": "internal", "owner": "infra", "update_via": "45-platform/terraform.tfvars chart_versions.argo_rollouts"},
+    {"id": "kiali", "name": "Kiali", "version": "${kiali}", "ecosystem": "Go", "package": "github.com/kiali/kiali", "exposure": "internal", "owner": "infra", "update_via": "45-platform/terraform.tfvars chart_versions.kiali_server"},
+    {"id": "cluster-autoscaler", "name": "Cluster Autoscaler", "version": "${cluster_auto}", "ecosystem": "Go", "package": "k8s.io/autoscaler/cluster-autoscaler", "exposure": "internal", "owner": "infra", "update_via": "45-platform/terraform.tfvars cluster_autoscaler_image_tag"},
+    {"id": "metrics-server", "name": "metrics-server", "version": "0.9.0", "ecosystem": "Go", "package": "sigs.k8s.io/metrics-server", "exposure": "internal", "owner": "infra", "update_via": "45-platform/terraform.tfvars chart_versions.metrics_server"},
+%{ if llm_enabled ~}
+    {"id": "vllm", "name": "vLLM (로컬 LLM 서빙)", "version": "${vllm}", "ecosystem": "PyPI", "package": "vllm", "exposure": "internal", "owner": "infra", "update_via": "45-platform/terraform.tfvars vllm_image_tag"},
+%{ endif ~}
+    {"id": "fluent-bit", "name": "Fluent Bit", "version": "5.1.3", "ecosystem": null, "cpe": "cpe:2.3:a:treasuredata:fluent_bit:5.1.3:*:*:*:*:*:*:*", "exposure": "internal", "owner": "infra", "update_via": "45-platform/terraform.tfvars chart_versions.fluent_bit"},
+    {"id": "opensearch", "name": "OpenSearch (로그 EC2)", "version": "${tools.opensearch}", "ecosystem": "Maven", "package": "org.opensearch:opensearch", "exposure": "internal", "owner": "infra", "update_via": "25-tools/terraform.tfvars opensearch_version"},
+    {"id": "gitlab", "name": "GitLab CE (툴 EC2)", "version": "${replace(tools.gitlab, "-ce.0", "")}", "ecosystem": null, "cpe": "cpe:2.3:a:gitlab:gitlab:${replace(tools.gitlab, "-ce.0", "")}:*:*:*:community:*:*:*", "exposure": "internet", "url": "${gitlab_url}", "owner": "infra", "update_via": "25-tools/terraform.tfvars gitlab_version (떠 있는 서버는 직접 업그레이드)"},
+    {"id": "gitlab-runner", "name": "GitLab Runner", "version": "${trimprefix(tools.runner, "v")}", "ecosystem": "Go", "package": "gitlab.com/gitlab-org/gitlab-runner", "exposure": "internal", "owner": "infra", "update_via": "25-tools/terraform.tfvars runner_version"},
+    {"id": "sonarqube", "name": "SonarQube Community", "version": "${split("-", tools.sonarqube)[0]}", "ecosystem": null, "cpe": "cpe:2.3:a:sonarsource:sonarqube:${split("-", tools.sonarqube)[0]}:*:*:*:community:*:*:*", "exposure": "internal", "owner": "infra", "update_via": "25-tools/terraform.tfvars sonarqube_version"},
+    {"id": "postgresql", "name": "PostgreSQL (SonarQube DB)", "version": "${tools.postgres}", "ecosystem": null, "cpe": "cpe:2.3:a:postgresql:postgresql:${tools.postgres}:*:*:*:*:*:*:*", "exposure": "internal", "owner": "infra", "update_via": "25-tools/terraform.tfvars postgres_version"},
+    {"id": "mysql", "name": "RDS MySQL", "version": "${mysql}", "ecosystem": null, "cpe": "cpe:2.3:a:oracle:mysql:${mysql}:*:*:*:*:*:*:*", "exposure": "internal", "owner": "infra", "update_via": "30-data/terraform.tfvars db_engine_version (RDS 마이너 업그레이드)"}
+  ],
+  "apps": {
+    "url": "${app_url}",
+    "work_url": "${work_url}",
+    "sbom_prefix": "s3://${sbom_bucket}/apps/",
+    "owners": {"a3-dev-relief-backend": "backend", "a3-dev-relief-customer": "frontend", "a3-dev-relief-employee": "frontend", "a3-dev-secops-agent": "infra"}
+  }
+}

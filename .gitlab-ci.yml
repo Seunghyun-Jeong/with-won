@@ -1,0 +1,250 @@
+# ===========================================================================
+# WITH WON — GitLab CI/CD (인프라 담당 관리 파일 · 수정 전 인프라 담당과 상의)
+#
+#   GitHub 이 원본, GitLab 은 배포용 사본이다.
+#   GitHub 에서 이 파일은 아무 동작도 하지 않는다 (GitLab 만 읽음).
+#   GitHub dev 가 GitLab main 으로 동기화되면(scripts/sync-withwon.sh) 아래가 자동 실행된다.
+#
+#   test     backend(Gradle + 임시 MySQL), customer(pnpm build), employee(npm build)
+#   quality  SonarQube (경고만, 배포는 막지 않음)
+#   build    이미지 3개 빌드 → Trivy(CRITICAL 이면 중단) → ECR push → SBOM S3 업로드
+#   deploy   manifest-repo 의 이미지 태그만 바꿈 → ArgoCD 가 카나리/블루그린으로 배포
+#
+#   이미지 태그 = 커밋 해시(짧은 것) → 서버에 뜬 버전이 GitHub 의 어느 커밋인지 바로 보인다
+#   세 이미지는 항상 함께 빌드한다 (태그가 같아야 manifest 를 한 번에 맞출 수 있음)
+#
+# CI 변수 (GitLab → Settings → CI/CD → Variables, 이 파일에 값 쓰지 않음):
+#   ECR_REGISTRY    541271671655.dkr.ecr.ap-northeast-2.amazonaws.com   ← 없으면 build 부터 건너뜀
+#   MANIFEST_TOKEN  manifest-repo 쓰기 토큰 (Masked · Protected)       ← 없으면 deploy 건너뜀
+#   SONAR_HOST_URL  http://gitlab.a3.internal:9000
+#   SONAR_TOKEN     SonarQube 분석 토큰 (Masked)                         ← 없으면 quality 건너뜀
+#   SBOM_BUCKET     a3-dev-sbom-541271671655                            ← 없으면 S3 업로드만 건너뜀
+# ===========================================================================
+
+stages:
+  - test
+  - quality
+  - build
+  - deploy
+
+variables:
+  AWS_REGION: ap-northeast-2
+  IMAGE_TAG: $CI_COMMIT_SHORT_SHA
+  IMAGE_PREFIX: a3-dev-relief
+  MANIFEST_REPO: gitlab.a3.internal/a3/manifest-repo.git
+  TRIVY_IMAGE: aquasec/trivy:0.73.0 # 버전 고정 (latest 금지)
+  NODE_IMAGE: node:22-alpine
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: "0" # pnpm 자동 설치 때 묻지 않게
+
+# main 에 들어온 것(동기화)과 GitLab 화면에서 직접 실행(Run pipeline)만 돈다
+workflow:
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "web"
+
+# ---------------------------------------------------------------- test
+# 백엔드: 앱 전체를 띄우는 테스트(contextLoads)가 Flyway 까지 돌리므로 진짜 MySQL 이 필요하다
+#   → 이 잡 안에서만 잠깐 뜨는 MySQL 컨테이너 사용 (실제 RDS 에는 절대 붙지 않음)
+#   아래 계정·비밀번호는 이 임시 컨테이너 전용 값이라 비밀이 아니다
+#   진짜 CLOVA·Claude 를 부르는 테스트(@Tag clova, llm)는 build.gradle 설정대로 빠진다
+test-backend:
+  stage: test
+  image: eclipse-temurin:21-jdk-noble
+  services:
+    - name: mysql:8.4
+      alias: mysql
+  variables:
+    MYSQL_DATABASE: withwon
+    MYSQL_USER: withwon
+    MYSQL_PASSWORD: ci-only-password
+    MYSQL_ROOT_PASSWORD: ci-only-root-password
+    DB_HOST: mysql
+    DB_PORT: "3306"
+    DB_NAME: withwon
+    DB_USERNAME: withwon
+    DB_PASSWORD: ci-only-password
+    WITHWON_JWT_SECRET: ci-only-jwt-secret-at-least-32-bytes-long
+    GRADLE_USER_HOME: $CI_PROJECT_DIR/.gradle-home
+  cache:
+    key: gradle-$CI_COMMIT_REF_SLUG
+    paths:
+      - .gradle-home/caches
+      - .gradle-home/wrapper
+  script:
+    - echo "MySQL 준비 대기"
+    - bash -c 'for i in $(seq 1 60); do (echo > /dev/tcp/mysql/3306) 2>/dev/null && exit 0; sleep 2; done; echo "MySQL 이 안 떠"; exit 1'
+    - sleep 5 # 포트가 열린 뒤 초기화 마무리 시간
+    - cd backend
+    - chmod +x gradlew
+    - ./gradlew --no-daemon build
+  artifacts:
+    when: always
+    paths:
+      - backend/build/classes/java/main # SonarQube 자바 분석용
+      - backend/build/reports/tests/test # 실패 시 테스트 보고서 확인용
+    reports:
+      junit: backend/build/test-results/test/*.xml
+    expire_in: 1 day
+
+test-customer:
+  stage: test
+  image: $NODE_IMAGE
+  cache:
+    key: pnpm-$CI_COMMIT_REF_SLUG
+    paths:
+      - frontend/customer/.pnpm-store
+  script:
+    - cd frontend/customer
+    - corepack enable
+    - pnpm config set store-dir .pnpm-store
+    - pnpm install --frozen-lockfile
+    - pnpm build
+
+test-employee:
+  stage: test
+  image: $NODE_IMAGE
+  variables:
+    NEXT_PUBLIC_EMPLOYEE_API_ENABLED: "true"
+    NEXT_TELEMETRY_DISABLED: "1"
+  cache:
+    key: npm-$CI_COMMIT_REF_SLUG
+    paths:
+      - frontend/employee/.npm
+  script:
+    - cd frontend/employee
+    - npm ci --cache .npm --prefer-offline
+    - npm run build
+
+# ---------------------------------------------------------------- quality
+# 경고만: 품질 게이트에 걸려도 배포는 계속 (결과는 SonarQube 화면에서 확인)
+sonarqube:
+  stage: quality
+  image:
+    name: sonarsource/sonar-scanner-cli:12.1.0.3225_8.0.1
+    entrypoint: [""]
+  needs: [test-backend]
+  allow_failure: true
+  rules:
+    - if: $SONAR_TOKEN
+  variables:
+    SONAR_USER_HOME: "${CI_PROJECT_DIR}/.sonar"
+    GIT_DEPTH: "0"
+  cache:
+    key: sonar
+    paths:
+      - .sonar/cache
+  script:
+    - >
+      sonar-scanner
+      -Dsonar.projectKey=$CI_PROJECT_NAME
+      -Dsonar.host.url=$SONAR_HOST_URL
+      -Dsonar.token=$SONAR_TOKEN
+      -Dsonar.sources=backend/src/main,frontend/customer/src,frontend/employee/src
+      -Dsonar.tests=backend/src/test
+      -Dsonar.java.binaries=backend/build/classes/java/main
+      -Dsonar.exclusions=**/node_modules/**,**/dist/**,**/.next/**,**/public/**
+      -Dsonar.sourceEncoding=UTF-8
+      -Dsonar.qualitygate.wait=true
+
+# ---------------------------------------------------------------- build
+# 빌드 → Trivy 검사 → 통과한 이미지만 ECR push (취약한 이미지는 레지스트리에 올라가지도 않음)
+.build:
+  stage: build
+  image: docker:27-cli
+  rules:
+    - if: $ECR_REGISTRY
+  before_script:
+    - apk add --no-cache aws-cli
+    - aws ecr get-login-password --region $AWS_REGION | docker login --username AWS --password-stdin $ECR_REGISTRY
+  script:
+    - IMAGE="$ECR_REGISTRY/$IMAGE_PREFIX-$COMPONENT:$IMAGE_TAG"
+    # 같은 커밋으로 다시 돌릴 때(예: SonarQube 만 다시): ECR 태그는 덮어쓰기 금지(immutable)라
+    #   이미 올라간 태그면 빌드·검사·push 를 건너뛰고 성공으로 끝낸다 (그 이미지는 이미 Trivy 통과본)
+    - |
+      if aws ecr describe-images --repository-name "$IMAGE_PREFIX-$COMPONENT" --image-ids imageTag="$IMAGE_TAG" --region $AWS_REGION >/dev/null 2>&1; then
+        echo "ECR 에 이미 있는 태그 $IMAGE_PREFIX-$COMPONENT:$IMAGE_TAG → 빌드 생략"
+        exit 0
+      fi
+    # --pull: 베이스 이미지를 매번 새로 받는다 → OS 보안 패치 반영
+    - docker build --pull -t "$IMAGE" "$CONTEXT"
+    - >
+      docker run --rm
+      -v /var/run/docker.sock:/var/run/docker.sock
+      -v trivy-cache:/root/.cache/
+      $TRIVY_IMAGE image
+      --exit-code 1
+      --severity CRITICAL
+      --ignore-unfixed
+      --no-progress
+      "$IMAGE"
+    - docker push "$IMAGE"
+    # SBOM(자산 목록, CycloneDX) → 보안 에이전트가 새 취약점과 대조하는 기준
+    - >
+      docker run --rm
+      -v /var/run/docker.sock:/var/run/docker.sock
+      -v trivy-cache:/root/.cache/
+      $TRIVY_IMAGE image
+      --quiet
+      --format cyclonedx
+      "$IMAGE"
+      > sbom-$COMPONENT.cdx.json
+    - |
+      if [ -n "$SBOM_BUCKET" ]; then
+        DEST="s3://$SBOM_BUCKET/apps/$IMAGE_PREFIX-$COMPONENT"
+        aws s3 cp sbom-$COMPONENT.cdx.json "$DEST/$IMAGE_TAG.cdx.json" --region $AWS_REGION
+        aws s3 cp sbom-$COMPONENT.cdx.json "$DEST/latest.cdx.json" --region $AWS_REGION
+        echo "SBOM → $DEST/{$IMAGE_TAG,latest}.cdx.json"
+      fi
+  # ECR 에 올렸으니 Runner 서버(툴 EC2)에 남길 필요 없음 → 디스크 아끼기 (실패해도 잡은 성공)
+  after_script:
+    - docker rmi "$ECR_REGISTRY/$IMAGE_PREFIX-$COMPONENT:$IMAGE_TAG" >/dev/null 2>&1 || true
+    - docker builder prune -af --filter until=1h >/dev/null 2>&1 || true
+  # 빌드를 건너뛴 경우 SBOM 파일이 없어 "no matching files" 경고만 뜬다 (잡은 성공)
+  artifacts:
+    name: sbom-$COMPONENT
+    paths:
+      - sbom-$COMPONENT.cdx.json
+    expire_in: 30 days
+
+build-backend:
+  extends: .build
+  variables:
+    COMPONENT: backend
+    CONTEXT: backend
+
+build-customer:
+  extends: .build
+  variables:
+    COMPONENT: customer
+    CONTEXT: frontend/customer
+
+build-employee:
+  extends: .build
+  variables:
+    COMPONENT: employee
+    CONTEXT: frontend/employee
+
+# ---------------------------------------------------------------- deploy
+# manifest-repo 의 이미지 태그만 바꾼다 → ArgoCD 가 감지해서 배포
+#   backend: 카나리 / customer·employee: 블루그린 (설정은 manifest-repo 쪽)
+update-manifest:
+  stage: deploy
+  image: alpine:3.22
+  needs: [build-backend, build-customer, build-employee]
+  rules:
+    - if: $ECR_REGISTRY && $MANIFEST_TOKEN
+  before_script:
+    - apk add --no-cache git sed
+    - git config --global user.name "gitlab-ci"
+    - git config --global user.email "ci@a3.internal"
+  script:
+    - git clone "http://oauth2:${MANIFEST_TOKEN}@${MANIFEST_REPO}" manifest
+    - cd manifest
+    - |
+      for c in backend customer employee; do
+        f="apps/relief-app/$c.yaml"
+        sed -i -E "s#(image: .*/${IMAGE_PREFIX}-$c:).*#\1${IMAGE_TAG}#" "$f"
+        grep -q "${IMAGE_PREFIX}-$c:${IMAGE_TAG}" "$f" || { echo "$f 에 이미지 줄이 없어"; exit 1; }
+      done
+    - git commit -am "deploy ${IMAGE_TAG} (with-won ${CI_COMMIT_SHORT_SHA})" || echo "no changes"
+    - git push origin HEAD:main

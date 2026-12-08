@@ -1,0 +1,4 @@
+# Windows 탐색기로 zip 을 풀면 생기는 다운로드 표시 파일 (helm 이 YAML 로 읽다가 실패)
+*:Zone.Identifier
+*Zone.Identifier
+*.md

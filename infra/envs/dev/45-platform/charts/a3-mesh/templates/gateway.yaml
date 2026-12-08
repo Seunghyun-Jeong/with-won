@@ -1,0 +1,143 @@
+# ---------------------------------------------------------------------------
+# 입구 게이트웨이 (north-south)
+#   인터넷 → ALB(TLS 종료, 기존 그대로) → 이 게이트웨이 → HTTPRoute(manifest-repo) → frontend / backend
+#   Istio 가 이 Gateway 를 보고 Deployment·Service "relief-gateway-istio" 를 자동으로 만든다.
+#   Service 를 ClusterIP 로 → LB Controller 가 NLB 를 또 만들지 않게 (ALB Ingress 가 이 Service 를 가리킨다)
+# ---------------------------------------------------------------------------
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: relief-gateway
+  namespace: {{ .Values.appNamespace }}
+  annotations:
+    networking.istio.io/service-type: ClusterIP
+spec:
+  gatewayClassName: istio
+  # 파드 수·AZ 분산은 아래 ConfigMap(gw-ha) 이 Istio 가 만드는 Deployment 에 덧씌운다
+  infrastructure:
+    parametersRef:
+      group: ""
+      kind: ConfigMap
+      name: gw-ha
+  listeners:
+    - name: http
+      port: 80
+      protocol: HTTP
+      allowedRoutes:
+        namespaces:
+          from: Same
+{{- if .Values.llm.enabled }}
+---
+# ---------------------------------------------------------------------------
+# agent 네임스페이스 waypoint (L7 프록시, Envoy) — 로컬 LLM 을 켤 때만 (2026-12-06)
+#   업무용 에이전트 삭제 후 agent 에는 로컬 LLM 만 남아서, LLM 이 꺼져 있으면 waypoint 도 안 띄운다
+#   agent 네임스페이스(로컬 LLM 등) 호출이 여기를 지나간다 → L7 접근 정책, 요청 지표
+#   네임스페이스 라벨 istio.io/use-waypoint=waypoint 는 Terraform(namespaces.tf)이 붙인다
+# ---------------------------------------------------------------------------
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: waypoint
+  namespace: {{ .Values.agentNamespace }}
+  labels:
+    istio.io/waypoint-for: service
+spec:
+  gatewayClassName: istio-waypoint
+  infrastructure:
+    parametersRef:
+      group: ""
+      kind: ConfigMap
+      name: gw-ha
+  listeners:
+    - name: mesh
+      port: 15008
+      protocol: HBONE
+{{- end }}
+
+---
+# ---------------------------------------------------------------------------
+# 고가용성: 입구 게이트웨이 (모든 사용자 요청이 지나감)
+#   Istio 가 자동 생성하는 Deployment 에 덧씌우는 값 (Strategic Merge Patch)
+#   2개 + 같은 노드 금지 → 노드 2대가 2a·2c 에 있으니 AZ 하나가 죽어도 1개는 남는다
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gw-ha
+  namespace: {{ .Values.appNamespace }}
+data:
+  deployment: |
+    spec:
+      replicas: {{ .Values.gatewayReplicas }}
+      template:
+        spec:
+          topologySpreadConstraints:
+            - maxSkew: 1
+              topologyKey: kubernetes.io/hostname
+              whenUnsatisfiable: DoNotSchedule
+              labelSelector:
+                matchLabels:
+                  gateway.networking.k8s.io/gateway-name: relief-gateway
+            - maxSkew: 1
+              topologyKey: topology.kubernetes.io/zone
+              whenUnsatisfiable: ScheduleAnyway
+              labelSelector:
+                matchLabels:
+                  gateway.networking.k8s.io/gateway-name: relief-gateway
+---
+# 노드 교체·축소 중에도 최소 1개는 유지
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: relief-gateway-pdb
+  namespace: {{ .Values.appNamespace }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      gateway.networking.k8s.io/gateway-name: relief-gateway
+
+{{- if .Values.llm.enabled }}
+---
+# ---------------------------------------------------------------------------
+# 고가용성: agent waypoint (agent 네임스페이스 호출이 지나감) — 로컬 LLM 을 켤 때만
+#   Istio 가 자동 생성하는 Deployment 에 덧씌우는 값 (Strategic Merge Patch)
+#   2개 + 같은 노드 금지 → 노드 2대가 2a·2c 에 있으니 AZ 하나가 죽어도 1개는 남는다
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gw-ha
+  namespace: {{ .Values.agentNamespace }}
+data:
+  deployment: |
+    spec:
+      replicas: {{ .Values.gatewayReplicas }}
+      template:
+        spec:
+          topologySpreadConstraints:
+            - maxSkew: 1
+              topologyKey: kubernetes.io/hostname
+              whenUnsatisfiable: DoNotSchedule
+              labelSelector:
+                matchLabels:
+                  gateway.networking.k8s.io/gateway-name: waypoint
+            - maxSkew: 1
+              topologyKey: topology.kubernetes.io/zone
+              whenUnsatisfiable: ScheduleAnyway
+              labelSelector:
+                matchLabels:
+                  gateway.networking.k8s.io/gateway-name: waypoint
+---
+# 노드 교체·축소 중에도 최소 1개는 유지
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: waypoint-pdb
+  namespace: {{ .Values.agentNamespace }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      gateway.networking.k8s.io/gateway-name: waypoint
+{{- end }}

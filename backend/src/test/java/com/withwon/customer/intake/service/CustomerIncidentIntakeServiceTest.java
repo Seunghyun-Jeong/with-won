@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -57,6 +58,21 @@ class CustomerIncidentIntakeServiceTest {
         assertEquals(2, result.applications().size());
         verify(incidentRepository).save(any(Incident.class));
         verify(applicationRepository).saveAll(any());
+    }
+
+    @Test
+    void 사건을_만들_때는_사건번호를_매기지_않는다() {
+        when(customerRepository.findById(7L)).thenReturn(Optional.of(mock(Customer.class)));
+        when(incidentRepository.findByCustomer_IdAndSubmitKey(7L, "request-1"))
+                .thenReturn(Optional.empty());
+        when(incidentRepository.save(any(Incident.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(applicationRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        var created = intakeService.create(7L, new CreateIncidentRequest(List.of("REFUND")), "request-1");
+
+        assertNull(created.incident().getIncidentNumber());
+        verify(incidentRepository, never()).findMaxPcNumber();
+        verify(incidentRepository, never()).nextIncidentNumber();
     }
 
     @Test

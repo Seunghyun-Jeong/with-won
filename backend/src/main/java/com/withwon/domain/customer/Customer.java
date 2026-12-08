@@ -6,6 +6,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.time.LocalDate;
 
 @Entity
 @Table(name = "customers")
@@ -29,6 +30,18 @@ public class Customer {
 
     @Column(nullable = false, length = 20)
     private String phone;
+
+    @Column(name = "birth_date")
+    private LocalDate birthDate;
+
+    @Column(length = 200)
+    private String email;
+
+    @Column(name = "home_telephone", length = 20)
+    private String homeTelephone;
+
+    @Column(name = "home_address", length = 200)
+    private String homeAddress;
 
     @Column(nullable = false)
     private boolean active;
@@ -64,6 +77,25 @@ public class Customer {
 
     public String getPhone() {
         return phone;
+    }
+
+    public LocalDate getBirthDate() {
+        return birthDate;
+    }
+
+    public void updateBirthDate(LocalDate birthDate) {
+        this.birthDate = birthDate;
+    }
+
+    public String getEmail() { return email; }
+    public String getHomeTelephone() { return homeTelephone; }
+    public String getHomeAddress() { return homeAddress; }
+
+    public void updateContact(String phone, String email, String telephone, String address) {
+        this.phone = phone;
+        this.email = email;
+        this.homeTelephone = telephone;
+        this.homeAddress = address;
     }
 
     public boolean isActive() {

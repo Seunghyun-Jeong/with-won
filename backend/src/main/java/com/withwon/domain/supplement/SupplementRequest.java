@@ -25,6 +25,9 @@ public class SupplementRequest {
     @JoinColumn(name = "incident_id", nullable = false)
     private Incident incident;
 
+    @Column(name = "employee_id", nullable = false)
+    private Long employeeId;
+
     @Column(name = "refund_target", nullable = false)
     private boolean refundTarget;
 
@@ -49,11 +52,53 @@ public class SupplementRequest {
     @Column(name = "created_at", nullable = false, updatable = false, insertable = false)
     private LocalDateTime createdAt;
 
+    @Column(name = "request_key", length = 100, unique = true)
+    private String requestKey;
+
+    @Column(name = "request_hash", length = 64)
+    private String requestHash;
+
     protected SupplementRequest() {
+    }
+
+    public SupplementRequest(Incident incident, Long employeeId, boolean refundTarget, boolean compensationTarget,
+                             String message, String requiredItems, String status, LocalDateTime dueAt,
+                             LocalDateTime sentAt, String requestKey, String requestHash) {
+        this.incident = incident;
+        this.employeeId = employeeId;
+        this.refundTarget = refundTarget;
+        this.compensationTarget = compensationTarget;
+        this.message = message;
+        this.requiredItems = requiredItems;
+        this.status = status;
+        this.dueAt = dueAt;
+        this.sentAt = sentAt;
+        this.requestKey = requestKey;
+        this.requestHash = requestHash;
+    }
+
+    public String getRequestKey() {
+        return requestKey;
+    }
+
+    public String getRequestHash() {
+        return requestHash;
     }
 
     public Long getId() {
         return id;
+    }
+
+    public Long getEmployeeId() {
+        return employeeId;
+    }
+
+    public Long getIncidentId() {
+        return incident.getId();
+    }
+
+    public Long getIncidentVersion() {
+        return incident.getVersion();
     }
 
     public boolean isRefundTarget() {
@@ -74,6 +119,10 @@ public class SupplementRequest {
 
     public String getStatus() {
         return status;
+    }
+
+    public void markResponded() {
+        this.status = "RESPONDED";
     }
 
     public LocalDateTime getDueAt() {

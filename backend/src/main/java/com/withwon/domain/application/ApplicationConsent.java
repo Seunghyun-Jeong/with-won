@@ -48,6 +48,20 @@ public class ApplicationConsent {
     protected ApplicationConsent() {
     }
 
+    public ApplicationConsent(Incident incident, String consentType, String policyVersion,
+                              LocalDateTime agreedAt, String policyText) {
+        this.incident = incident;
+        this.consentType = consentType;
+        this.policyVersion = policyVersion;
+        this.agreedAt = agreedAt;
+        this.policyText = policyText;
+    }
+
+    public void attach(Application application, ApplicationFormVersion formVersion) {
+        this.application = application;
+        this.formVersion = formVersion;
+    }
+
     public Long getId() {
         return id;
     }

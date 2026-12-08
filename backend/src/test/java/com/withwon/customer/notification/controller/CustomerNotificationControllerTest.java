@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.times;
 
 class CustomerNotificationControllerTest {
 
@@ -49,6 +50,20 @@ class CustomerNotificationControllerTest {
     void rejectsInvalidPageSize() {
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
                 () -> controller.page(authentication, 0, 101));
+    }
+
+    @Test
+    void rejectsNegativePage() {
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> controller.page(authentication, -1, 20));
+    }
+
+    @Test
+    void marksOnlyTheAuthenticatedCustomerNotificationRead() {
+        var result = controller.markRead(authentication, 42L);
+
+        assertEquals(HttpStatus.NO_CONTENT, result.getStatusCode());
+        verify(service, times(1)).markRead(7L, 42L);
     }
 
     @Test
