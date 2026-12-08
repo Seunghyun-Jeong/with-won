@@ -1,0 +1,5 @@
+apiVersion: v2
+name: a3-mesh
+description: A3 서비스 메시 기본 설정 — 입구 게이트웨이, waypoint, mTLS STRICT, 최소 권한 접근 정책
+type: application
+version: 0.5.0  # 0.5.0: agent waypoint 는 로컬 LLM 켤 때만 / 0.4.1: /actuator 외부 403 / 0.4.0: 채널 도메인 직원 API 403 / 0.3.0: 고객·직원 웹 2개 접근 정책, relief-agent 정책 삭제 / 0.2.0: 게이트웨이·waypoint 2개 + AZ 분산 (gw-ha)

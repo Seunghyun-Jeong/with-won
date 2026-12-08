@@ -1,0 +1,16 @@
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+.terraform.tfstate.lock.info
+kubeconfig*
+*.pem
+
+# Windows 에서 복사할 때 생기는 다운로드 표시 파일
+*:Zone.Identifier
+*Zone.Identifier
+
+# 로컬 환경변수 (비밀번호 포함)
+.env

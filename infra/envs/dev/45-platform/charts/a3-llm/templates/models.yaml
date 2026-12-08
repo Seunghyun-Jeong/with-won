@@ -1,0 +1,128 @@
+{{- range $key, $m := .Values.models }}
+{{- if $m.enabled }}
+# ===========================================================================
+# 로컬 LLM: {{ $key }} ({{ $m.hfId }})
+#   주소: http://llm-{{ $key }}.agent.svc:8000/v1  (OpenAI 호환, model="{{ $m.servedName }}")
+#   접근: 메시 정책상 허용된 서비스계정만 (a3-mesh llm 정책)
+# ===========================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llm-{{ $key }}
+  labels:
+    app: a3-llm
+    model: {{ $key }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate # GPU 1장이라 새 파드를 먼저 띄울 자리가 없다
+  selector:
+    matchLabels:
+      app: a3-llm
+      model: {{ $key }}
+  template:
+    metadata:
+      labels:
+        app: a3-llm
+        model: {{ $key }}
+    spec:
+      serviceAccountName: {{ $.Values.serviceAccount }}
+      nodeSelector:
+        {{- toYaml $.Values.nodeSelector | nindent 8 }}
+      tolerations:
+        {{- toYaml $.Values.tolerations | nindent 8 }}
+      # 모델 가중치: S3(없으면 Hugging Face) → 노드 디스크
+      initContainers:
+        - name: fetch-model
+          image: {{ $.Values.image }}
+          command: ["python3", "/scripts/fetch_model.py"]
+          env:
+            - name: MODEL_BUCKET
+              value: {{ $.Values.modelBucket | quote }}
+            - name: HF_MODEL_ID
+              value: {{ $m.hfId | quote }}
+            - name: MODEL_DIR
+              value: /models/model
+            - name: AWS_REGION
+              value: {{ $.Values.region | quote }}
+            - name: HF_HOME
+              value: /models/.hf
+            - name: HF_TOKEN # 비공개 모델일 때만 (Secret llm-hf-token, 없어도 됨)
+              valueFrom:
+                secretKeyRef:
+                  name: llm-hf-token
+                  key: token
+                  optional: true
+          resources:
+            requests: { cpu: 500m, memory: 1Gi }
+            limits: { memory: 4Gi }
+          volumeMounts:
+            - { name: models, mountPath: /models }
+            - { name: scripts, mountPath: /scripts }
+      containers:
+        - name: vllm
+          image: {{ $.Values.image }}
+          command: ["vllm", "serve"]
+          args:
+            - /models/model
+            - --served-model-name={{ $m.servedName }}
+            - --host=0.0.0.0
+            - --port=8000
+            - --max-model-len={{ $m.maxModelLen }}
+            - --gpu-memory-utilization={{ $m.gpuMemoryUtilization }}
+            {{- range $m.extraArgs }}
+            - {{ . | quote }}
+            {{- end }}
+          env:
+            - { name: HF_HUB_OFFLINE, value: "1" } # 실행 중엔 외부로 안 나감
+            - { name: VLLM_NO_USAGE_STATS, value: "1" }
+            - { name: DO_NOT_TRACK, value: "1" }
+          ports:
+            - { name: http, containerPort: 8000 }
+          resources:
+            {{- toYaml $.Values.resources | nindent 12 }}
+          # 모델 로딩에 수 분 → 시작 판정은 넉넉하게 (최대 20분)
+          startupProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+            failureThreshold: 120
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 30
+            failureThreshold: 5
+          volumeMounts:
+            - { name: models, mountPath: /models }
+            - { name: shm, mountPath: /dev/shm }
+      volumes:
+        - name: models
+          emptyDir:
+            sizeLimit: {{ $.Values.modelVolumeSize }}
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 2Gi
+        - name: scripts
+          configMap:
+            name: llm-fetch-model
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: llm-{{ $key }}
+  labels:
+    app: a3-llm
+    model: {{ $key }}
+spec:
+  selector:
+    app: a3-llm
+    model: {{ $key }}
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+---
+{{- end }}
+{{- end }}

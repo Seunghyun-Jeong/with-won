@@ -1,0 +1,109 @@
+# 자동 확장 (HPA) — CPU 사용률이 requests 의 70% 를 넘으면 파드를 늘리고, 내려가면 5분 뒤 줄인다
+# metrics-server(45-platform)가 있어야 동작한다. 노드가 부족하면 Cluster Autoscaler 가 노드를 늘린다.
+# 최소 2개 = 2a·2c 에 하나씩 (AZ 하나가 죽어도 남는다)
+# PDB — 노드를 줄이거나 교체할 때도 최소 1개는 항상 떠 있게 보호
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: relief-backend
+spec:
+  scaleTargetRef:
+    # Argo Rollouts: 파드 수 조절 대상이 Deployment → Rollout
+    apiVersion: argoproj.io/v1alpha1
+    kind: Rollout
+    name: relief-backend
+  minReplicas: 2
+  maxReplicas: 4
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+  behavior:
+    # JVM 기동 직후 CPU 가 순간 치솟아 HPA 가 6개까지 늘린 사례(2026-12-05) → 1분 지켜보고 한 번에 1개씩만 증설
+    scaleUp:
+      stabilizationWindowSeconds: 60
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 60
+    scaleDown:
+      stabilizationWindowSeconds: 300
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: relief-customer
+spec:
+  scaleTargetRef:
+    # Argo Rollouts: 파드 수 조절 대상이 Deployment → Rollout
+    apiVersion: argoproj.io/v1alpha1
+    kind: Rollout
+    name: relief-customer
+  minReplicas: 2
+  maxReplicas: 4
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: relief-employee
+spec:
+  scaleTargetRef:
+    # Argo Rollouts: 파드 수 조절 대상이 Deployment → Rollout
+    apiVersion: argoproj.io/v1alpha1
+    kind: Rollout
+    name: relief-employee
+  minReplicas: 2
+  maxReplicas: 4
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: relief-backend
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: relief-backend
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: relief-customer
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: relief-customer
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: relief-employee
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: relief-employee

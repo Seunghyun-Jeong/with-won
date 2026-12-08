@@ -1,0 +1,84 @@
+# ===========================================================================
+# WITH WON 고객(피해자) 웹 — 채널계 (React · nginx)
+#   nginx 가 정적 파일만 서빙 (/healthz = 상태 확인). /api 는 이 파드를 안 거친다 → 게이트웨이가 백엔드로 바로
+#   이미지 태그는 GitLab CI(update-manifest)가 자동으로 바꾼다 → 그 순간 블루그린 시작 (rollout-customer.yaml)
+#   주소: 채널계 volpino.site (Ingress ingress.yaml → 게이트웨이 → httproute.yaml 의 relief-customer-web)
+# ===========================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: relief-customer
+  labels:
+    app: relief-customer
+spec:
+  # replicas 는 HPA(hpa.yaml)가 관리 → 여기 적으면 ArgoCD 와 HPA 가 서로 덮어쓴다
+  selector:
+    matchLabels:
+      app: relief-customer
+  template:
+    metadata:
+      labels:
+        app: relief-customer
+    spec:
+      # AZ 분산: 같은 노드엔 절대 같이 안 뜨고(노드 2대 → 자연히 2a·2c 로 갈림), AZ 도 최대한 나눈다
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app: relief-customer
+          matchLabelKeys: [rollouts-pod-template-hash]
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: relief-customer
+          matchLabelKeys: [rollouts-pod-template-hash]
+      # AWS 권한·쿠버네티스 API 둘 다 필요 없음
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: web
+          image: ACCOUNT_ID.dkr.ecr.ap-northeast-2.amazonaws.com/a3-dev-relief-customer:initial
+          ports:
+            - name: http
+              containerPort: 8080
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: relief-customer
+spec:
+  selector:
+    app: relief-customer
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080

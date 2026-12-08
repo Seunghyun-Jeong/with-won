@@ -1,0 +1,5 @@
+apiVersion: v2
+name: a3-llm
+description: A3 로컬 LLM — vLLM 으로 오픈 모델을 클러스터 안에서만 서빙 (SBOM 등 민감 정보가 밖으로 안 나감)
+type: application
+version: 0.1.0

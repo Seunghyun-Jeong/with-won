@@ -1,0 +1,240 @@
+# ===========================================================================
+# A3 알림 규칙 (Prometheus) — 45-platform 이 kube-prometheus-stack 에 넣는다
+#   team: a3 라벨이 붙은 규칙은 전부 Discord/Slack 으로 간다 (Alertmanager 라우팅)
+#   severity: critical = 바로 봐야 함 / warning = 오늘 안에 확인
+#   kube-state-metrics 지표는 max by (...) 로 묶는다 → 알림에 수집기 파드 이름(pod=kube-state-metrics-...)이 안 찍히게
+# ===========================================================================
+groups:
+  - name: a3-app
+    rules:
+      - alert: A3AppDown
+        # Rollout 이 workloadRef 로 넘겨받아 0 으로 줄인 Deployment 는 제외 (spec replicas > 0 인 것만)
+        expr: |
+          max by (namespace, deployment) (kube_deployment_status_replicas_available{namespace=~"relief-app|agent"}) == 0
+            and max by (namespace, deployment) (kube_deployment_spec_replicas{namespace=~"relief-app|agent"}) > 0
+        for: 2m
+        labels: { severity: critical, team: a3 }
+        annotations:
+          summary: "{{ $labels.namespace }}/{{ $labels.deployment }} 살아 있는 파드가 0개"
+          description: "서비스가 완전히 멈춘 상태. kubectl -n {{ $labels.namespace }} describe deploy {{ $labels.deployment }}"
+
+      - alert: A3PodRestartLoop
+        expr: increase(kube_pod_container_status_restarts_total{namespace=~"relief-app|agent"}[15m]) >= 3
+        for: 1m
+        labels: { severity: critical, team: a3 }
+        annotations:
+          summary: "{{ $labels.pod }} 15분 동안 {{ $value | humanize }}번 재시작"
+          description: "앱이 뜨자마자 죽는 중 (DB 접속·환경변수·메모리 부족 의심). OpenSearch Dashboards 에서 해당 파드 로그 확인"
+
+      - alert: A3PodNotReady
+        expr: sum by (namespace, pod) (kube_pod_status_ready{namespace=~"relief-app|agent", condition="false"}) > 0
+        for: 5m
+        labels: { severity: warning, team: a3 }
+        annotations:
+          summary: "{{ $labels.pod }} 5분째 Ready 아님"
+          description: "readinessProbe 실패 또는 이미지 pull 실패. kubectl -n {{ $labels.namespace }} describe pod {{ $labels.pod }}"
+
+      - alert: A3PodOOMKilled
+        expr: kube_pod_container_status_last_terminated_reason{namespace=~"relief-app|agent", reason="OOMKilled"} == 1
+        for: 0m
+        labels: { severity: warning, team: a3 }
+        annotations:
+          summary: "{{ $labels.pod }} 메모리 초과로 강제 종료 (OOMKilled)"
+          description: "manifest-repo 의 resources.limits.memory 를 늘리거나 앱 메모리 사용을 확인"
+
+  - name: a3-autoscaling
+    rules:
+      - alert: A3HpaMaxedOut
+        expr: |
+          max by (namespace, horizontalpodautoscaler) (kube_horizontalpodautoscaler_status_current_replicas{namespace=~"relief-app|agent"})
+            >= max by (namespace, horizontalpodautoscaler) (kube_horizontalpodautoscaler_spec_max_replicas{namespace=~"relief-app|agent"})
+        for: 10m
+        labels: { severity: warning, team: a3 }
+        annotations:
+          summary: "{{ $labels.horizontalpodautoscaler }} 파드 수가 최대치에서 10분째"
+          description: "부하가 계속 높음. HPA maxReplicas 상향 또는 원인(트래픽·느린 쿼리) 확인"
+
+      - alert: A3PodsPending
+        expr: sum(kube_pod_status_phase{phase="Pending"}) > 0
+        for: 10m
+        labels: { severity: warning, team: a3 }
+        annotations:
+          summary: "Pending 파드 {{ $value }}개가 10분째 자리를 못 잡음"
+          description: "노드가 최대(4대)까지 늘었는데도 부족하거나 Cluster Autoscaler 이상. kubectl -n kube-system logs deploy/cluster-autoscaler"
+
+  - name: a3-node
+    rules:
+      - alert: A3NodeNotReady
+        expr: max by (node) (kube_node_status_condition{condition="Ready", status="true"}) == 0
+        for: 2m
+        labels: { severity: critical, team: a3 }
+        annotations:
+          summary: "노드 {{ $labels.node }} NotReady"
+          description: "노드가 응답하지 않음. 그 위의 파드는 다른 노드로 옮겨진다"
+
+      - alert: A3NodeCpuHigh
+        expr: 1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) > 0.85
+        for: 10m
+        labels: { severity: warning, team: a3 }
+        annotations:
+          summary: "노드 {{ $labels.instance }} CPU {{ $value | humanizePercentage }} (10분 지속)"
+
+      - alert: A3NodeMemoryHigh
+        expr: 1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes > 0.90
+        for: 10m
+        labels: { severity: warning, team: a3 }
+        annotations:
+          summary: "노드 {{ $labels.instance }} 메모리 {{ $value | humanizePercentage }} (10분 지속)"
+
+      - alert: A3NodeDiskFull
+        expr: |
+          1 - node_filesystem_avail_bytes{mountpoint="/", fstype!~"tmpfs|overlay"}
+            / node_filesystem_size_bytes{mountpoint="/", fstype!~"tmpfs|overlay"} > 0.85
+        for: 10m
+        labels: { severity: warning, team: a3 }
+        annotations:
+          summary: "노드 {{ $labels.instance }} 디스크 {{ $value | humanizePercentage }} 사용"
+
+  - name: a3-delivery
+    rules:
+      - alert: A3ArgoAppDegraded
+        expr: max by (name, health_status) (argocd_app_info{health_status=~"Degraded|Missing|Unknown"}) == 1
+        for: 5m
+        labels: { severity: critical, team: a3 }
+        annotations:
+          summary: "ArgoCD 앱 {{ $labels.name }} 상태 {{ $labels.health_status }}"
+          description: "배포 후 파드가 정상으로 안 뜸. ArgoCD 화면(트리)에서 빨간 리소스 확인 → 필요하면 manifest-repo 이전 커밋으로 되돌리기"
+
+      - alert: A3ArgoAppOutOfSync
+        expr: max by (name) (argocd_app_info{sync_status="OutOfSync"}) == 1
+        for: 15m
+        labels: { severity: warning, team: a3 }
+        annotations:
+          summary: "ArgoCD 앱 {{ $labels.name }} 15분째 OutOfSync"
+          description: "manifest-repo 와 클러스터가 다름 (동기화 실패 또는 누가 kubectl 로 직접 수정)"
+
+  - name: a3-logging
+    rules:
+      - alert: A3LogShippingFailing
+        expr: sum by (node) (increase(fluentbit_output_retries_failed_total[10m])) > 0
+        for: 5m
+        labels: { severity: warning, team: a3 }
+        annotations:
+          summary: "노드 {{ $labels.node }} 로그 전송 실패 (재시도 소진)"
+          description: "로그 서버(OpenSearch) 다운 또는 fluentbit 계정 문제. 로그 서버 EC2 상태와 kubectl -n monitoring logs ds/fluent-bit 확인"
+
+      - alert: A3LogCollectorDown
+        expr: |
+          max by (namespace, daemonset) (kube_daemonset_status_number_ready{namespace="monitoring", daemonset="fluent-bit"})
+            < max by (namespace, daemonset) (kube_daemonset_status_desired_number_scheduled{namespace="monitoring", daemonset="fluent-bit"})
+        for: 10m
+        labels: { severity: warning, team: a3 }
+        annotations:
+          summary: "Fluent Bit 이 일부 노드에서 안 뜸 → 그 노드 앱 로그 유실 중"
+
+  # 2026-11-26 추가 — 점진 배포(Argo Rollouts) · 서비스 메시(Istio). 꺼져 있으면 지표가 없어 안 울린다
+  - name: a3-rollouts-mesh
+    rules:
+      - alert: A3RolloutDegraded
+        expr: max by (namespace, name) (rollout_info{namespace=~"relief-app|agent", phase="Degraded"}) == 1
+        for: 1m
+        labels: { severity: critical, team: a3 }
+        annotations:
+          summary: "{{ $labels.namespace }}/{{ $labels.name }} 새 버전 배포 실패 → 자동 롤백됨"
+          description: "카나리 분석(5xx 비율) 실패 또는 진행 시간 초과. 이전 버전이 계속 서비스 중. Rollouts 대시보드(localhost:13100)에서 원인 확인"
+
+      - alert: A3RolloutDown
+        expr: max by (namespace, name) (rollout_info_replicas_available{namespace=~"relief-app|agent"}) == 0
+        for: 2m
+        labels: { severity: critical, team: a3 }
+        annotations:
+          summary: "{{ $labels.namespace }}/{{ $labels.name }} 살아 있는 파드가 0개 (Rollout)"
+          description: "서비스가 완전히 멈춘 상태. kubectl argo rollouts get rollout {{ $labels.name }} -n {{ $labels.namespace }}"
+
+      - alert: A3MeshHttp5xx
+        expr: |
+          sum by (destination_service_namespace, destination_service_name) (rate(istio_requests_total{destination_service_namespace=~"relief-app|agent", response_code=~"5.."}[5m]))
+            / sum by (destination_service_namespace, destination_service_name) (rate(istio_requests_total{destination_service_namespace=~"relief-app|agent"}[5m]))
+            > 0.05
+        for: 5m
+        labels: { severity: warning, team: a3 }
+        annotations:
+          summary: "{{ $labels.destination_service_name }} 응답의 {{ $value | humanizePercentage }} 가 5xx"
+          description: "Kiali(localhost:20001/kiali) 그래프에서 빨간 화살표 확인 → OpenSearch 에서 해당 서비스 에러 로그"
+
+      - alert: A3IstioControlPlaneDown
+        expr: max by (namespace, deployment) (kube_deployment_status_replicas_available{namespace="istio-system", deployment="istiod"}) == 0
+        for: 2m
+        labels: { severity: critical, team: a3 }
+        annotations:
+          summary: "istiod(메시 컨트롤 플레인) 다운"
+          description: "기존 연결은 유지되지만 새 파드에 인증서·설정이 안 내려간다. kubectl -n istio-system get pods"
+
+      - alert: A3MeshNodeProxyDown
+        expr: |
+          max by (namespace, daemonset) (kube_daemonset_status_number_ready{namespace="istio-system", daemonset=~"ztunnel|istio-cni-node"})
+            < max by (namespace, daemonset) (kube_daemonset_status_desired_number_scheduled{namespace="istio-system", daemonset=~"ztunnel|istio-cni-node"})
+        for: 5m
+        labels: { severity: critical, team: a3 }
+        annotations:
+          summary: "{{ $labels.daemonset }} 가 일부 노드에서 안 뜸 → 그 노드 앱 파드 통신 장애"
+          description: "kubectl -n istio-system get pods -o wide"
+
+  # 2026-11-30 추가 — 로컬 LLM (꺼져 있으면 지표가 없어 안 울린다)
+  - name: a3-llm
+    rules:
+      - alert: A3LlmDown
+        expr: |
+          max by (namespace, deployment) (kube_deployment_status_replicas_available{namespace="agent", deployment=~"llm-.*"}) == 0
+            and max by (namespace, deployment) (kube_deployment_spec_replicas{namespace="agent", deployment=~"llm-.*"}) > 0
+        for: 45m
+        labels: { severity: warning, team: a3 }
+        annotations:
+          summary: "로컬 LLM {{ $labels.deployment }} 45분째 준비 안 됨"
+          description: "첫 실행은 모델 다운로드로 20~40분 걸림. 그 이상이면 kubectl -n agent logs deploy/{{ $labels.deployment }} -c fetch-model / -c vllm"
+
+      - alert: A3GpuNotAllocatable
+        expr: |
+          sum(kube_node_status_allocatable{resource="nvidia_com_gpu"}) == 0
+            and count(kube_node_spec_taint{key="nvidia.com/gpu"}) > 0
+        for: 15m
+        labels: { severity: warning, team: a3 }
+        annotations:
+          summary: "GPU 노드는 있는데 GPU 가 쿠버네티스에 안 잡힘"
+          description: "NVIDIA 장치 플러그인 확인: kubectl -n kube-system get ds nvidia-device-plugin"
+
+  # 2026-12-01 추가 — 보안 에이전트 (안 띄웠으면 지표가 없어 안 울린다)
+  #   취약점 자체 알림은 에이전트가 Slack 으로 직접 보낸다. 여기는 "에이전트가 제대로 일하는가" 감시
+  - name: a3-secops
+    rules:
+      - alert: A3SecopsAgentDown
+        expr: up{job="secops"} == 0
+        for: 10m
+        labels: { severity: warning, team: a3 }
+        annotations:
+          summary: "보안 에이전트 응답 없음 → 새 취약점 알림이 멈춤"
+          description: "kubectl -n secops logs deploy/sbom-agent --tail=100"
+
+      - alert: A3SecopsScanFailing
+        expr: sum(increase(a3_secops_runs_total{result="error"}[2h])) >= 3
+        for: 0m
+        labels: { severity: warning, team: a3 }
+        annotations:
+          summary: "보안 검사가 2시간 동안 3번 이상 실패"
+          description: "S3·OSV·Bedrock·GitLab 연결 확인: kubectl -n secops logs deploy/sbom-agent | grep ERROR"
+
+      - alert: A3SecopsScanStale
+        expr: time() - max(a3_secops_last_run_timestamp_seconds{result="ok"}) > 3 * 3600
+        for: 10m
+        labels: { severity: warning, team: a3 }
+        annotations:
+          summary: "보안 검사 3시간째 성공 기록 없음"
+          description: "주기 검사가 멈췄거나 계속 실패 중. 로그 확인"
+
+      - alert: A3SecopsP1Unresolved
+        expr: sum(a3_secops_findings_open{priority="P1"}) > 0
+        for: 24h
+        labels: { severity: warning, team: a3 }
+        annotations:
+          summary: "P1 취약점 {{ $value }}건 하루 넘게 미조치"
+          description: "Slack 보안 채널의 Accept 대기 건 또는 Grafana 'A3 보안' 대시보드 확인"

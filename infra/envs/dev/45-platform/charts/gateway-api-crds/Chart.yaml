@@ -1,0 +1,7 @@
+apiVersion: v2
+name: a3-gateway-api-crds
+description: Kubernetes Gateway API CRD (standard 채널) — Istio 게이트웨이·waypoint, Argo Rollouts 트래픽 분배가 쓴다
+type: application
+# 차트 버전 = Gateway API 버전. 올릴 때는 templates/ 의 파일을 새 standard-install.yaml 로 교체
+version: 1.6.3
+appVersion: "v1.6.3"

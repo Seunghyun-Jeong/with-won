@@ -1,0 +1,45 @@
+# ===========================================================================
+# 고객 웹 점진 배포 — 블루그린 (Argo Rollouts)
+#   새 버전을 전부 띄워서 미리보기(preview)로만 연결 → 2분 뒤 자동으로 한 번에 전환
+#   전환 전 확인: 헤더 x-a3-preview: true 를 붙여 접속하면 새 버전이 보인다 (httproute.yaml)
+#     curl -H 'x-a3-preview: true' https://CHANNEL_HOSTNAME/
+#   전환 전에 문제가 보이면 abort → 기존 버전 그대로
+#   전환 후 1분 동안 이전 버전 파드를 남겨 둔다 → 바로 되돌리기 가능 (kubectl argo rollouts undo relief-customer -n relief-app)
+#   시연 때 수동 전환으로 하려면 autoPromotionEnabled: false 로 바꾸고 promote 버튼
+# ===========================================================================
+apiVersion: v1
+kind: Service
+metadata:
+  name: relief-customer-preview
+spec:
+  selector:
+    app: relief-customer
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: relief-customer
+spec:
+  # replicas 는 HPA(hpa.yaml)가 관리
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app: relief-customer
+  workloadRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: relief-customer
+    scaleDown: progressively
+  progressDeadlineSeconds: 600
+  progressDeadlineAbort: true
+  strategy:
+    blueGreen:
+      activeService: relief-customer # customer.yaml 의 서비스
+      previewService: relief-customer-preview
+      autoPromotionEnabled: true
+      autoPromotionSeconds: 120
+      scaleDownDelaySeconds: 60

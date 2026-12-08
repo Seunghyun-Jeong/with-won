@@ -1,0 +1,17 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "components": [
+    {"type": "library", "name": "spring-core", "group": "org.springframework", "version": "6.1.0",
+     "purl": "pkg:maven/org.springframework/spring-core@6.1.0"},
+    {"type": "library", "name": "requests", "version": "2.31.0", "purl": "pkg:pypi/requests@2.31.0"},
+    {"type": "library", "name": "libssl3", "version": "3.0.11-1~deb12u2",
+     "purl": "pkg:deb/debian/libssl3@3.0.11-1~deb12u2?arch=amd64&distro=debian-12.5",
+     "properties": [
+       {"name": "aquasecurity:trivy:SrcName", "value": "openssl"},
+       {"name": "aquasecurity:trivy:SrcVersion", "value": "3.0.11"},
+       {"name": "aquasecurity:trivy:SrcRelease", "value": "1~deb12u2"}
+     ]},
+    {"type": "application", "name": "app.jar"}
+  ]
+}

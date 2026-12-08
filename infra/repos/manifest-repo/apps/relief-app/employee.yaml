@@ -1,0 +1,84 @@
+# ===========================================================================
+# WITH WON 직원 심사 웹 — 업무계 (Next.js)
+#   next start (Node). /api 는 이 파드를 안 거친다 → 게이트웨이가 백엔드로 바로
+#   이미지 태그는 GitLab CI(update-manifest)가 자동으로 바꾼다 → 그 순간 블루그린 시작 (rollout-employee.yaml)
+#   주소: 업무계 withwon.site (Ingress ingress.yaml → 게이트웨이 → httproute.yaml 의 relief-employee-web)
+# ===========================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: relief-employee
+  labels:
+    app: relief-employee
+spec:
+  # replicas 는 HPA(hpa.yaml)가 관리 → 여기 적으면 ArgoCD 와 HPA 가 서로 덮어쓴다
+  selector:
+    matchLabels:
+      app: relief-employee
+  template:
+    metadata:
+      labels:
+        app: relief-employee
+    spec:
+      # AZ 분산: 같은 노드엔 절대 같이 안 뜨고(노드 2대 → 자연히 2a·2c 로 갈림), AZ 도 최대한 나눈다
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app: relief-employee
+          matchLabelKeys: [rollouts-pod-template-hash]
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: relief-employee
+          matchLabelKeys: [rollouts-pod-template-hash]
+      # AWS 권한·쿠버네티스 API 둘 다 필요 없음
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: web
+          image: ACCOUNT_ID.dkr.ecr.ap-northeast-2.amazonaws.com/a3-dev-relief-employee:initial
+          ports:
+            - name: http
+              containerPort: 3000
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: relief-employee
+spec:
+  selector:
+    app: relief-employee
+  ports:
+    - name: http
+      port: 80
+      targetPort: 3000

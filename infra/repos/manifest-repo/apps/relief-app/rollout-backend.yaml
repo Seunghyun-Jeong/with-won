@@ -1,0 +1,112 @@
+# ===========================================================================
+# 백엔드 점진 배포 — 카나리 (Argo Rollouts)
+#   backend.yaml 의 Deployment 를 그대로 두고 참조(workloadRef)한다
+#     → GitLab CI 는 지금처럼 backend.yaml 의 image 만 바꾸면 되고, 그 순간 카나리가 시작된다
+#     → Deployment 파드는 Rollout 파드가 뜨는 만큼 0 으로 줄어든다 (scaleDown: progressively)
+#   진행: 10% → 2분 → 30% → 2분 → 60% → 2분 → 100%
+#   검사: 매 1분 canary 의 5xx 비율(Istio 지표). 5% 넘으면 두 번째에 자동 중단·롤백 → Slack 알림(A3RolloutDegraded)
+#   새 버전 파드가 10분 안에 Ready 가 안 되면(이미지·설정 오류) 역시 자동 중단
+#   수동 조작: Rollouts 대시보드(localhost:13100) 또는 kubectl argo rollouts promote|abort relief-backend -n relief-app
+# ===========================================================================
+# 서비스계정: 메시 신원(mTLS, a3-mesh 접근 정책) + AWS Pod Identity(40-eks backend_pod_identity, S3 증빙·샘플)
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: relief-backend
+---
+# 트래픽 분배용 서비스 2개. 어느 버전 파드를 가리킬지는 Rollouts 가 selector 에 해시를 붙여 정한다
+apiVersion: v1
+kind: Service
+metadata:
+  name: relief-backend-stable
+spec:
+  selector:
+    app: relief-backend
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: relief-backend-canary
+spec:
+  selector:
+    app: relief-backend
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: relief-backend
+spec:
+  # replicas 는 HPA(hpa.yaml)가 관리
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app: relief-backend
+  workloadRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: relief-backend
+    scaleDown: progressively
+  progressDeadlineSeconds: 600
+  progressDeadlineAbort: true
+  strategy:
+    canary:
+      stableService: relief-backend-stable
+      canaryService: relief-backend-canary
+      abortScaleDownDelaySeconds: 30
+      trafficRouting:
+        plugins:
+          argoproj-labs/gatewayAPI:
+            # 채널계·업무계 API 경로가 도메인별로 나뉘어 있어서 두 라우트의 비율을 같이 바꾼다 (httproute.yaml)
+            httpRoutes:
+              - name: relief-api-channel
+              - name: relief-api-work
+            namespace: relief-app
+      analysis:
+        templates:
+          - templateName: a3-http-error-rate
+        startingStep: 1
+        args:
+          - name: service
+            value: relief-backend-canary
+          - name: namespace
+            value: relief-app
+      steps:
+        - setWeight: 10
+        - pause: { duration: 2m }
+        - setWeight: 30
+        - pause: { duration: 2m }
+        - setWeight: 60
+        - pause: { duration: 2m }
+---
+# 자동 분석 기준 — canary 로 간 요청 중 5xx 비율 (입구 게이트웨이가 남긴 Istio 지표)
+# 요청이 하나도 없으면 0 으로 본다 (dev 는 트래픽이 적어서)
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: a3-http-error-rate
+spec:
+  args:
+    - name: service
+    - name: namespace
+  metrics:
+    - name: http-5xx-rate
+      interval: 1m
+      failureLimit: 1
+      successCondition: result[0] < 0.05
+      provider:
+        prometheus:
+          address: http://kube-prometheus-stack-prometheus.monitoring.svc:9090
+          query: |
+            (
+              sum(rate(istio_requests_total{destination_service_name="{{args.service}}", destination_service_namespace="{{args.namespace}}", response_code=~"5.."}[2m]))
+              /
+              clamp_min(sum(rate(istio_requests_total{destination_service_name="{{args.service}}", destination_service_namespace="{{args.namespace}}"}[2m])), 0.000001)
+            ) or on() vector(0)

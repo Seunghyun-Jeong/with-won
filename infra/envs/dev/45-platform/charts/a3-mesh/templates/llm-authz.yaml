@@ -1,0 +1,45 @@
+{{- if and .Values.authz.enabled .Values.llm.enabled }}
+# ---------------------------------------------------------------------------
+# 로컬 LLM 접근 정책 — SBOM·내부 정보가 들어가는 모델이라 허용된 서비스계정만 호출
+#   L7 (waypoint): llm-* 서비스는 clients 목록의 서비스계정만
+#   L4 (ztunnel) : LLM 파드는 waypoint 를 거친 요청만 (파드 IP 직접 호출 우회 차단)
+#   kubectl port-forward 는 메시를 거치지 않아 관리자 테스트는 가능
+# ---------------------------------------------------------------------------
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: llm-from-clients
+  namespace: {{ .Values.agentNamespace }}
+spec:
+  targetRefs:
+    {{- range .Values.llm.services }}
+    - kind: Service
+      group: ""
+      name: {{ . }}
+    {{- end }}
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals:
+              {{- range .Values.llm.clients }}
+              {{- $p := splitList "/" . }}
+              - cluster.local/ns/{{ index $p 0 }}/sa/{{ index $p 1 }}
+              {{- end }}
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: llm-from-waypoint
+  namespace: {{ .Values.agentNamespace }}
+spec:
+  selector:
+    matchLabels:
+      app: a3-llm
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/{{ .Values.agentNamespace }}/sa/waypoint
+{{- end }}
