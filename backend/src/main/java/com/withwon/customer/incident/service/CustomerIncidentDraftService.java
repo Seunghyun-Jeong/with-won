@@ -55,7 +55,11 @@ public class CustomerIncidentDraftService {
             var evidenceKeys = jdbc.queryForList("""
                     SELECT ev.storage_key FROM evidence_versions ev
                     JOIN evidence_files ef ON ef.id = ev.evidence_file_id WHERE ef.incident_id = ?
-                    """, String.class, incidentId);
+                    UNION ALL
+                    SELECT ev.masked_storage_key FROM evidence_versions ev
+                    JOIN evidence_files ef ON ef.id = ev.evidence_file_id
+                    WHERE ef.incident_id = ? AND ev.masked_storage_key IS NOT NULL
+                    """, String.class, incidentId, incidentId);
             jdbc.update("DELETE FROM application_consents WHERE incident_id = ?", incidentId);
             jdbc.update("DELETE FROM incident_transactions WHERE incident_id = ?", incidentId);
             jdbc.update("DELETE FROM ai_jobs WHERE incident_id = ?", incidentId);

@@ -2,11 +2,13 @@ package com.withwon.integration.ai.service;
 
 import com.withwon.integration.ai.dto.Bbox;
 import com.withwon.integration.ai.dto.ReadLine;
+import com.withwon.integration.ai.dto.ReadWord;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.text.PDFTextStripper;
@@ -51,6 +53,9 @@ public class PdfTextExtractor {
         private final StringBuilder text = new StringBuilder();
         // 띄어쓰기 글자는 담지 않는다. 간격을 마지막 보이는 글자에서 재고, bbox가 셀 밖으로 늘지 않게.
         private final List<TextPosition> positions = new ArrayList<>();
+        // 마스킹 사본이 가릴 곳을 단어 단위로 찾으려는 것이다. 단어는 띄어쓰기 글자와 단어 구분에서 끊는다.
+        private final List<ReadWord> words = new ArrayList<>();
+        private final List<TextPosition> wordPositions = new ArrayList<>();
 
         LineStripper() {
             setSortByPosition(true);
@@ -62,6 +67,7 @@ public class PdfTextExtractor {
                 String ch = p.getUnicode();
                 if (ch.isBlank()) {
                     text.append(' ');
+                    endWord();
                     continue;
                 }
                 if (!positions.isEmpty()) {
@@ -73,12 +79,14 @@ public class PdfTextExtractor {
                 }
                 text.append(ch);
                 positions.add(p);
+                wordPositions.add(p);
             }
         }
 
         @Override
         protected void writeWordSeparator() {
             text.append(' ');
+            endWord();
         }
 
         @Override
@@ -92,13 +100,23 @@ public class PdfTextExtractor {
             flushLine();
         }
 
+        private void endWord() {
+            if (!wordPositions.isEmpty()) {
+                words.add(new ReadWord(wordPositions.stream().map(TextPosition::getUnicode).collect(Collectors.joining()),
+                        bboxOf(wordPositions)));
+                wordPositions.clear();
+            }
+        }
+
         private void flushLine() {
+            endWord();
             String line = text.toString().strip();
             if (!line.isEmpty()) {
-                lines.add(new ReadLine(getCurrentPageNo(), bboxOf(positions), line));
+                lines.add(new ReadLine(getCurrentPageNo(), bboxOf(positions), line, List.copyOf(words)));
             }
             text.setLength(0);
             positions.clear();
+            words.clear();
         }
 
         // YDirAdj는 위에서 잰 글자 바닥선이라 글자 높이만큼 빼야 윗변이 된다.

@@ -2,6 +2,7 @@ package com.withwon.integration.ai.client;
 
 import com.withwon.integration.ai.dto.Bbox;
 import com.withwon.integration.ai.dto.ReadLine;
+import com.withwon.integration.ai.dto.ReadWord;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -99,18 +100,20 @@ public class ClovaOcrParser {
     private ReadLine toLine(List<JsonNode> words, int page, double pageWidth, double pageHeight) {
         double minX = Double.MAX_VALUE, minY = Double.MAX_VALUE, maxX = -Double.MAX_VALUE, maxY = -Double.MAX_VALUE;
         var text = new StringBuilder();
+        var readWords = new ArrayList<ReadWord>();
         for (JsonNode word : words) {
             if (!text.isEmpty()) {
                 text.append(' ');
             }
             text.append(word.path("inferText").stringValue());
+            readWords.add(new ReadWord(word.path("inferText").stringValue(), bounds(word, pageWidth, pageHeight)));
             var box = bounds(word, 1, 1);
             minX = Math.min(minX, box.x());
             minY = Math.min(minY, box.y());
             maxX = Math.max(maxX, box.x() + box.w());
             maxY = Math.max(maxY, box.y() + box.h());
         }
-        return new ReadLine(page, Bbox.ofCorners(minX, minY, maxX, maxY, pageWidth, pageHeight), text.toString());
+        return new ReadLine(page, Bbox.ofCorners(minX, minY, maxX, maxY, pageWidth, pageHeight), text.toString(), readWords);
     }
 
     private Bbox bounds(JsonNode word, double pageWidth, double pageHeight) {

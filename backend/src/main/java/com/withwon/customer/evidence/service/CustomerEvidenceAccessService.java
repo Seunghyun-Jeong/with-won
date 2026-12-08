@@ -60,7 +60,12 @@ public class CustomerEvidenceAccessService {
                         evidenceFileId, customerId);
         evidenceVersionRepository.deleteAllByEvidenceFile_Id(evidenceFileId);
         evidenceFileRepository.delete(evidenceFile);
-        versions.forEach(version -> evidenceStorage.delete(version.getStorageKey()));
+        versions.forEach(version -> {
+            evidenceStorage.delete(version.getStorageKey());
+            if (version.getMaskedStorageKey() != null) {
+                evidenceStorage.delete(version.getMaskedStorageKey());
+            }
+        });
     }
 
     private EvidenceFile findEvidence(Long customerId, Long incidentId, Long evidenceFileId) {

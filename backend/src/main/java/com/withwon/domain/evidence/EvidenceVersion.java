@@ -31,6 +31,12 @@ public class EvidenceVersion {
     @Column(name = "storage_key", nullable = false, unique = true, length = 500)
     private String storageKey;
 
+    @Column(name = "masked_storage_key", unique = true, length = 500)
+    private String maskedStorageKey;
+
+    @Column(name = "masked_mime_type", length = 100)
+    private String maskedMimeType;
+
     @Column(name = "original_name", nullable = false, length = 255)
     private String originalName;
 
@@ -89,6 +95,12 @@ public class EvidenceVersion {
         this.extractionError = null;
     }
 
+    /** 개인정보를 가린 사본을 저장한 키와 종류. 사본을 만들지 못한 서류는 호출하지 않아 둘 다 null로 남는다. */
+    public void attachMaskedCopy(String maskedStorageKey, String maskedMimeType) {
+        this.maskedStorageKey = maskedStorageKey;
+        this.maskedMimeType = maskedMimeType;
+    }
+
     /** 텍스트 추출 실패(직원-4). reason은 화면에 보일 이유이고 255자 안으로 자른다. */
     public void failExtraction(String reason) {
         this.extractionStatus = ExtractionStatus.FAILED.name();
@@ -114,6 +126,14 @@ public class EvidenceVersion {
 
     public String getStorageKey() {
         return storageKey;
+    }
+
+    public String getMaskedStorageKey() {
+        return maskedStorageKey;
+    }
+
+    public String getMaskedMimeType() {
+        return maskedMimeType;
     }
 
     public String getOriginalName() {

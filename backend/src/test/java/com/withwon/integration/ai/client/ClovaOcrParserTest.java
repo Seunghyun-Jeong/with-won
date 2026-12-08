@@ -3,6 +3,7 @@ package com.withwon.integration.ai.client;
 import com.withwon.integration.ai.TestFiles;
 import com.withwon.integration.ai.dto.Bbox;
 import com.withwon.integration.ai.dto.ReadLine;
+import com.withwon.integration.ai.dto.ReadWord;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
@@ -24,6 +25,15 @@ class ClovaOcrParserTest {
         List<ReadLine> lines = parser.parsePdf(TestFiles.officialClovaExample(), 1);
 
         assertThat(lines).extracting(ReadLine::text).containsExactly("How beautiful", "this world is");
+    }
+
+    @Test
+    void 줄마다_필드별_단어_박스가_채워진다() throws IOException {
+        ReadLine first = parser.parsePdf(TestFiles.officialClovaExample(), 1).get(0);
+
+        assertThat(first.words()).extracting(ReadWord::text).containsExactly("How beautiful");
+        assertThat(first.words().get(0).bbox().x()).isCloseTo(first.bbox().x(), within(1e-9));
+        assertThat(first.words().get(0).bbox().w()).isCloseTo(first.bbox().w(), within(1e-9));
     }
 
     @Test
