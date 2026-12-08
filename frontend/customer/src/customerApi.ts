@@ -211,6 +211,8 @@ export function customerApi(accessToken: string, onExpired: () => void) {
     download: (id: number, evidenceId: number, signal?: AbortSignal) => http
       .get<Blob>(incident(id) + `/evidences/${evidenceId}/content`, { responseType: 'blob', signal }).then(({ data }) => data),
     prechecks: (id: number, signal?: AbortSignal) => get<Precheck>(incident(id) + '/evidences/prechecks', undefined, signal),
+    prepareFromEvidence: (id: number) =>
+      write<EvidenceApplication>('POST', incident(id) + '/evidences/application-preview', undefined, undefined, 120_000),
     confirmEvidence: (id: number, evidenceFileId: number, evidenceVersionId: number, values: Record<string, string>) =>
       write<Precheck>('POST', incident(id) + `/evidences/${evidenceFileId}/confirmation`, { evidenceVersionId, values }),
     retryPrecheck: (id: number, evidenceFileId: number) =>

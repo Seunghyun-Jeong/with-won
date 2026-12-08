@@ -26,7 +26,7 @@ public final class ApplicationEvidenceExtractor {
             + "|(?:동의|승인)(?:했|하였|함)");
     private static final Pattern CLAUSES = Pattern.compile("(?<=[.!?])\\s+|(?<=했고|하였고|했고,|하였고,)\\s+");
     private static final Pattern RELIEF_NARRATIVE = Pattern.compile("^\\s*피해\\s*구제\\s*신청\\s*사유\\s*[:：]?\\s*");
-    private static final Pattern POLICE_NARRATIVE_END = Pattern.compile("^(?:위와 같이|발급|용도|담당자|※|[가-힣\\s]+경찰서\\s*장$)");
+    private static final Pattern POLICE_NARRATIVE_END = Pattern.compile("^(?:위와 같이|발급|용도|담당자|※|(?:접수|신고)\\s*(?:\\([^)]*\\))?\\s*(?:일시|일자)|[가-힣\\s]+경찰서\\s*장$)");
     private static final String ACCOUNT_HOLDER = "명의인";
 
     private ApplicationEvidenceExtractor() {}
@@ -66,15 +66,31 @@ public final class ApplicationEvidenceExtractor {
 
     public static Police police(List<ReadLine> lines) {
         var fields = FormFieldExtractor.policeReport(lines);
-        String issuer = value(fields.issuer()).replaceFirst("장$", "");
-        String date = lines.stream().map(ReadLine::text).filter(line -> line.matches(".*(?:신고|접수)\\s*(?:일시|일자|일)\\s*[:：]?.*"))
-                .map(ApplicationEvidenceExtractor::date).filter(value -> !value.isBlank()).findFirst().orElse("");
+        String issuer = agencyOf(value(fields.issuer()));
+        String date = reportDate(lines);
         if (date.isBlank()) date = date(next(lines, "신고일", DATE));
         if (date.isBlank()) date = date(next(lines, "접수일", DATE));
         var singleTransfers = fields.transfers().stream().filter(item -> item.count() == 1 && item.amount() > 0)
                 .map(item -> new Transfer("", item.bank(), item.account(), item.holder(), item.amount())).distinct().toList();
         return new Police(issuer, date, value(fields.caseNumber()),
                 section(lines, FormFieldExtractor.POLICE_NARRATIVE, POLICE_NARRATIVE_END), value(fields.victimAccount()), singleTransfers);
+    }
+
+    /** 발급 기관(예: 대전유성누리경찰서장)에서 수사기관 이름을 만든다. 끝의 "장"을 뗀다. */
+    public static String agencyOf(String issuer) {
+        return issuer.replaceFirst("장$", "");
+    }
+
+    /** "접수(신고)일시" 처럼 라벨 줄과 값 줄이 나뉘어 읽히면 라벨 다음 줄에서 날짜를 읽는다. */
+    private static String reportDate(List<ReadLine> lines) {
+        for (int index = 0; index < lines.size(); index++) {
+            String text = lines.get(index).text();
+            if (!text.matches(".*(?:신고|접수)\\s*(?:\\(\\s*(?:신고|접수)\\s*\\))?\\s*(?:일시|일자|일)\\s*[:：]?.*")) continue;
+            String date = date(text);
+            if (date.isBlank() && index + 1 < lines.size()) date = date(lines.get(index + 1).text());
+            if (!date.isBlank()) return date;
+        }
+        return "";
     }
 
     public static List<Transfer> policeTransfersFor(Relief relief, Police police) {
@@ -189,6 +205,10 @@ public final class ApplicationEvidenceExtractor {
                 if (!match.find()) continue;
                 foundHeading = true;
                 text = text.substring(match.end());
+            } else {
+                // "사고개요"와 "(신고내용)"처럼 제목이 두 줄로 나뉘어 읽히면 둘째 제목도 본문에서 뺀다.
+                var again = heading.matcher(text);
+                if (again.find()) text = text.substring(again.end());
             }
             if (end.matcher(text).find()) break;
             if (!text.isBlank()) content.add(text);

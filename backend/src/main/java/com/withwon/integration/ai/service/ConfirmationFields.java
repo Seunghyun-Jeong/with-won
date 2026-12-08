@@ -24,7 +24,7 @@ import java.util.function.Function;
  */
 public final class ConfirmationFields {
 
-    static final DateTimeFormatter AT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+    public static final DateTimeFormatter AT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
     private ConfirmationFields() {
     }
