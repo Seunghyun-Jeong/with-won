@@ -293,7 +293,18 @@ class UploadPrecheckServiceTest {
     }
 
     private static boolean mismatch(DocumentType type, List<ReadLine> lines, PrecheckAppInput app) {
-        return UploadPrecheckService.transactionMismatch(type, valuesOf(type, lines), app.selected());
+        return mismatch(type, valuesOf(type, lines), app.selected());
+    }
+
+    private static boolean mismatch(DocumentType type, Map<String, String> values, List<SelectedTransfer> selected) {
+        return UploadPrecheckService.transactionMismatches(type, List.of(values), selected).getFirst();
+    }
+
+    private static Map<String, String> transfer(String account, String amount) {
+        Map<String, String> values = new HashMap<>();
+        values.put("transfer1Account", account);
+        values.put("transfer1Amount", amount);
+        return values;
     }
 
     private static Map<String, String> valuesOf(DocumentType type, List<ReadLine> lines) {
@@ -365,7 +376,53 @@ class UploadPrecheckServiceTest {
         values.put("transfer2Account", "");
         values.put("transfer2Amount", "1000000");
 
-        assertThat(UploadPrecheckService.transactionMismatch(DocumentType.RELIEF_APPLICATION, values, app.selected())).isFalse();
+        assertThat(mismatch(DocumentType.RELIEF_APPLICATION, values, app.selected())).isFalse();
+    }
+
+    private static final SelectedTransfer KB = new SelectedTransfer("국민은행", "941802-00-275816", 6_700_000L, AT);
+    private static final SelectedTransfer HANA = new SelectedTransfer("하나은행", "620-308815-27507", 5_000_000L, AT.plusMinutes(13));
+    private static final SelectedTransfer KAKAO = new SelectedTransfer("카카오뱅크", "3333-27-9014462", 3_000_000L, AT.plusHours(3));
+
+    @Test
+    void 신청서를_쪽마다_따로_올려도_고른_거래가_나눠_있으면_불일치가_아니다() {
+        var docs = List.of(transfer("941802-00-275816", "6700000"), transfer("620-308815-27507", "5000000"),
+                transfer("3333-27-9014462", "3000000"));
+
+        assertThat(UploadPrecheckService.transactionMismatches(DocumentType.RELIEF_APPLICATION, docs, List.of(KB, HANA, KAKAO)))
+                .containsExactly(false, false, false);
+    }
+
+    @Test
+    void 신청서들을_합쳐도_고른_거래의_계좌가_빠졌으면_모두_불일치다() {
+        var docs = List.of(transfer("941802-00-275816", "6700000"), transfer("620-308815-27507", "5000000"));
+
+        assertThat(UploadPrecheckService.transactionMismatches(DocumentType.RELIEF_APPLICATION, docs, List.of(KB, HANA, KAKAO)))
+                .containsExactly(true, true);
+    }
+
+    @Test
+    void 신청서_중_한_장에_못_읽은_계좌가_있으면_빠진_계좌로_보지_않는다() {
+        var docs = List.of(transfer("941802-00-275816", "6700000"), transfer("", "5000000"));
+
+        assertThat(UploadPrecheckService.transactionMismatches(DocumentType.RELIEF_APPLICATION, docs, List.of(KB, HANA, KAKAO)))
+                .containsExactly(false, false);
+    }
+
+    @Test
+    void 신청서_중_한_장에서_이체를_하나도_못_읽으면_빠진_계좌로_보지_않는다() {
+        var docs = List.of(transfer("941802-00-275816", "6700000"), new HashMap<String, String>());
+
+        assertThat(UploadPrecheckService.transactionMismatches(DocumentType.RELIEF_APPLICATION, docs, List.of(KB, HANA)))
+                .containsExactly(false, false);
+    }
+
+    @Test
+    void 신청서_한_장의_금액이_틀리면_그_장만_불일치다() {
+        var docs = List.of(transfer("941802-00-275816", "6700000"), transfer("620-308815-27507", "4000000"),
+                transfer("3333-27-9014462", "3000000"));
+
+        assertThat(UploadPrecheckService.transactionMismatches(DocumentType.RELIEF_APPLICATION, docs, List.of(KB, HANA, KAKAO)))
+                .containsExactly(false, true, false);
     }
 
     @Test
@@ -387,16 +444,16 @@ class UploadPrecheckServiceTest {
         values.put("transfer1Account", "220-456-789012");
         values.put("transfer1Amount", "3,000,000");
         values.put("transfer1At", "2026-11-18 15:10");
-        assertThat(UploadPrecheckService.transactionMismatch(DocumentType.RELIEF_APPLICATION, values, APP.selected())).isFalse();
+        assertThat(mismatch(DocumentType.RELIEF_APPLICATION, values, APP.selected())).isFalse();
 
         values.put("transfer1Amount", "삼백만");
         values.put("transfer1At", "어제");
-        assertThat(UploadPrecheckService.transactionMismatch(DocumentType.RELIEF_APPLICATION, values, APP.selected())).isFalse();
+        assertThat(mismatch(DocumentType.RELIEF_APPLICATION, values, APP.selected())).isFalse();
         values.put("transfer1Amount", "");
-        assertThat(UploadPrecheckService.transactionMismatch(DocumentType.RELIEF_APPLICATION, values, APP.selected())).isFalse();
+        assertThat(mismatch(DocumentType.RELIEF_APPLICATION, values, APP.selected())).isFalse();
 
         values.put("transfer1Amount", "3,500,000");
-        assertThat(UploadPrecheckService.transactionMismatch(DocumentType.RELIEF_APPLICATION, values, APP.selected())).isTrue();
+        assertThat(mismatch(DocumentType.RELIEF_APPLICATION, values, APP.selected())).isTrue();
     }
 
     @Test
@@ -406,7 +463,7 @@ class UploadPrecheckServiceTest {
         values.put("transfer1Account", "220-456-789012");
         values.put("transfer1Amount", "3,000,000");
 
-        assertThat(UploadPrecheckService.transactionMismatch(DocumentType.INCIDENT_CONFIRMATION, values, APP.selected())).isFalse();
+        assertThat(mismatch(DocumentType.INCIDENT_CONFIRMATION, values, APP.selected())).isFalse();
     }
 
     @Test

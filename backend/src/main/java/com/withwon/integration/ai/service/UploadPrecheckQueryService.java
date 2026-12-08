@@ -27,6 +27,7 @@ import com.withwon.integration.ai.dto.PrecheckVerdict;
 import com.withwon.integration.ai.dto.UploadPrecheckReport;
 import com.withwon.integration.ai.dto.UploadPrecheckReport.Item;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -88,7 +89,9 @@ public class UploadPrecheckQueryService {
                 .forEach(j -> jobByKey.put(j.getRequestKey(), j));
 
         List<Item> items = new ArrayList<>();
-        List<SelectedTransfer> selected = null;
+        // 이체 비교는 같은 종류 서류를 합쳐서 하므로 비교 대상 서류의 값과 items 위치를 종류별로 모은다
+        Map<DocumentType, List<Map<String, String>>> comparedValues = new EnumMap<>(DocumentType.class);
+        Map<DocumentType, List<Integer>> comparedAt = new EnumMap<>(DocumentType.class);
         for (EvidenceVersion version : targets) {
             PrecheckVerdict verdict = consented ? verdict(version, jobByKey.get(readKey(version)), jobByKey.get(precheckKey(version)))
                     : verdict(PrecheckStatus.NOT_CONSENTED, PrecheckReason.NOT_CONSENTED,
@@ -101,15 +104,25 @@ public class UploadPrecheckQueryService {
             CustomerConfirmation confirmation = CustomerConfirmation.fromJson(version.getCustomerConfirmation());
             DocumentType type = DocumentType.valueOf(version.getEvidenceFile().getDocumentType());
             List<ConfirmationField> fields = ConfirmationFields.of(type, version.getExtractedChunks());
-            List<PrecheckMessage> notices = verdict.notices();
             if (verdict.status().canProceed() && COMPARED_WITH_TRANSACTIONS.contains(type)) {
-                if (selected == null) {
-                    selected = PrecheckAppInput.selectedTransfers(transactions.findSelectedOutgoing(incidentId));
-                }
-                notices = withTransactionNotice(notices, UploadPrecheckService.transactionMismatch(type, valuesOf(fields, confirmation), selected));
+                comparedValues.computeIfAbsent(type, k -> new ArrayList<>()).add(valuesOf(fields, confirmation));
+                comparedAt.computeIfAbsent(type, k -> new ArrayList<>()).add(items.size());
             }
             items.add(new Item(version.getEvidenceFile().getId(), version.getId(), type.name(), verdict.status(),
-                    verdict.status().canProceed() && confirmation != null, verdict.reasons(), notices, fields, confirmation));
+                    verdict.status().canProceed() && confirmation != null, verdict.reasons(), verdict.notices(), fields, confirmation));
+        }
+        if (!comparedValues.isEmpty()) {
+            List<SelectedTransfer> selected = PrecheckAppInput.selectedTransfers(transactions.findSelectedOutgoing(incidentId));
+            comparedValues.forEach((type, values) -> {
+                List<Boolean> mismatches = UploadPrecheckService.transactionMismatches(type, values, selected);
+                List<Integer> positions = comparedAt.get(type);
+                for (int i = 0; i < positions.size(); i++) {
+                    Item item = items.get(positions.get(i));
+                    items.set(positions.get(i), new Item(item.evidenceFileId(), item.evidenceVersionId(), item.documentType(),
+                            item.status(), item.canProceed(), item.reasons(), withTransactionNotice(item.notices(), mismatches.get(i)),
+                            item.fields(), item.confirmation()));
+                }
+            });
         }
         boolean canProceed = CustomerApplicationPreviewService.REQUIRED_DOCUMENTS.stream()
                         .allMatch(type -> items.stream().anyMatch(item -> item.documentType().equals(type.name())))

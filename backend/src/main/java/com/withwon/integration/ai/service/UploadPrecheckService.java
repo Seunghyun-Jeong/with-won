@@ -48,11 +48,12 @@ import org.springframework.stereotype.Service;
  * 바로 다른 서류로 막는다(빨리 알리려는 것이다). 제목이 안 보이면(촬영본 OCR 등) 분류(ClassifyService)로 가른다. 분류가 다시 해도 같은 이유로 실패하거나
  * 근거가 검증되지 않으면(거절, 형식 오류, 틀린 인용) 이 단계는 통과로 본다. 일시적 호출 실패는 큐가 다시 돌린다(transientFailure). 점검이 장애로 고객을 막지 않게 하려는 것이다.
  *
- * <p>이체 비교(transactionMismatch)의 규칙은 여기에 있지만 check가 아니라 조회(UploadPrecheckQueryService)가 매번 부른다. 고객이 칸을 고치거나
+ * <p>이체 비교(transactionMismatches)의 규칙은 여기에 있지만 check가 아니라 조회(UploadPrecheckQueryService)가 매번 부른다. 고객이 칸을 고치거나
  * 고른 거래를 나중에 바꿔도 안내가 맞게 하려는 것이다. 그래서 읽은 값뿐 아니라 고객이 확인한 값(칸 key와 값 맵)도 같은 규칙으로 비교한다.
  * 이체 비교는 서류의 이체(신청서 쪽마다 하나, 확인원 이체 묶음)와 고른 출금 거래를 받는 계좌별로 묶어서 한다. 서류의 금액이 그 계좌로 보낸
- * 합계이기 때문이다. 신청서의 시각은 그 계좌로 처음 보낸 거래와 분까지 맞춘다. 고른 거래가 없으면 이체와 피해금액 비교를 하지 않는다.
- * 서류에서 못 읽은 값(금액, 계좌, 이체 전체)은 비교에서 빼고, 못 읽은 계좌가 있으면 어느 거래가 빠졌는지 알 수 없어 "서류에 없음" 안내도 하지 않는다.
+ * 합계이기 때문이다. 서류마다는 자기가 적은 이체가 고른 거래와 맞는지만 보고, 고른 거래가 서류에 빠졌는지는 같은 종류 서류를 합쳐서 본다.
+ * 신청서는 사기이용계좌마다, 또는 쪽마다 따로 올라와 한 장에 고른 거래가 모두 있지 않아서다. 신청서의 시각은 그 계좌로 처음 보낸 거래와 분까지 맞춘다. 고른 거래가 없으면 이체와 피해금액 비교를 하지 않는다.
+ * 서류에서 못 읽은 값(금액, 계좌, 이체 전체)은 비교에서 빼고, 못 읽은 계좌가 있거나 이체를 못 읽은 서류가 있으면 어느 거래가 빠졌는지 알 수 없어 "서류에 없음" 안내도 하지 않는다.
  * 은행 이름 규칙은 BankNames(거래 대조와 같음)다.
  */
 @Service
@@ -167,20 +168,24 @@ public class UploadPrecheckService {
         }
     }
 
-    /** 서류 칸 값(key는 ConfirmationFields, 읽은 값이든 고객이 확인한 값이든)이 고른 거래와 맞지 않는지. 어디가 다른지는 안내하지 않는다. */
-    public static boolean transactionMismatch(DocumentType type, Map<String, String> values, List<SelectedTransfer> selected) {
+    /**
+     * 같은 사건의 같은 종류 서류들(칸 key는 ConfirmationFields, 읽은 값이든 고객이 확인한 값이든)이 고른 거래와 맞지 않는지를 서류별로 돌려준다
+     * (documents와 같은 순서). 어디가 다른지는 안내하지 않는다. 서류 자체의 이체가 고른 거래와 다르거나, 서류들을 합쳐도 고른 거래의 계좌가 빠졌으면 불일치다.
+     */
+    public static List<Boolean> transactionMismatches(DocumentType type, List<Map<String, String>> documents,
+            List<SelectedTransfer> selected) {
         if (selected.isEmpty()) {
-            return false;
+            return documents.stream().map(d -> false).toList();
         }
-        List<DocTransfer> docs = new ArrayList<>();
-        for (int no = 1; values.containsKey("transfer" + no + "Account") || values.containsKey("transfer" + no + "Amount"); no++) {
-            String prefix = "transfer" + no;
-            docs.add(new DocTransfer(text(values.get(prefix + "Bank")), text(values.get(prefix + "Account")),
-                    amount(values.get(prefix + "Amount")), at(values.get(prefix + "At"))));
+        List<List<DocTransfer>> transfers = documents.stream().map(UploadPrecheckService::transfersOf).toList();
+        boolean missing = accountMissing(transfers, selected);
+        List<Boolean> result = new ArrayList<>();
+        for (int i = 0; i < documents.size(); i++) {
+            boolean damageMismatch = type == DocumentType.INCIDENT_CONFIRMATION
+                    && damageMismatch(amount(documents.get(i).get("damageAmount")), selected);
+            result.add(missing || transfersMismatch(transfers.get(i), selected) || damageMismatch);
         }
-        boolean damageMismatch = type == DocumentType.INCIDENT_CONFIRMATION
-                && damageMismatch(amount(values.get("damageAmount")), selected);
-        return transfersMismatch(docs, selected) || damageMismatch;
+        return result;
     }
 
     public static PrecheckMessage transactionMismatchNotice() {
@@ -205,13 +210,29 @@ public class UploadPrecheckService {
         }
     }
 
-    private static boolean transfersMismatch(List<DocTransfer> docs, List<SelectedTransfer> selected) {
+    private static List<DocTransfer> transfersOf(Map<String, String> values) {
+        List<DocTransfer> docs = new ArrayList<>();
+        for (int no = 1; values.containsKey("transfer" + no + "Account") || values.containsKey("transfer" + no + "Amount"); no++) {
+            String prefix = "transfer" + no;
+            docs.add(new DocTransfer(text(values.get(prefix + "Bank")), text(values.get(prefix + "Account")),
+                    amount(values.get(prefix + "Amount")), at(values.get(prefix + "At"))));
+        }
+        return docs;
+    }
+
+    private static Map<String, List<SelectedTransfer>> byAccount(List<SelectedTransfer> selected) {
         Map<String, List<SelectedTransfer>> byAccount = new LinkedHashMap<>();
         for (SelectedTransfer t : selected) {
             if (t.account() != null) {
                 byAccount.computeIfAbsent(AccountNumbers.digits(t.account()), k -> new ArrayList<>()).add(t);
             }
         }
+        return byAccount;
+    }
+
+    /** 서류 한 장의 이체가 고른 거래와 맞지 않는지. 고른 거래가 서류에 빠졌는지는 보지 않는다(accountMissing). */
+    private static boolean transfersMismatch(List<DocTransfer> docs, List<SelectedTransfer> selected) {
+        Map<String, List<SelectedTransfer>> byAccount = byAccount(selected);
         for (DocTransfer doc : docs) {
             if (doc.account() == null) {
                 continue;
@@ -233,12 +254,20 @@ public class UploadPrecheckService {
                 return true;
             }
         }
-        // 서류에서 못 읽은 계좌가 있거나 이체를 하나도 못 읽었으면 어느 거래가 빠졌는지 알 수 없다
-        if (!docs.isEmpty() && docs.stream().allMatch(d -> d.account() != null)) {
-            Set<String> documented = docs.stream().map(d -> AccountNumbers.digits(d.account())).collect(Collectors.toSet());
-            return !documented.containsAll(byAccount.keySet());
-        }
         return false;
+    }
+
+    /**
+     * 서류들을 합쳐도 고른 거래의 받는 계좌가 빠졌는지. 신청서는 사기이용계좌마다 또는 쪽마다 따로 올라와 한 장만으로는 알 수 없어서 합쳐 본다.
+     * 못 읽은 계좌가 있거나 이체를 하나도 못 읽은 서류가 있으면 어느 거래가 빠졌는지 알 수 없다.
+     */
+    private static boolean accountMissing(List<List<DocTransfer>> documents, List<SelectedTransfer> selected) {
+        List<DocTransfer> all = documents.stream().flatMap(List::stream).toList();
+        if (documents.isEmpty() || documents.stream().anyMatch(List::isEmpty) || all.stream().anyMatch(d -> d.account() == null)) {
+            return false;
+        }
+        Set<String> documented = all.stream().map(d -> AccountNumbers.digits(d.account())).collect(Collectors.toSet());
+        return !documented.containsAll(byAccount(selected).keySet());
     }
 
     private static boolean damageMismatch(Long damage, List<SelectedTransfer> selected) {
