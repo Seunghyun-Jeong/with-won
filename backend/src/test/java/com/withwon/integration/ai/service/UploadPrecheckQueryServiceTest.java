@@ -24,6 +24,8 @@ import com.withwon.domain.evidence.EvidenceFile;
 import com.withwon.domain.evidence.EvidenceVersion;
 import com.withwon.domain.incident.Incident;
 import com.withwon.domain.incident.IncidentRepository;
+import com.withwon.domain.transaction.OutgoingTransactionProjection;
+import com.withwon.domain.transaction.TransactionRepository;
 import com.withwon.integration.ai.dto.ConfirmationField;
 import com.withwon.integration.ai.dto.CustomerConfirmation;
 import com.withwon.integration.ai.dto.Bbox;
@@ -33,6 +35,7 @@ import com.withwon.integration.ai.dto.ReadLine;
 import com.withwon.integration.ai.dto.ReadResult;
 import com.withwon.integration.ai.dto.UploadPrecheckReport;
 import com.withwon.integration.ai.dto.UploadPrecheckReport.Item;
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -54,7 +57,9 @@ class UploadPrecheckQueryServiceTest {
     private ApplicationConsentRepository consents;
     private AiEvidenceRepository evidences;
     private AiJobRepository jobRepository;
+    private TransactionRepository transactions;
     private UploadPrecheckQueryService service;
+    private final List<OutgoingTransactionProjection> selected = new ArrayList<>();
     private final List<EvidenceVersion> latest = new ArrayList<>();
     private final Map<Long, EvidenceVersion> byId = new HashMap<>();
     private final List<AiJob> jobs = new ArrayList<>();
@@ -65,7 +70,9 @@ class UploadPrecheckQueryServiceTest {
         consents = mock(ApplicationConsentRepository.class);
         evidences = mock(AiEvidenceRepository.class);
         jobRepository = mock(AiJobRepository.class);
-        service = new UploadPrecheckQueryService(incidents, consents, evidences, jobRepository);
+        transactions = mock(TransactionRepository.class);
+        service = new UploadPrecheckQueryService(incidents, consents, evidences, jobRepository, transactions);
+        when(transactions.findSelectedOutgoing(INCIDENT)).thenReturn(selected);
         when(incidents.findByIdAndCustomer_Id(INCIDENT, CUSTOMER)).thenReturn(java.util.Optional.of(mock(Incident.class)));
         when(consents.existsByIncident_IdAndConsentType(INCIDENT, ConsentType.EXTERNAL_AI.name())).thenReturn(true);
         when(evidences.findLatestVersions(INCIDENT)).thenReturn(latest);
@@ -341,5 +348,132 @@ class UploadPrecheckQueryServiceTest {
         jobs.add(new AiJob(INCIDENT, JobType.READ, "fp", JobKeys.readKey(101), "{}", "h"));
 
         assertThat(service.read(CUSTOMER, INCIDENT).evidences().getFirst().status()).isEqualTo(PrecheckStatus.CHECKING);
+    }
+
+    private static final LocalDateTime AT = LocalDateTime.of(2026, 11, 18, 15, 10, 30);
+    private static final String MISMATCH = PrecheckNotice.TRANSACTION_MISMATCH.name();
+
+    private void selectedTransfer(String bank, String account, long amount) {
+        OutgoingTransactionProjection t = mock(OutgoingTransactionProjection.class);
+        when(t.getCounterpartyBank()).thenReturn(bank);
+        when(t.getCounterpartyAccount()).thenReturn(account);
+        when(t.getAmount()).thenReturn(BigDecimal.valueOf(amount));
+        when(t.getOccurredAt()).thenReturn(AT);
+        selected.add(t);
+    }
+
+    /** 확인원에서 받는 계좌와 금액을 읽은 값으로 만든다(읽은 이체 1건, 피해금액 같은 금액). */
+    private void policeRead(long versionId, String account, String amount) {
+        var lines = List.of(
+                new ReadLine(1, new Bbox(0.10, 0.20, 0.5, 0.02), "피해금액 금 " + amount + "원정"),
+                new ReadLine(1, new Bbox(0.10, 0.30, 0.8, 0.02), "피해자 명의 가나은행 계좌(1111-22-333333)에서 KB다라은행 " + account
+                        + "(예금주 박사기)로 " + amount + "원을 이체하게 하여 편취하였다는 신고임."));
+        when(byId.get(versionId).getExtractedChunks()).thenReturn(ChunkJson.extracted(new ReadResult(lines, "PDF_TEXT", 0)));
+    }
+
+    private void confirmedWith(long versionId, String... keyValues) {
+        List<CustomerConfirmation.Field> fields = new ArrayList<>();
+        for (int i = 0; i < keyValues.length; i += 2) {
+            fields.add(new CustomerConfirmation.Field(keyValues[i], keyValues[i], keyValues[i + 1], true));
+        }
+        when(byId.get(versionId).getCustomerConfirmation())
+                .thenReturn(new CustomerConfirmation(LocalDateTime.of(2026, 12, 7, 10, 0), fields).toJson());
+    }
+
+    private static final PrecheckVerdict PASSED_WITH_NAME = new PrecheckVerdict(PrecheckStatus.PASSED, List.of(),
+            List.of(new PrecheckMessage(PrecheckNotice.NAME_MISMATCH.name(), "이름이 다릅니다")));
+
+    private Item policeItem() {
+        return service.read(CUSTOMER, INCIDENT).evidences().getFirst();
+    }
+
+    @Test
+    void 읽은_값이_고른_거래와_다르면_거래_불일치_안내가_맨_앞에_하나_붙는다() {
+        selectedTransfer("다라은행", "220-456-789012", 3_000_000L);
+        version(2, 102, "INCIDENT_CONFIRMATION", "DONE", PDF);
+        precheckDone(102, PASSED_WITH_NAME);
+        policeRead(102, "220-456-789012", "4,000,000");
+
+        assertThat(policeItem().notices()).extracting(PrecheckMessage::code).containsExactly(MISMATCH, "NAME_MISMATCH");
+    }
+
+    @Test
+    void 읽은_값이_고른_거래와_맞으면_안내가_없다() {
+        selectedTransfer("다라은행", "220-456-789012", 3_000_000L);
+        version(2, 102, "INCIDENT_CONFIRMATION", "DONE", PDF);
+        precheckDone(102, new PrecheckVerdict(PrecheckStatus.PASSED, List.of(), List.of()));
+        policeRead(102, "220-456-789012", "3,000,000");
+
+        assertThat(policeItem().notices()).isEmpty();
+    }
+
+    @Test
+    void 고객이_고쳐_고른_거래와_같아지면_안내가_사라진다() {
+        selectedTransfer("다라은행", "220-456-789012", 3_000_000L);
+        version(2, 102, "INCIDENT_CONFIRMATION", "DONE", PDF);
+        precheckDone(102, new PrecheckVerdict(PrecheckStatus.PASSED, List.of(), List.of()));
+        policeRead(102, "220-456-789012", "4,000,000");
+        assertThat(policeItem().notices()).extracting(PrecheckMessage::code).containsExactly(MISMATCH);
+
+        confirmedWith(102, "damageAmount", "3000000", "transfer1Bank", "다라은행", "transfer1Account", "220-456-789012",
+                "transfer1Amount", "3000000");
+
+        assertThat(policeItem().notices()).isEmpty();
+    }
+
+    @Test
+    void 고객이_고친_값이_여전히_다르면_안내가_남는다() {
+        selectedTransfer("다라은행", "220-456-789012", 3_000_000L);
+        version(2, 102, "INCIDENT_CONFIRMATION", "DONE", PDF);
+        precheckDone(102, new PrecheckVerdict(PrecheckStatus.PASSED, List.of(), List.of()));
+        policeRead(102, "220-456-789012", "3,000,000");
+        confirmedWith(102, "transfer1Account", "999-000-111111", "transfer1Amount", "3000000");
+
+        assertThat(policeItem().notices()).extracting(PrecheckMessage::code).containsExactly(MISMATCH);
+    }
+
+    @Test
+    void 확인값의_금액에_쉼표가_있어도_같은_금액이면_안내가_없다() {
+        selectedTransfer("다라은행", "220-456-789012", 3_000_000L);
+        version(2, 102, "INCIDENT_CONFIRMATION", "DONE", PDF);
+        precheckDone(102, new PrecheckVerdict(PrecheckStatus.PASSED, List.of(), List.of()));
+        confirmedWith(102, "damageAmount", "3,000,000", "transfer1Account", "220-456-789012", "transfer1Amount", "3,000,000");
+
+        assertThat(policeItem().notices()).isEmpty();
+    }
+
+    @Test
+    void 고른_거래가_없으면_안내가_없다() {
+        version(2, 102, "INCIDENT_CONFIRMATION", "DONE", PDF);
+        precheckDone(102, new PrecheckVerdict(PrecheckStatus.PASSED, List.of(), List.of()));
+        policeRead(102, "220-456-789012", "4,000,000");
+
+        assertThat(policeItem().notices()).isEmpty();
+    }
+
+    @Test
+    void 저장된_결과에_옛_거래_불일치_안내가_있어도_지금_값이_맞으면_안내가_없고_다르면_하나만_있다() {
+        selectedTransfer("다라은행", "220-456-789012", 3_000_000L);
+        version(2, 102, "INCIDENT_CONFIRMATION", "DONE", PDF);
+        precheckDone(102, new PrecheckVerdict(PrecheckStatus.PASSED, List.of(), List.of(
+                new PrecheckMessage(MISMATCH, "옛 안내"), new PrecheckMessage("NAME_MISMATCH", "이름이 다릅니다"))));
+        policeRead(102, "220-456-789012", "3,000,000");
+        assertThat(policeItem().notices()).extracting(PrecheckMessage::code).containsExactly("NAME_MISMATCH");
+
+        policeRead(102, "220-456-789012", "4,000,000");
+        assertThat(policeItem().notices()).extracting(PrecheckMessage::code).containsExactly(MISMATCH, "NAME_MISMATCH");
+    }
+
+    @Test
+    void 막힌_서류와_동의_없는_서류는_거래를_비교하지_않는다() {
+        selectedTransfer("다라은행", "220-456-789012", 3_000_000L);
+        version(2, 102, "INCIDENT_CONFIRMATION", "DONE", PDF);
+        precheckDone(102, new PrecheckVerdict(PrecheckStatus.BLOCKED,
+                List.of(new PrecheckMessage(PrecheckReason.WRONG_DOCUMENT.name(), "다른 서류로 보입니다")), List.of()));
+        policeRead(102, "220-456-789012", "4,000,000");
+        assertThat(policeItem().notices()).isEmpty();
+
+        when(consents.existsByIncident_IdAndConsentType(INCIDENT, ConsentType.EXTERNAL_AI.name())).thenReturn(false);
+        assertThat(policeItem().notices()).isEmpty();
     }
 }
