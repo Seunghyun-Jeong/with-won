@@ -507,6 +507,9 @@ export function ApplyScreen({
             className={applicationButton}
             disabled={busy || !stageReady}
             onClick={async () => {
+              // 서류를 올리면 사전 점검이 바로 서버에 저장된 고른 거래와 비교한다. 제출 때까지 저장을 미루면 비교할 거래가 없어
+              // 금액, 계좌 불일치 안내가 붙지 않으므로 서류 첨부 단계에 들어가기 전에 저장한다.
+              if (api && draft.evidenceIntake && step + 1 === evidenceUploadStep && !await save(draft, false)) return
               if (step === 7 && refundSelection?.kind === 'history' && !refundSelection.account &&
                 !await save(draft, false)) return
               update({ step: step + 1 })
