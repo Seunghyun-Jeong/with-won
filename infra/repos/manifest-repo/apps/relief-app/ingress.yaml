@@ -1,0 +1,72 @@
+# ===========================================================================
+# ALB 2개 (2026-12-06) — LB Controller 가 Ingress 마다 ALB 하나씩 만들고, ExternalDNS 가 도메인을 연결
+#   채널 ALB  CHANNEL_HOSTNAME : 전체 공개 보안그룹 (20-security alb_app)
+#   업무 ALB  WORK_HOSTNAME    : 허용 IP 만 보안그룹 (20-security alb_work, env.tfvars employee_allowed_cidrs)
+#   둘 다 TLS 만 끝내고 전부 같은 입구 게이트웨이(relief-gateway-istio)로 → 화면·API 분기는 httproute.yaml
+#   ALB 에서도 자기 도메인 호스트만 받는다 → 채널 ALB 로 업무 도메인을 위장해 들어와도 404
+#   헬스체크는 게이트웨이 자체 상태 포트(15021) → 앱 배포 중에도 ALB 대상이 흔들리지 않는다
+#   대문자 빈칸은 ./scripts/manifest-values.sh 가 terraform output 으로 채운다
+# ===========================================================================
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: relief-channel
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP":80},{"HTTPS":443}]'
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+    alb.ingress.kubernetes.io/ssl-policy: ELBSecurityPolicy-TLS13-1-2-2021-06
+    alb.ingress.kubernetes.io/certificate-arn: CHANNEL_CERTIFICATE_ARN
+    alb.ingress.kubernetes.io/security-groups: CHANNEL_ALB_SG_ID
+    alb.ingress.kubernetes.io/manage-backend-security-group-rules: "true"
+    alb.ingress.kubernetes.io/load-balancer-attributes: routing.http.drop_invalid_header_fields.enabled=true
+    alb.ingress.kubernetes.io/healthcheck-port: "15021"
+    alb.ingress.kubernetes.io/healthcheck-path: /healthz/ready
+    alb.ingress.kubernetes.io/tags: Team=A3,Service=channel
+    external-dns.alpha.kubernetes.io/hostname: CHANNEL_HOSTNAME
+spec:
+  ingressClassName: alb
+  rules:
+    - host: CHANNEL_HOSTNAME
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: relief-gateway-istio
+                port:
+                  number: 80
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: relief-work
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP":80},{"HTTPS":443}]'
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+    alb.ingress.kubernetes.io/ssl-policy: ELBSecurityPolicy-TLS13-1-2-2021-06
+    alb.ingress.kubernetes.io/certificate-arn: WORK_CERTIFICATE_ARN
+    alb.ingress.kubernetes.io/security-groups: WORK_ALB_SG_ID
+    alb.ingress.kubernetes.io/manage-backend-security-group-rules: "true"
+    alb.ingress.kubernetes.io/load-balancer-attributes: routing.http.drop_invalid_header_fields.enabled=true
+    alb.ingress.kubernetes.io/healthcheck-port: "15021"
+    alb.ingress.kubernetes.io/healthcheck-path: /healthz/ready
+    alb.ingress.kubernetes.io/tags: Team=A3,Service=work
+    external-dns.alpha.kubernetes.io/hostname: WORK_HOSTNAME
+spec:
+  ingressClassName: alb
+  rules:
+    - host: WORK_HOSTNAME
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: relief-gateway-istio
+                port:
+                  number: 80

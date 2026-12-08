@@ -1,0 +1,7 @@
+# SBOM 툴킷 (나중에 LangGraph 에이전트 이미지에 같이 들어간다). 버전 고정
+requests==2.34.2
+packaging==26.4
+cvss==3.6
+boto3==1.44.16
+# 테스트
+pytest==9.2.0

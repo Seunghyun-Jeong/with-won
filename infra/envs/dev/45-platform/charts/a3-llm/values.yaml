@@ -1,0 +1,34 @@
+# 45-platform/llm.tf 가 값을 넘긴다 (여기 값은 기본값)
+serviceAccount: llm # 40-eks llm_pod_identity 와 같은 이름 (모델 버킷 읽기·쓰기)
+image: vllm/vllm-openai:v0.34.0
+region: ap-northeast-2
+modelBucket: ""
+
+models: {}
+#  main:
+#    enabled: true
+#    hfId: Qwen/Qwen3.8-27B-FP8
+#    servedName: qwen3.8-27b
+#    maxModelLen: 32768
+#    gpuMemoryUtilization: 0.92
+#    extraArgs: []
+
+# GPU 노드에만 (40-eks 의 라벨·taint)
+nodeSelector:
+  a3/role: llm
+tolerations:
+  - key: nvidia.com/gpu
+    operator: Exists
+    effect: NoSchedule
+
+# g6e.xlarge (vCPU 4, RAM 32GB) 기준. 노드 데몬셋 몫을 남긴다
+resources:
+  requests:
+    cpu: "3"
+    memory: 20Gi
+    nvidia.com/gpu: 1
+  limits:
+    memory: 28Gi
+    nvidia.com/gpu: 1
+
+modelVolumeSize: 120Gi

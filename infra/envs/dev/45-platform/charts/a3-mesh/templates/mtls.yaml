@@ -1,0 +1,17 @@
+# ---------------------------------------------------------------------------
+# 서비스 간 통신 mTLS 강제 (평문 거부)
+#   ambient 에서는 ztunnel 이 자동으로 mTLS 를 건다. STRICT 는 "암호화 안 된 요청은 받지 않는다"는 선언
+#   kubelet 헬스체크(readinessProbe)는 Istio 가 예외 처리하므로 그대로 동작
+#   메시 밖(monitoring·argocd 네임스페이스)은 해당 없음
+# ---------------------------------------------------------------------------
+{{- range (list .Values.appNamespace .Values.agentNamespace) }}
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: {{ . }}
+spec:
+  mtls:
+    mode: STRICT
+---
+{{- end }}

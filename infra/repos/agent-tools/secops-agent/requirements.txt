@@ -1,0 +1,11 @@
+# 버전 고정 (latest 금지). a3sbom 의 requirements 와 맞춘다
+langgraph==1.2.24
+langchain-core==1.8.5
+langchain-aws==1.10.0
+slack-bolt==1.30.0
+slack-sdk==3.48.0
+prometheus-client==0.26.0
+requests==2.34.2
+boto3==1.44.16
+packaging==26.4
+cvss==3.6
