@@ -57,6 +57,14 @@ public class S3EvidenceStorage implements EvidenceStorage {
     }
 
     @Override
+    public String storeBytes(Long incidentId, byte[] content, String contentType) {
+        String storageKey = EvidenceStorage.newStorageKey(incidentId);
+        s3.putObject(PutObjectRequest.builder().bucket(bucket).key(storageKey).contentType(contentType).build(),
+                RequestBody.fromBytes(content));
+        return storageKey;
+    }
+
+    @Override
     public Resource load(String storageKey) {
         return new S3Resource(requireKey(storageKey));
     }

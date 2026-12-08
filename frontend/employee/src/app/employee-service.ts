@@ -4,8 +4,8 @@ export const isDemo = process.env.NEXT_PUBLIC_EMPLOYEE_API_ENABLED !== "true";
 const tokenKey = "withwon.employee.accessToken";
 
 export class EmployeeApiError extends Error {
-  // serverMessage는 서버가 담당자에게 보여 주라고 내려 준 문구(있을 때만)다.
-  constructor(readonly status: number, readonly serverMessage?: string) {
+  // serverMessage는 서버가 담당자에게 보여 주라고 내려 준 문구, code는 원인을 가리는 오류 코드(둘 다 있을 때만)다.
+  constructor(readonly status: number, readonly serverMessage?: string, readonly code?: string) {
     super(`Employee API: ${status}`);
   }
 }
@@ -30,7 +30,9 @@ async function employeeFetch(path: string, init: RequestInit) {
   if (!response.ok) {
     const body: unknown = await response.json().catch(() => undefined);
     const message = typeof body === "object" && body !== null && "message" in body ? body.message : undefined;
-    throw new EmployeeApiError(response.status, typeof message === "string" && message ? message : undefined);
+    const code = typeof body === "object" && body !== null && "code" in body ? body.code : undefined;
+    throw new EmployeeApiError(response.status, typeof message === "string" && message ? message : undefined,
+      typeof code === "string" ? code : undefined);
   }
   return response;
 }
@@ -118,7 +120,15 @@ export function latestReport(reports: ReportSummary[]) {
   return reports.reduce<ReportSummary | undefined>((latest, report) => !latest || report.versionNo > latest.versionNo ? report : latest, undefined);
 }
 
+// 개인정보를 가린 사본이 아직 없을 때 서버가 409와 함께 주는 코드.
+export const maskedCopyNotReadyCode = "MASKED_COPY_NOT_READY";
+
+export function isMaskedCopyNotReady(reason: unknown) {
+  return reason instanceof EmployeeApiError && reason.status === 409 && reason.code === maskedCopyNotReadyCode;
+}
+
 // EMP-12는 Authorization 헤더가 있어야 받으므로 주소를 img, iframe에 바로 넣지 않고 blob으로 받아 object URL로 보여 준다.
+// 개인정보를 가린 사본을 받는다. 원본(original=true, 서버가 VIEW_ORIGINAL로 기록)은 원본 화면을 정한 뒤 붙인다.
 export async function downloadEvidence(incidentId: string, evidenceFileId: number, evidenceVersionId: number, signal: AbortSignal) {
   const response = await employeeFetch(
     `employee/incidents/${encodeURIComponent(incidentId)}/evidences/${evidenceFileId}/content?evidenceVersionId=${evidenceVersionId}`, { signal });
@@ -137,7 +147,7 @@ export function getEvidenceLines(incidentId: string, evidenceVersionId: number, 
     `employee/incidents/${encodeURIComponent(incidentId)}/evidence-versions/${evidenceVersionId}/lines?${query}`, { signal });
 }
 
-// PDF 서류의 한 쪽(1부터)을 그린 PNG. downloadEvidence처럼 토큰이 필요해 blob으로 받는다.
+// PDF 서류의 마스킹 사본 한 쪽(1부터)을 그린 PNG. downloadEvidence처럼 토큰이 필요해 blob으로 받는다.
 export async function downloadEvidencePage(incidentId: string, evidenceVersionId: number, page: number, signal: AbortSignal) {
   const response = await employeeFetch(
     `employee/incidents/${encodeURIComponent(incidentId)}/evidence-versions/${evidenceVersionId}/pages/${page}`, { signal });

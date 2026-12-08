@@ -51,6 +51,19 @@ public class LocalEvidenceStorage implements EvidenceStorage {
     }
 
     @Override
+    public String storeBytes(Long incidentId, byte[] content, String contentType) {
+        String storageKey = EvidenceStorage.newStorageKey(incidentId);
+        Path target = resolve(storageKey);
+        try {
+            Files.createDirectories(target.getParent());
+            Files.write(target, content);
+            return storageKey;
+        } catch (IOException e) {
+            throw new IllegalStateException("Could not store evidence file.", e);
+        }
+    }
+
+    @Override
     public Resource load(String storageKey) {
         return new FileSystemResource(resolve(storageKey));
     }

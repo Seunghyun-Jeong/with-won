@@ -82,6 +82,15 @@ class EmployeeEvidenceLineControllerTest {
     }
 
     @Test
+    void 쪽_그림은_사본이_없으면_409와_MASKED_COPY_NOT_READY_코드() throws Exception {
+        when(service.pagePng(7L, 1L, 5L, 1)).thenThrow(new MaskedCopyNotReadyException());
+
+        mvc.perform(get(BASE + "/pages/1").header("Authorization", EMPLOYEE))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("MASKED_COPY_NOT_READY"));
+    }
+
+    @Test
     void 사건에_속하지_않은_서류_버전이면_404() throws Exception {
         when(service.lines(7L, 1L, 5L, List.of(15))).thenThrow(new EvidenceNotFoundException());
         when(service.pagePng(7L, 1L, 5L, 1)).thenThrow(new EvidenceNotFoundException());

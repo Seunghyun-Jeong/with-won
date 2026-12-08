@@ -36,6 +36,17 @@ class LocalEvidenceStorageTest {
     }
 
     @Test
+    void 바이트를_사건_id_하위_폴더에_저장하고_읽는다() throws Exception {
+        var storage = new LocalEvidenceStorage(root.toString());
+
+        String key = storage.storeBytes(34L, BODY, "image/png");
+
+        assertTrue(key.startsWith("incidents/34/"));
+        assertEquals(new String(BODY, StandardCharsets.UTF_8),
+                new String(storage.load(key).getInputStream().readAllBytes(), StandardCharsets.UTF_8));
+    }
+
+    @Test
     void 폴더가_없는_예전_UUID_키도_읽고_지운다() throws Exception {
         var storage = new LocalEvidenceStorage(root.toString());
         String legacyKey = "0f3a1c2e-0000-4000-8000-000000000000";

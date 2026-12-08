@@ -3,6 +3,7 @@ package com.withwon.integration.ai.service;
 import com.withwon.integration.ai.TestFiles;
 import com.withwon.integration.ai.dto.Bbox;
 import com.withwon.integration.ai.dto.ReadLine;
+import com.withwon.integration.ai.dto.ReadWord;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 
@@ -23,6 +24,17 @@ class PdfTextExtractorTest {
                 .containsExactly(
                         org.assertj.core.groups.Tuple.tuple(1, "Hello World"),
                         org.assertj.core.groups.Tuple.tuple(2, "Second page"));
+    }
+
+    @Test
+    void 띄어쓰기로_끊긴_글자_묶음마다_단어_박스가_채워진다() throws IOException {
+        ReadLine line = extractor.extract(TestFiles.pdf("Hello World")).orElseThrow().get(0);
+
+        assertThat(line.words()).extracting(ReadWord::text).containsExactly("Hello", "World");
+        assertThat(line.words().get(0).bbox().x()).isCloseTo(line.bbox().x(), within(1e-9));
+        assertThat(line.words().get(1).bbox().x()).isGreaterThan(line.words().get(0).bbox().x() + line.words().get(0).bbox().w() - 1e-9);
+        assertThat(line.words().get(1).bbox().x() + line.words().get(1).bbox().w())
+                .isCloseTo(line.bbox().x() + line.bbox().w(), within(1e-9));
     }
 
     @Test

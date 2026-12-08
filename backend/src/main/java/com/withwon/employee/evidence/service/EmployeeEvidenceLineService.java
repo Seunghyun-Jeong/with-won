@@ -14,6 +14,7 @@ import javax.imageio.ImageIO;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.rendering.PDFRenderer;
+import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,7 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 같은 기준이라 비율 bbox를 그림에 그대로 곱하면 맞는다.
  *
  * <p>줄 조회와 쪽 그림은 audit_logs에 VIEW를 남기지 않는다(12-05 결정). 팝업에 마우스를 올릴 때마다 불려 로그가 불어나고,
- * 원본 열람 기록은 원본 받기(EMP-12)가 남긴다.
+ * 원본 열람 기록은 원본 받기(EMP-12)가 남긴다. 쪽 그림은 마스킹 사본에서만 그리므로 원본은 나가지 않는다.
  */
 @Service
 public class EmployeeEvidenceLineService {
@@ -52,14 +53,15 @@ public class EmployeeEvidenceLineService {
                 lineService.lines(version.getExtractedChunks(), seqs));
     }
 
-    /** PDF가 아니거나 쪽 번호(1부터)가 범위 밖이면 404. */
+    /** 개인정보를 가린 사본에서 그린다(없으면 409). 사본이 PDF가 아니거나 쪽 번호(1부터)가 범위 밖이면 404. */
     @Transactional(readOnly = true)
     public byte[] pagePng(Long employeeId, Long incidentId, Long evidenceVersionId, int page) {
         EvidenceVersion version = accessService.findVersion(employeeId, incidentId, evidenceVersionId);
-        if (!PDF.equals(version.getMimeType())) {
+        Resource masked = accessService.openMaskedCopy(version);
+        if (!PDF.equals(version.getMaskedMimeType())) {
             throw new EvidenceNotFoundException();
         }
-        try (InputStream in = accessService.open(version).getInputStream(); PDDocument doc = Loader.loadPDF(in.readAllBytes())) {
+        try (InputStream in = masked.getInputStream(); PDDocument doc = Loader.loadPDF(in.readAllBytes())) {
             if (page < 1 || page > doc.getNumberOfPages()) {
                 throw new EvidenceNotFoundException();
             }

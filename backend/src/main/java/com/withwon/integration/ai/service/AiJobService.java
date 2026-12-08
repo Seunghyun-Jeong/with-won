@@ -151,6 +151,7 @@ public class AiJobService {
     private final TimelineEventRepository timelineEvents;
     private final EvidenceStorage storage;
     private final ReadService reader;
+    private final DocumentMasker documentMasker;
     private final MaskService masker;
     private final CaseKnownReader knownReader;
     private final MaskLabelStore labelStore;
@@ -170,7 +171,7 @@ public class AiJobService {
 
     public AiJobService(AiJobRepository jobs, AiEvidenceRepository evidences, EvidenceVersionRepository versions,
             IncidentRepository incidents, AiAnalysisVersionRepository analyses, TimelineEventRepository timelineEvents,
-            EvidenceStorage storage, ReadService reader, MaskService masker, CaseKnownReader knownReader,
+            EvidenceStorage storage, ReadService reader, DocumentMasker documentMasker, MaskService masker, CaseKnownReader knownReader,
             MaskLabelStore labelStore, TimelineService timeline, SummaryService summary, DocCheckService docCheck,
             TaggingService tagging, FraudTypeService fraudType, SimilarCaseService similar, SimilarCaseFinder similarFinder, ClassifyService classifier, UploadPrecheckService prechecker, TransactionRepository transactions,
             TransactionTemplate tx, LlmClient llm,
@@ -183,6 +184,7 @@ public class AiJobService {
         this.timelineEvents = timelineEvents;
         this.storage = storage;
         this.reader = reader;
+        this.documentMasker = documentMasker;
         this.masker = masker;
         this.knownReader = knownReader;
         this.labelStore = labelStore;
@@ -506,9 +508,11 @@ public class AiJobService {
             skipJob(job, deletedReason(evidenceVersionId), job.getCallHistory());
             return;
         }
+        byte[] file;
         ReadResult result;
         try {
-            result = reader.read(storage.load(storageKey).getContentAsByteArray());
+            file = storage.load(storageKey).getContentAsByteArray();
+            result = reader.read(file);
         } catch (IllegalArgumentException e) {
             failRead(job, evidenceVersionId, JobError.UNSUPPORTED_FILE, null, e);
             return;
@@ -535,21 +539,60 @@ public class AiJobService {
         List<String> maskedTexts = masked.texts();
         List<MaskLabel> newLabels = masked.labels().subList(existing.size(), masked.labels().size());
 
+        MaskedCopy maskedCopy = storeMaskedCopy(job.getIncidentId(), evidenceVersionId, file, result.lines());
         tx.executeWithoutResult(status -> finishRead(job, evidenceVersionId, ChunkJson.extracted(result), ChunkJson.masked(maskedTexts),
-                maskedTexts, appendHistory(job.getCallHistory(), history), labelStore.resultData(newLabels)));
+                maskedTexts, appendHistory(job.getCallHistory(), history), labelStore.resultData(newLabels), maskedCopy));
         createAnalysisJobsIfReady(job.getIncidentId());
+    }
+
+    // 저장해 둔 마스킹 사본(개인정보를 가린 파일)의 키와 종류
+    private record MaskedCopy(String storageKey, String mimeType) {
+    }
+
+    /**
+     * 마스킹 사본을 만들어 저장한다. 사본이 없어도 분석은 할 수 있으므로, 실패하면 읽기를 막지 않고 사본 없이(null) 넘긴다.
+     * 사본이 없는 서류는 직원 화면이 원본으로 대신하지 않고 안내를 보인다.
+     */
+    private MaskedCopy storeMaskedCopy(long incidentId, long evidenceVersionId, byte[] file, List<ReadLine> lines) {
+        try {
+            DocumentMasker.MaskedCopy copy = documentMasker.mask(file, lines);
+            return new MaskedCopy(storage.storeBytes(incidentId, copy.bytes(), copy.mimeType()), copy.mimeType());
+        } catch (RuntimeException e) {
+            log.warn("서류 버전 {} 마스킹 사본 생성 실패, 사본 없이 읽기를 끝냄", evidenceVersionId, e);
+            return null;
+        }
+    }
+
+    // 키를 같이 쓰면 한쪽 서류를 지울 때 다른 쪽 사본까지 사라지므로 바이트를 새 키로 복사한다.
+    private MaskedCopy copyMaskedCopy(long incidentId, EvidenceVersion source) {
+        if (source.getMaskedStorageKey() == null) {
+            return null;
+        }
+        try {
+            byte[] bytes = storage.load(source.getMaskedStorageKey()).getContentAsByteArray();
+            return new MaskedCopy(storage.storeBytes(incidentId, bytes, source.getMaskedMimeType()), source.getMaskedMimeType());
+        } catch (IOException | RuntimeException e) {
+            log.warn("서류 버전 {} 마스킹 사본 복사 실패, 사본 없이 읽기를 끝냄", source.getId(), e);
+            return null;
+        }
     }
 
     /** 읽기를 끝맺는다. 서류 버전에 결과를 저장하고 READ를 끝내고, 이어지는 분류와 사전 점검 작업을 같은 트랜잭션에서 만든다. */
     private void finishRead(AiJob job, long evidenceVersionId, String extractedChunks, String maskedChunks, List<String> maskedTexts,
-            String history, String resultData) {
+            String history, String resultData, MaskedCopy maskedCopy) {
         EvidenceVersion version = versions.findById(evidenceVersionId).orElse(null);
         if (version == null) {
-            // OCR을 부르는 사이 지워진 경우다. 이미 부른 호출은 기록에 남긴다.
+            // OCR을 부르는 사이 지워진 경우다. 이미 부른 호출은 기록에 남기고, 방금 저장한 사본은 가리킬 서류가 없으니 지운다.
+            if (maskedCopy != null) {
+                storage.delete(maskedCopy.storageKey());
+            }
             skipJob(job, deletedReason(evidenceVersionId), history);
             return;
         }
         version.completeExtraction(extractedChunks, maskedChunks);
+        if (maskedCopy != null) {
+            version.attachMaskedCopy(maskedCopy.storageKey(), maskedCopy.mimeType());
+        }
         jobs.findById(job.getId()).orElseThrow()
                 .complete(ChunkJson.maskingStatus(maskedTexts), history, resultData, LocalDateTime.now());
         createClassifyJob(job.getIncidentId(), version, maskedTexts);
@@ -576,7 +619,7 @@ public class AiJobService {
                     "evidence_version:" + source.getId(), 0)));
             finishRead(job, evidenceVersionId, source.getExtractedChunks(), source.getMaskedChunks(),
                     ChunkJson.maskedTexts(source.getMaskedChunks()), appendHistory(job.getCallHistory(), history),
-                    labelStore.resultData(List.of()));
+                    labelStore.resultData(List.of()), copyMaskedCopy(job.getIncidentId(), source));
             return true;
         }));
     }
