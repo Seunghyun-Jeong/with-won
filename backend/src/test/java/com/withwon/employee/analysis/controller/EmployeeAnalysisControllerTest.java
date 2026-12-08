@@ -297,6 +297,22 @@ class EmployeeAnalysisControllerTest {
     }
 
     @Test
+    void 재분석_요청이_거절되면_본문에_담당자용_문구를_준다() throws Exception {
+        var post = post(CREATE_JOB).header("Authorization", EMPLOYEE).header("Idempotency-Key", "k-1")
+                .contentType(MediaType.APPLICATION_JSON).content(BODY);
+
+        doThrow(new AiJobRequestInvalidException("신분증은 분석에 넣지 않습니다.")).when(service).createJob(anyLong(), anyLong(), anyString(), any());
+        mvc.perform(post).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("AI_JOB_REQUEST_INVALID"))
+                .andExpect(jsonPath("$.message").value("신분증은 분석에 넣지 않습니다."));
+
+        doThrow(new EvidenceStillReadingException()).when(service).createJob(anyLong(), anyLong(), anyString(), any());
+        mvc.perform(post).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("EVIDENCE_STILL_READING"))
+                .andExpect(jsonPath("$.message").value("텍스트를 읽고 있는 서류가 있습니다. 서류 읽기가 끝난 뒤 다시 요청하세요."));
+    }
+
+    @Test
     void 작업_상태_조회는_완료되면_결과_버전을_준다() throws Exception {
         when(service.getJob(7L, 30L)).thenReturn(new AiJobStatusResponse(30, JobType.TIMELINE, JobStatus.DONE,
                 new AiJobStatusResponse.Result(6), null));
