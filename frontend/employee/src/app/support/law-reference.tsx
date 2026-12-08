@@ -1,102 +1,210 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { supportSections } from "../support-routes";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { employeeAuthorization } from "../employee-service";
 import styles from "../page.module.css";
-import { lawArticles, precedents } from "./reference-data";
+import { supportSections } from "../support-routes";
+import { legalPageSize, splitLawQuery, type LegalDetail, type LegalKind, type LegalResult, type LegalSearch } from "./legal-reference-types";
 import { Icon, Panel, SupportLink, SupportPage } from "./support-ui";
 import css from "./support.module.css";
+import lawCss from "./law-reference.module.css";
 
-const defaultKeyword = "보이스피싱";
-const recommendations = [
-  { label: "피해구제 신청 자료 찾기", query: "피해구제", article: lawArticles[0].title,
-    detail: "피해구제 신청 대상과 접수 창구를 제3조에서 확인하고 업무 지침·서식에서 신청서를 확인하세요." },
-  { label: "지급정지 근거 찾기", query: "지급정지", article: lawArticles[1].title,
-    detail: "제4조에서 지급정지 사유와 통지 대상을, 관련 판례에서 계좌 명의인의 소명 기준을 확인하세요." },
-  { label: "이의제기 판례 찾기", query: "이의제기", article: lawArticles[2].title,
-    detail: "제7조에서 이의제기 사유와 기간을, 관련 판례에서 명의인의 증명책임과 중대한 과실 판단을 확인하세요." },
+type Filter = "all" | LegalKind;
+const filters: { value: Filter; label: string }[] = [
+  { value: "all", label: "전체" }, { value: "law", label: "현행법령" }, { value: "case", label: "판례" },
 ];
+const labels = { law: "현행법령", case: "판례" };
+const messages: Record<string, string> = {
+  invalid: "검색어나 조회 조건을 확인해 주세요.",
+  login: "직원 계정으로 로그인한 후 법령·판례를 조회해 주세요.",
+  unconfigured: "법령정보 API 인증 설정이 필요합니다.",
+  provider_access: "법제처 API에서 접속 정보를 확인할 수 없습니다. 서버의 IP와 도메인 등록을 확인해 주세요.",
+  unavailable: "국가법령정보센터에서 자료를 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.",
+};
 
-function searchable(text: string) {
-  return text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+async function lookup<T>(parameters: URLSearchParams, signal: AbortSignal): Promise<T> {
+  const headers = new Headers();
+  const authorization = employeeAuthorization();
+  if (authorization) headers.set("Authorization", authorization);
+  const response = await fetch("/api/legal-reference?" + parameters, { headers, signal });
+  const data = await response.json();
+  if (!response.ok) throw new Error(messages[data.error] ?? messages.unavailable);
+  return data;
 }
 
 export function LawReference() {
-  const [input, setInput] = useState(defaultKeyword);
-  const [query, setQuery] = useState(defaultKeyword);
-  const [articleTitle, setArticleTitle] = useState("");
-  const [topic, setTopic] = useState(0);
-  const [recommendation, setRecommendation] = useState<string>();
-  const words = query.split(/\s+/).map(searchable).filter(Boolean);
-  const matches = (...fields: string[]) => words.every((word) => searchable(fields.join(" ")).includes(word));
-  const articles = lawArticles.filter(({ title, tab, source, keywords, summary }) => matches(title, tab, source, keywords, summary));
-  const cases = precedents.filter(({ title, source, keywords }) => matches(title, source, keywords));
-  const article = articles.find(({ title }) => title === articleTitle) ?? articles[0];
-  const lawCount = new Set(articles.map(({ source }) => source)).size;
+  const [input, setInput] = useState("지급정지");
+  const [filter, setFilter] = useState<Filter>("all");
+  const [query, setQuery] = useState("");
+  const [page, setPage] = useState(1);
+  const [results, setResults] = useState<LegalResult[]>([]);
+  const [total, setTotal] = useState(0);
+  const [lastPage, setLastPage] = useState(1);
+  const [searching, setSearching] = useState(false);
+  const [searchErrors, setSearchErrors] = useState<string[]>([]);
+  const [selected, setSelected] = useState<LegalResult>();
+  const [detail, setDetail] = useState<LegalDetail>();
+  const [sectionId, setSectionId] = useState("");
+  const [loadingDetail, setLoadingDetail] = useState(false);
+  const [detailError, setDetailError] = useState("");
+  const searchRequest = useRef<AbortController | null>(null);
+  const detailRequest = useRef<AbortController | null>(null);
 
-  function search(event: FormEvent<HTMLFormElement>) {
+  useEffect(() => () => {
+    searchRequest.current?.abort();
+    detailRequest.current?.abort();
+  }, []);
+
+  async function selectResult(result: LegalResult, searched: string) {
+    detailRequest.current?.abort();
+    const controller = new AbortController();
+    detailRequest.current = controller;
+    setSelected(result);
+    setDetail(undefined);
+    setDetailError("");
+    setLoadingDetail(true);
+    const params = new URLSearchParams({ kind: result.kind, id: result.id });
+    if (result.effectiveDate) params.set("effectiveDate", result.effectiveDate);
+    try {
+      const document = await lookup<LegalDetail>(params, controller.signal);
+      if (controller.signal.aborted) return;
+      const requested = result.kind === "law" ? splitLawQuery(searched).article : undefined;
+      const section = requested && document.sections.some(({ id }) => id === requested)
+        ? requested
+        : document.sections[0]?.id ?? "";
+      setSectionId(section);
+      setDetail(document);
+      if (requested && requested !== section) setDetailError("이 법령에서 입력한 조문 번호를 찾을 수 없습니다.");
+    } catch (error) {
+      if (!controller.signal.aborted) setDetailError(error instanceof Error ? error.message : messages.unavailable);
+    } finally {
+      if (!controller.signal.aborted) setLoadingDetail(false);
+    }
+  }
+
+  async function runSearch(nextQuery: string, nextFilter: Filter, nextPage: number) {
+    searchRequest.current?.abort();
+    detailRequest.current?.abort();
+    const controller = new AbortController();
+    searchRequest.current = controller;
+    setQuery(nextQuery);
+    setPage(nextPage);
+    setSearchErrors([]);
+    setSearching(true);
+    setResults([]);
+    setTotal(0);
+    setLastPage(1);
+    setSelected(undefined);
+    setDetail(undefined);
+    setDetailError("");
+    setLoadingDetail(false);
+    const kinds: LegalKind[] = nextFilter === "all" ? ["law", "case"] : [nextFilter];
+    const responses = await Promise.allSettled(kinds.map((kind) => lookup<LegalSearch>(
+      new URLSearchParams({ kind, q: nextQuery, page: String(nextPage) }), controller.signal,
+    )));
+    if (controller.signal.aborted) return;
+    const items = responses.flatMap((response) => response.status === "fulfilled" ? [response.value] : []);
+    const errors = responses.flatMap((response, index) => response.status === "rejected"
+      ? [labels[kinds[index]] + " · " + (response.reason instanceof Error ? response.reason.message : messages.unavailable)] : []);
+    const nextResults = items.flatMap(({ results }) => results);
+    setResults(nextResults);
+    setTotal(items.reduce((sum, item) => sum + item.total, 0));
+    setLastPage(Math.max(1, ...items.map(({ total }) => Math.ceil(total / legalPageSize))));
+    setSearchErrors(errors);
+    setSearching(false);
+    if (nextResults[0]) void selectResult(nextResults[0], nextQuery);
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setQuery(input.trim());
-    setArticleTitle("");
-    setRecommendation(undefined);
+    if (input.trim()) void runSearch(input.trim(), filter, 1);
   }
 
-  function applyRecommendation() {
-    const item = recommendations[topic];
-    setInput(item.query);
-    setQuery(item.query);
-    setArticleTitle(item.article);
-    setRecommendation(item.detail);
+  function reset() {
+    searchRequest.current?.abort();
+    detailRequest.current?.abort();
+    setInput("");
+    setFilter("all");
+    setQuery("");
+    setPage(1);
+    setResults([]);
+    setTotal(0);
+    setLastPage(1);
+    setSearching(false);
+    setSearchErrors([]);
+    setSelected(undefined);
+    setDetail(undefined);
+    setDetailError("");
+    setLoadingDetail(false);
   }
 
-  return <SupportPage title={supportSections.law} description="보이스피싱 관련 조문을 화면에서 읽고, 공식 판례와 함께 확인합니다.">
-    <form className={css.searchBar} role="search" onSubmit={search}>
+  const section = detail?.sections.find(({ id }) => id === sectionId);
+  const countLabel = searching ? "검색 중" : query && (total > 0 || !searchErrors.length)
+    ? (searchErrors.length ? "불러온 범위 " : "") + total.toLocaleString("ko-KR") + "건" : undefined;
+
+  return <SupportPage title={supportSections.law} description="현행 법령의 조문과 공개 판례를 검색하고 공식 원문을 확인합니다.">
+    <form className={css.searchBar} role="search" onSubmit={submit}>
       <label className={css.searchInput}><Icon name="search" />
-        <input type="search" aria-label="법령·판례 검색어" placeholder="법령명, 조문, 사건번호 검색" value={input}
-          onChange={(event) => setInput(event.target.value)} /></label>
-      <button type="submit" className={styles.primary}>검색<Icon name="search-white" /></button>
-      <button type="button" className={styles.button} onClick={() => {
-        setInput("");
-        setQuery("");
-        setArticleTitle("");
-        setTopic(0);
-        setRecommendation(undefined);
-      }}>초기화</button>
-      <span className={css.muted}>보이스피싱 시연</span>
+        <input type="search" aria-label="법령·판례 검색어" placeholder="법령명, 조문 번호, 판례 사건번호 또는 키워드"
+          value={input} maxLength={120} onChange={(event) => setInput(event.target.value)} />
+      </label>
+      <button type="submit" className={styles.primary} disabled={!input.trim()}>검색<Icon name="search-white" /></button>
+      <button type="button" className={styles.button} onClick={reset}>초기화</button>
     </form>
-    <Panel title="관련 법령" description={`${query || "전체"} 검색 결과 · 법률 ${lawCount}건 · 조문 ${articles.length}개`}
-      aside={<small>출처 · 국가법령정보센터</small>}>
-      {article ? <>
-        <div className={css.choices} role="group" aria-label="조문 선택">
-          {articles.map(({ title, tab }) => <button key={title} type="button" aria-pressed={article.title === title}
-            aria-controls="law-article" onClick={() => setArticleTitle(title)}>{tab}</button>)}
-        </div>
-        <article className={css.lawArticle} id="law-article" aria-live="polite">
-          <SupportLink href={article.url} icon="external" external>공식 원문</SupportLink>
-          <h3>{article.title}</h3><small>{article.source}</small>
-          <p className={css.excerpt}><strong>요약</strong> {article.excerpt}</p>
-          <p>조문 안내 · {article.summary}</p>
-        </article>
-      </> : <p className={css.empty} role="status">검색 결과가 없습니다. 조문 번호나 다른 검색어를 입력해 보세요.</p>}
-    </Panel>
-    <Panel title="관련 판례 확인하기" aside={<small>국가법령정보센터 · 판결 전문</small>}>
-      {cases.length ? <ul className={css.precedents}>{cases.map(({ title, source, url }) =>
-        <li key={title}><a href={url} target="_blank" rel="noopener noreferrer" aria-label={`${title} (새 탭)`}>
-          <div><strong>{title}</strong><small>{source}</small></div><Icon name="external" />
-        </a></li>)}</ul> : <p className={css.empty}>선택한 검색어와 일치하는 판례가 없습니다.</p>}
-    </Panel>
-    <section className={css.recommendations}>
-      <header className={css.panelHeading}><div><h2><Icon name="spark" />AI 자료 찾기</h2>
-        <p>주제별로 확인할 공식 자료를 추천합니다.</p></div><small>추천 흐름 시연</small></header>
-      <div className={css.recommendationActions}>
-        <div className={css.choices} role="group" aria-label="추천 주제">{recommendations.map(({ label }, index) =>
-          <button type="button" key={label} aria-pressed={topic === index} onClick={() => {
-            setTopic(index);
-            setRecommendation(undefined);
-          }}>{label}</button>)}</div>
-        <button type="button" onClick={applyRecommendation}>AI 자료 찾기<Icon name="spark-white" /></button>
-      </div>
-      <p className={css.recommendationResult} aria-live="polite">{recommendation ?? "관심 주제를 선택하면 관련 조문이나 판례와 함께 확인할 지점을 안내합니다."}</p>
-    </section>
+    <div className={css.choices} role="group" aria-label="자료 유형">
+      {filters.map(({ value, label }) => <button key={value} type="button" aria-pressed={filter === value} onClick={() => {
+        if (value === filter) return;
+        setFilter(value);
+        if (query) void runSearch(query, value, 1);
+      }}>{label}</button>)}
+    </div>
+    <div className={lawCss.workspace}>
+      <Panel title="검색 결과" aside={<small role="status">{countLabel}</small>}>
+        {searchErrors.length > 0 && <div role="alert" className={lawCss.status}>
+          {searchErrors.map((error) => <p key={error}>{error}</p>)}
+          <SupportLink href="https://www.law.go.kr/" icon="external" external>국가법령정보센터에서 검색</SupportLink>
+        </div>}
+        {!query && <p className={lawCss.status}>검색어를 입력하고 검색을 눌러 주세요.</p>}
+        {query && !searching && !results.length && !searchErrors.length && <p className={lawCss.status}>검색 결과가 없습니다.</p>}
+        {results.length > 0 && <ul className={lawCss.results}>{results.map((result) => {
+          const active = selected?.id === result.id && selected.kind === result.kind;
+          return <li key={result.kind + ":" + result.id}>
+            <button type="button" aria-pressed={active} aria-controls="legal-reference-detail" onClick={() => { void selectResult(result, query); }}>
+              <strong>{result.title}</strong><small>{[labels[result.kind], result.subtitle].filter(Boolean).join(" · ")}</small>
+            </button>
+          </li>;
+        })}</ul>}
+        {!searching && query && (page > 1 || lastPage > 1) && <nav className={lawCss.pagination} aria-label="검색 결과 페이지">
+          <button type="button" className={styles.button} disabled={page <= 1} onClick={() => { void runSearch(query, filter, page - 1); }}>이전</button>
+          <span>{page}쪽</span>
+          <button type="button" className={styles.button} disabled={page >= lastPage} onClick={() => { void runSearch(query, filter, page + 1); }}>다음</button>
+        </nav>}
+      </Panel>
+      <section id="legal-reference-detail" className={lawCss.detail} aria-label="자료 본문" aria-busy={loadingDetail}>
+        {selected ? <>
+          <div className={lawCss.detailHeader}>
+            <div><small>{labels[selected.kind]}</small><h2>{detail?.title ?? selected.title}</h2>
+              <p>{detail?.subtitle || selected.subtitle}</p></div>
+            <SupportLink href={selected.url} icon="external" external>공식 원문</SupportLink>
+          </div>
+          {loadingDetail && <p role="status" className={lawCss.status}>본문을 불러오는 중입니다.</p>}
+          {detailError && <p role="alert" className={lawCss.status}>{detailError}</p>}
+          {detail && !detail.sections.length && <p className={lawCss.status}>표시할 본문이 없습니다. 공식 원문을 확인해 주세요.</p>}
+          {section && <div className={lawCss.reading}>
+            <label className={lawCss.sectionPicker}>{selected.kind === "law" ? "조문 목차" : "판례 목차"}
+              <select value={sectionId} onChange={(event) => setSectionId(event.target.value)}>
+                {detail?.sections.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+              </select>
+            </label>
+            <article className={lawCss.document}>
+              <h3>{section.title}</h3>
+              {section.date && selected.kind === "law" && <small>조문 시행일 {section.date}</small>}
+              {section.paragraphs.map(({ text, level }, index) =>
+                <p key={index} style={{ paddingInlineStart: level + "em" }}>{text}</p>)}
+            </article>
+          </div>}
+        </> : <p className={lawCss.status}>검색 결과를 선택하면 이곳에 본문이 표시됩니다.</p>}
+      </section>
+    </div>
   </SupportPage>;
 }

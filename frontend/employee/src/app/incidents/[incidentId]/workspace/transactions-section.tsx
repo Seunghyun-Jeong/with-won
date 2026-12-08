@@ -68,7 +68,7 @@ export function TransactionSection({ data }: { data: CaseData }) {
   return <>
     <PageTitle title="피해 거래 대조" description="고객이 신청한 거래와 은행 원장 기록을 비교하고 실제 피해 거래를 확정합니다." />
     <Message message={message} />
-    <section className={css.card}>
+    <section className={`${css.card} ${css.transactionCard}`}>
       <h2 className={css.sectionTitle}>피해 거래 대조</h2>
       <div className={css.statGrid}>
         <div className={css.stat}><p>신청 피해액</p><strong>{summary.damageSummary ? shortWon(summary.damageSummary.claimedAmount) : "—"}</strong></div>
@@ -76,21 +76,30 @@ export function TransactionSection({ data }: { data: CaseData }) {
         <div className={css.stat}><p>확정 피해액</p><strong>{review ? shortWon(review.confirmedDamageAmount) : "—"}</strong></div>
       </div>
       {loadError ? <p role="alert">{loadError}</p> : !review ? <p role="status">거래 정보를 불러오는 중입니다.</p> : <>
-        <table className={css.table}>
-          <thead><tr><th>선택</th><th>거래 시각</th><th className={css.right}>은행 원장 금액</th><th>수취 계좌</th><th>대조 결과</th></tr></thead>
-          <tbody>{review.availableTransactions.length === 0 ? <tr><td colSpan={5} className={css.empty}>조회된 거래가 없습니다.</td></tr>
-            : review.availableTransactions.map((transaction) => {
-              const state = stateOf(transaction);
-              return <tr key={transaction.transactionId}>
-                <td><input type="checkbox" aria-label={`거래 ${transaction.transactionId} 선택`} checked={selected.has(transaction.transactionId)}
-                  disabled={transaction.reservedByOtherIncident || !canEdit} onChange={() => toggle(transaction)} /></td>
-                <td>{formatDateTime(transaction.occurredAt)}</td>
-                <td className={css.right}>{won(transaction.amount)}</td>
-                <td>{[transaction.counterpartyBank, transaction.counterpartyAccount].filter(Boolean).join(" ") || "—"}</td>
-                <td><Badge tone={state.tone}>{state.label}</Badge></td>
-              </tr>;
-            })}</tbody>
-        </table>
+        <div className={css.transactionScroll} role="region" aria-label="피해 거래 목록" tabIndex={0}>
+          <table className={`${css.table} ${css.transactionTable}`}>
+            <colgroup><col /><col /><col /><col /><col /></colgroup>
+            <thead><tr>
+              <th scope="col">선택</th>
+              <th scope="col">거래 시각</th>
+              <th scope="col">수취 계좌</th>
+              <th scope="col">은행 원장 금액</th>
+              <th scope="col">대조 결과</th>
+            </tr></thead>
+            <tbody>{review.availableTransactions.length === 0 ? <tr><td colSpan={5} className={css.empty}>조회된 거래가 없습니다.</td></tr>
+              : review.availableTransactions.map((transaction) => {
+                const state = stateOf(transaction);
+                return <tr key={transaction.transactionId}>
+                  <td><input type="checkbox" aria-label={`거래 ${transaction.transactionId} 선택`} checked={selected.has(transaction.transactionId)}
+                    disabled={transaction.reservedByOtherIncident || !canEdit} onChange={() => toggle(transaction)} /></td>
+                  <td>{formatDateTime(transaction.occurredAt)}</td>
+                  <td className={css.transactionAccount}>{[transaction.counterpartyBank, transaction.counterpartyAccount].filter(Boolean).join(" ") || "—"}</td>
+                  <td>{won(transaction.amount)}</td>
+                  <td><Badge tone={state.tone}>{state.label}</Badge></td>
+                </tr>;
+              })}</tbody>
+          </table>
+        </div>
         <div className={css.infoBox}>
           <strong>ⓘ 대조 결과</strong>
           <p>고객이 신청한 거래 {candidates.length}건(은행 원장 합계 {won(candidateTotal)}) 중 지금 선택한 거래는 {selected.size}건, {won(selectedTotal)}입니다.

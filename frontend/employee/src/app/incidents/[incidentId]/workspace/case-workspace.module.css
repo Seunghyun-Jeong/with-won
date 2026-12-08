@@ -251,6 +251,36 @@
   border-collapse: collapse;
 }
 
+.transactionCard {
+  min-width: 0;
+}
+
+.transactionScroll {
+  overflow-x: auto;
+}
+
+.transactionTable {
+  min-width: 840px;
+}
+
+.transactionTable col:nth-child(1) { width: 10%; }
+.transactionTable col:nth-child(2) { width: 18%; }
+.transactionTable col:nth-child(3) { width: 30%; }
+.transactionTable col:nth-child(4) { width: 21%; }
+
+.table.transactionTable :is(th, td) {
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.transactionAccount {
+  white-space: nowrap;
+}
+
+.transactionTable .badge {
+  white-space: normal;
+}
+
 .table thead th {
   background: #f3f6fa;
   color: #4b5563;

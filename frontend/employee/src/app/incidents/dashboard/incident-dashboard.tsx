@@ -129,36 +129,38 @@ export function IncidentDashboard() {
     </nav>
     <section className={css.tableCard}>
       {notice && <p role="alert" className={css.notice}>{notice}</p>}
-      <table className={css.table}>
-        <thead><tr>
-          <th scope="col">사건번호</th><th scope="col">접수일</th><th scope="col">보완기한</th><th scope="col">환급상태</th><th scope="col">피해구제 상태</th><th scope="col">담당자</th><th scope="col" className={css.center}>조치</th>
-        </tr></thead>
-        <tbody>
-          {loadError ? <tr><td colSpan={7} className={css.empty} role="alert">{loadError}</td></tr>
-            : !data ? <tr><td colSpan={7} className={css.empty} role="status">불러오는 중입니다.</td></tr>
-              : rows.length === 0 ? <tr><td colSpan={7} className={css.empty}>표시할 사건이 없습니다.</td></tr>
-                : rows.map((item) => {
-                  const badge = deadlineBadge(item.deadline);
-                  const assignee = item.assignment.assignedEmployeeName;
-                  return <tr key={item.incidentId}>
-                    <th scope="row">{item.incidentNumber}</th>
-                    <td>{formatDate(item.submittedAt)}</td>
-                    <td>{badge ? <span className={css.badge} data-tone={badge.tone}>{badge.label}</span> : "—"}</td>
-                    <td><ApplicationStatus item={item} type="REFUND" /></td>
-                    <td><ApplicationStatus item={item} type="COMPENSATION" /></td>
-                    <td className={assignee ? undefined : css.muted}>{assignee ?? "미배정"}</td>
-                    <td className={css.center}>{assignee
-                      ? item.assignment.assignedEmployeeId === me
-                        ? <Link className={css.outline} href={`/incidents/${item.incidentId}`}>상세 보기</Link>
-                        : <button type="button" className={css.outline} onClick={() => setRestrictedCase({
-                          incidentId: item.incidentId, number: item.incidentNumber, assignee,
-                        })}>상세 보기</button>
-                      : <button type="button" className={css.primary} disabled={assigning !== undefined} onClick={() => void assign(item)}>
-                        {assigning === item.incidentId ? "배정 중" : "담당하기"}</button>}</td>
-                  </tr>;
-                })}
-        </tbody>
-      </table>
+      <div key={`${tab}:${keyword}`} className={css.tableScroll} role="region" aria-label="사건 목록" tabIndex={0}>
+        <table className={css.table}>
+          <thead><tr>
+            <th scope="col">사건번호</th><th scope="col">접수일</th><th scope="col">보완기한</th><th scope="col">환급상태</th><th scope="col">피해구제 상태</th><th scope="col">담당자</th><th scope="col" className={css.center}>조치</th>
+          </tr></thead>
+          <tbody>
+            {loadError ? <tr><td colSpan={7} className={css.empty} role="alert">{loadError}</td></tr>
+              : !data ? <tr><td colSpan={7} className={css.empty} role="status">불러오는 중입니다.</td></tr>
+                : rows.length === 0 ? <tr><td colSpan={7} className={css.empty}>표시할 사건이 없습니다.</td></tr>
+                  : rows.map((item) => {
+                    const badge = deadlineBadge(item.deadline);
+                    const assignee = item.assignment.assignedEmployeeName;
+                    return <tr key={item.incidentId}>
+                      <th scope="row">{item.incidentNumber}</th>
+                      <td>{formatDate(item.submittedAt)}</td>
+                      <td>{badge ? <span className={css.badge} data-tone={badge.tone}>{badge.label}</span> : "—"}</td>
+                      <td><ApplicationStatus item={item} type="REFUND" /></td>
+                      <td><ApplicationStatus item={item} type="COMPENSATION" /></td>
+                      <td className={assignee ? undefined : css.muted}>{assignee ?? "미배정"}</td>
+                      <td className={css.center}>{assignee
+                        ? item.assignment.assignedEmployeeId === me
+                          ? <Link className={css.outline} href={`/incidents/${item.incidentId}`}>상세 보기</Link>
+                          : <button type="button" className={css.outline} onClick={() => setRestrictedCase({
+                            incidentId: item.incidentId, number: item.incidentNumber, assignee,
+                          })}>상세 보기</button>
+                        : <button type="button" className={css.primary} disabled={assigning !== undefined} onClick={() => void assign(item)}>
+                          {assigning === item.incidentId ? "배정 중" : "담당하기"}</button>}</td>
+                    </tr>;
+                  })}
+          </tbody>
+        </table>
+      </div>
       <p className={css.privacy}>※ 개인정보 보호법 제18조 및 제59조에 따라 고객정보의 목적 외 이용, 무단 제공 및 누설을 금합니다.</p>
     </section>
     {restrictedCase && <AccessRequestDialog key={restrictedCase.incidentId} {...restrictedCase}

@@ -14,11 +14,16 @@ export class EmployeeApiError extends Error {
 const NO_AUTH_PATHS = ["auth/employee/login"];
 
 // JSON 요청, PDF 받기, 증빙 원본 받기가 토큰, 헤더, 오류 처리를 같이 쓰도록 Response까지만 만든다.
+export function employeeAuthorization(): string | undefined {
+  const token = sessionStorage.getItem(tokenKey);
+  return token ? `Bearer ${token}` : undefined;
+}
+
 async function employeeFetch(path: string, init: RequestInit) {
   const headers = new Headers(init.headers);
   if (!NO_AUTH_PATHS.includes(path)) {
-    const token = sessionStorage.getItem(tokenKey);
-    if (token) headers.set("Authorization", `Bearer ${token}`);
+    const authorization = employeeAuthorization();
+    if (authorization) headers.set("Authorization", authorization);
   }
   const response = await fetch(`/api/v1/${path}`, { ...init, headers });
   if (!response.ok) throw new EmployeeApiError(response.status);

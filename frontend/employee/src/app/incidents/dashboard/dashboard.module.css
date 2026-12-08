@@ -1,4 +1,6 @@
 .page {
+  --table-heading-height: 43px;
+  --table-row-height: 54px;
   flex: 1;
   min-width: 0;
   padding: 28px 36px 36px;
@@ -133,23 +135,40 @@
   border: 1px solid #dfe5ee;
   border-radius: 0 14px 14px 14px;
   padding: 20px 24px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.tableScroll {
+  /* Keep five rows in view when there is room, with the rest below the fold. */
+  max-height: calc(var(--table-heading-height) + 5 * var(--table-row-height));
+  overflow: auto;
+  scrollbar-gutter: stable;
 }
 
 .table {
   width: 100%;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
+  white-space: nowrap;
 }
 
 .table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: var(--table-heading-height);
   background: #f3f6fa;
   color: #4b5563;
   font-weight: 500;
   text-align: left;
-  padding: 14px 16px;
+  padding: 8px 16px;
 }
 
 .table tbody th, .table tbody td {
-  padding: 16px;
+  height: var(--table-row-height);
+  padding: 6px 16px;
   border-bottom: 1px solid #edf1f6;
   text-align: left;
 }
@@ -191,12 +210,44 @@
 .badge[data-tone="gray"] { background: #f2f4f7; color: #5b6472; border-color: #e1e5eb; }
 
 .privacy {
+  flex-shrink: 0;
   margin-top: 16px;
   color: var(--muted);
   font-size: 13px;
 }
 
 .notice {
+  flex-shrink: 0;
   margin-bottom: 12px;
   color: #c62828;
+}
+
+@media (min-width: 701px) and (min-height: 640px) {
+  .page {
+    height: calc(100dvh - var(--employee-header-height));
+  }
+
+  .page > :not(.tableCard) {
+    flex-shrink: 0;
+  }
+}
+
+@media (max-height: 860px) {
+  .page {
+    --table-heading-height: 38px;
+    --table-row-height: 48px;
+    gap: 14px;
+    padding-block: 18px;
+  }
+
+  .intro h1 { font-size: 28px; }
+  .stat { padding-block: 12px; }
+  .stat strong { font-size: 28px; margin-top: 6px; }
+  .search { padding-block: 10px; }
+  .search input, .search button { height: 38px; min-height: 38px; }
+  .tabs { margin-bottom: -14px; }
+  .tabs a { padding-block: 9px; }
+  .tableCard { padding-block: 12px; }
+  .table :is(.primary, .outline) { min-height: 34px; }
+  .privacy { margin-top: 10px; }
 }

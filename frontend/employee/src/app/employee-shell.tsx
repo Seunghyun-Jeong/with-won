@@ -2,7 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import HeaderClock from "./HeaderClock";
-import { EmployeeMenu, SupportMenu } from "./employee-menu";
+import { ExpertMenu, HelpDesk, IncidentMenu, MainMenu } from "./employee-menu";
 import { EmployeeName, LogoutButton } from "./employee-auth";
 import styles from "./page.module.css";
 
@@ -35,8 +35,12 @@ export function EmployeeShell({ children }: { children: ReactNode }) {
       <div className={styles.pageBody}>
         <nav className={styles.sidebar} aria-label="주 메뉴">
           {/* 메뉴가 쿼리(tab, section)를 읽어서, 정적 페이지 빌드가 멈추지 않도록 경계를 둔다. */}
-          <Suspense><EmployeeMenu /></Suspense>
-          <SupportMenu />
+          <Suspense><MainMenu /></Suspense>
+          <div className={styles.sidebarContent}>
+            <Suspense><IncidentMenu /></Suspense>
+            <ExpertMenu />
+          </div>
+          <HelpDesk />
         </nav>
         {children}
       </div>
