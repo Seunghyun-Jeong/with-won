@@ -4,7 +4,8 @@ export const isDemo = process.env.NEXT_PUBLIC_EMPLOYEE_API_ENABLED !== "true";
 const tokenKey = "withwon.employee.accessToken";
 
 export class EmployeeApiError extends Error {
-  constructor(readonly status: number) {
+  // serverMessage는 서버가 담당자에게 보여 주라고 내려 준 문구(있을 때만)다.
+  constructor(readonly status: number, readonly serverMessage?: string) {
     super(`Employee API: ${status}`);
   }
 }
@@ -26,7 +27,11 @@ async function employeeFetch(path: string, init: RequestInit) {
     if (authorization) headers.set("Authorization", authorization);
   }
   const response = await fetch(`/api/v1/${path}`, { ...init, headers });
-  if (!response.ok) throw new EmployeeApiError(response.status);
+  if (!response.ok) {
+    const body: unknown = await response.json().catch(() => undefined);
+    const message = typeof body === "object" && body !== null && "message" in body ? body.message : undefined;
+    throw new EmployeeApiError(response.status, typeof message === "string" && message ? message : undefined);
+  }
   return response;
 }
 
