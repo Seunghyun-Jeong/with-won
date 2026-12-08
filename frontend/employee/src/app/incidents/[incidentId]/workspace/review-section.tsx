@@ -431,30 +431,29 @@ function CompensationPanel({ data, review, accounts }: { data: CaseData; review?
   const judged = (item: CheckItemLine) => edits[keyOf(item)] ?? item.employeeStatus ?? item.suggestedStatus;
   const exclusions = items?.filter((item) => item.kind === "EXCLUSION") ?? [];
   const faults = items?.filter((item) => item.kind !== "EXCLUSION") ?? [];
-  // 계산은 "해당"인 제외 항목만 빼므로, 확인 필요로 남은 제외 항목이 있으면 서버가 계산을 막는다. 화면에서 먼저 알린다.
-  const unresolvedExclusions = exclusions.filter((item) => judged(item) === "NEEDS_CHECK");
+  // 화면에 보이는 판단과 서버에 저장된 판단이 다른 항목. AI 제안을 그대로 둔 항목도 여기 들어가 처음 저장된다.
+  const changedChecks = (items ?? []).filter((item) => judged(item) !== item.employeeStatus);
 
-  // 별도 예비심사 단계 없이 한 번에 심사한다. 서버는 저장된 직원 판단으로만 배상 제외를 계산하므로,
-  // 계산 직전에 바꾼 판단을 먼저 저장하고 그 저장이 돌려준 사건 version으로 계산한다.
-  async function calculate() {
-    // 화면에 보이는 판단과 서버에 저장된 판단이 다른 항목만 보낸다. AI 제안을 그대로 둔 항목도 여기서 처음 저장된다.
-    const changed = (items ?? []).filter((item) => judged(item) !== item.employeeStatus);
-    const saved = await run(async () => {
-      let version = summary.version;
-      if (changed.length > 0) {
-        ({ version } = await saveCompensationReview(application!.applicationId, {
-          items: changed.map((item) => ({ itemCode: item.itemCode, incidentTransactionId: item.incidentTransactionId, employeeResult: judged(item) })),
-          complete: false, version,
-        }));
-      }
-      setCalculation(await calculateCompensation(application!.applicationId, { rate, version }));
-    }, "");
-    // 계산 결과는 아래 산정 배상액에 바로 보이므로 성공 안내는 띄우지 않는다. 실패 안내만 남긴다.
-    if (saved) setMessage(undefined);
-    if (saved && changed.length > 0) {
+  // 점검 결과(해당/비해당)와 배상액 계산은 서로 영향을 주지 않는다(12-08 결정). 판단은 점검 결과 저장 버튼으로만 저장하고,
+  // 계산은 확정 피해액·환급금·배상비율로만 한다. 담당자가 점검 결과를 보고 배상비율로 직접 반영한다.
+  async function saveChecks() {
+    const saved = await run(() => saveCompensationReview(application!.applicationId, {
+      items: changedChecks.map((item) => ({ itemCode: item.itemCode, incidentTransactionId: item.incidentTransactionId, employeeResult: judged(item) })),
+      complete: false, version: summary.version,
+    }), "점검 결과를 저장했습니다.");
+    // 저장하면 사건 version이 올라가므로 항목과 사건 요약을 다시 읽어야 다음 계산·결정이 409로 막히지 않는다.
+    if (saved) {
       setEdits({});
       reloadAll();
     }
+  }
+
+  async function calculate() {
+    const saved = await run(async () => {
+      setCalculation(await calculateCompensation(application!.applicationId, { rate, version: summary.version }));
+    }, "");
+    // 계산 결과는 아래 산정 배상액에 바로 보이므로 성공 안내는 띄우지 않는다. 실패 안내만 남긴다.
+    if (saved) setMessage(undefined);
   }
 
   async function decide(decisionType: string, reason: string, publicReason: string) {
@@ -504,14 +503,14 @@ function CompensationPanel({ data, review, accounts }: { data: CaseData; review?
       <thead><tr><th>점검 항목</th><th>참고 근거</th><th>AI 제안</th><th>직원 판단</th></tr></thead>
       <tbody>{rows.length === 0 ? <tr><td colSpan={4} className={css.empty}>해당 항목이 없습니다.</td></tr> : rows.map((item) => {
         const references = item.references.length
-          ? item.references.map((reference, index) => <div key={index}><CheckedText text={reference.text} check={reference} /></div>)
+          ? item.references.map((reference, index) => <div key={index}><CheckedText text={reference.text} check={reference} incidentId={incidentId} /></div>)
           : "—";
         return <tr key={keyOf(item)}>
           <td>{item.name}{item.scope === "TX" && <div className={css.note}>거래 #{item.transactionId}</div>}</td>
           <td>{references}</td>
           <td><Badge tone={item.suggestedStatus === "APPLIES" ? "red" : item.suggestedStatus === "NOT_APPLIES" ? "gray" : "amber"}>{checkLabels[item.suggestedStatus]}</Badge></td>
           <td><select aria-label={`${item.name} 직원 판단`} value={judged(item)} disabled={!canEdit || decided}
-            onChange={(event) => { setEdits((previous) => ({ ...previous, [keyOf(item)]: event.target.value as CheckStatus })); setCalculation(undefined); }}>
+            onChange={(event) => setEdits((previous) => ({ ...previous, [keyOf(item)]: event.target.value as CheckStatus }))}>
             {(Object.keys(checkLabels) as CheckStatus[]).map((value) => <option key={value} value={value}>{checkLabels[value]}</option>)}
           </select></td>
         </tr>;
@@ -604,6 +603,11 @@ function CompensationPanel({ data, review, accounts }: { data: CaseData; review?
         {checkTable(exclusions)}
         <h3 className={css.sectionTitle}>과실 관련 사실 및 근거</h3>
         {checkTable(faults)}
+        {canEdit && !decided && <div className={css.actions}>
+          <button type="button" className={css.outline} disabled={busy || changedChecks.length === 0} onClick={() => void saveChecks()}>
+            점검 결과 저장{changedChecks.length > 0 ? ` (${changedChecks.length})` : ""}
+          </button>
+        </div>}
       </>}
     </section>
     <section className={css.card}>
@@ -622,14 +626,13 @@ function CompensationPanel({ data, review, accounts }: { data: CaseData; review?
         aria-label="배상비율" onChange={(event) => { setRate(Number(event.target.value)); setCalculation(undefined); }} />
       <div className={css.rows}><div className={css.note}><span>0%</span><span>50%</span><span>100%</span></div></div>
       {canEdit && !decided && <div className={css.actions}>
-        <button type="button" className={css.outline} disabled={busy || (accounts.length > 0 && !refundsDone) || unresolvedExclusions.length > 0} onClick={() => void calculate()}>배상액 계산</button>
+        <button type="button" className={css.outline} disabled={busy || (accounts.length > 0 && !refundsDone)} onClick={() => void calculate()}>배상액 계산</button>
       </div>}
       <div className={css.bigAmount}>
         <p>산정 배상액</p>
         <strong>{calculation ? won(calculation.compensationAmount) : "—"}</strong>
         {/* 계산 버튼이 막힌 이유라 환급액 자료가 없을 때만 알린다. */}
         {!refundsDone && <p>계좌별 환급액 자료를 기다리고 있습니다</p>}
-        {!decided && unresolvedExclusions.length > 0 && <p>적용 제외 항목 {unresolvedExclusions.length}건이 확인 필요 상태입니다. 해당 또는 비해당으로 정해야 계산할 수 있습니다</p>}
       </div>
       {calculation && calculation.accountCalculations.length > 0 && <table className={css.table}>
         <thead><tr><th>사기이용계좌</th><th className={css.right}>피해 거래 합</th><th className={css.right}>배상 대상 합</th><th className={css.right}>계좌 환급금</th><th className={css.right}>차감 환급금</th><th className={css.right}>배상 기준</th></tr></thead>
