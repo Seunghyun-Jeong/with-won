@@ -18,7 +18,7 @@ import {
 import { CaseFacts, HistoryNotice } from './HistoryLayout'
 import { customerProcedureNames, customerProcedureSteps, customerStepPosition, procedureStatusLabel } from './customerCaseHistory'
 
-type TrackPoint = { index: number; label: string; detail: string; attention?: boolean; endedEarly?: boolean }
+type TrackPoint = { index: number; label: string; detail: string; attention?: boolean; endedEarly?: boolean; waiting?: boolean }
 const refundSteps = [
   ['금감원', '제출'],
   ['환급 절차', '진행'],
@@ -53,7 +53,7 @@ const customerStateDetails: Record<string, string> = {
 }
 
 function customerTrackPoint(procedure: Procedure, status: string): TrackPoint {
-  if (status === 'RECEIVED') return beforeReview
+  if (status === 'RECEIVED') return awaitingAssignment
   const endedEarly = status === 'REJECTED' || status === 'WITHDRAWN'
   return {
     index: customerProcedureSteps[procedure].indexOf(customerStepPosition(status)),
@@ -65,6 +65,14 @@ function customerTrackPoint(procedure: Procedure, status: string): TrackPoint {
 }
 
 const beforeReview: TrackPoint = { index: -1, label: '진행 전', detail: '서류 확인 후 진행돼요.' }
+// 접수는 됐지만 아직 담당자가 사건을 맡기 전(사건 RECEIVED). 담당자가 "담당"을 누르면 IN_REVIEW 가 되고
+// 목록 화면이 10초마다 확인해 첫 단계(심사)에 위비가 나타난다. 그 전까지 기다리는 중임이 한눈에 보이게 한다.
+const awaitingAssignment: TrackPoint = {
+  index: -1,
+  label: '담당자 배정 대기',
+  detail: '담당자가 사건을 맡으면 심사가 시작되고, 이 화면에도 바로 표시돼요.',
+  waiting: true,
+}
 const notSubmitted: TrackPoint = { index: -1, label: '미신청', detail: '제출한 서류가 없어요.' }
 
 const refundPoints: Record<RefundStage, TrackPoint> = {
@@ -163,7 +171,7 @@ const statusHeadings: Record<string, [string, string]> = {
 
 const historyImages = `${import.meta.env.BASE_URL}images/history/`
 
-function ReceiptBanner({ savedApplication }: { savedApplication: boolean }) {
+function ReceiptBanner({ savedApplication, waitingAssignment }: { savedApplication: boolean; waitingAssignment: boolean }) {
   return (
     <section className="flex items-center justify-between gap-3 rounded-[14px] bg-[#f0f6fd] p-4">
       <div className="grid gap-[7px]">
@@ -179,9 +187,30 @@ function ReceiptBanner({ savedApplication }: { savedApplication: boolean }) {
             제출하신 서류를 확인한 후<br />피해구제 절차를 진행할게요.
           </p>
         )}
+        {waitingAssignment && (
+          <p className="flex items-center gap-1.5 justify-self-start rounded-full bg-white px-2.5 py-1 text-[13px] font-bold text-[#5b6672]">
+            <WaitingDots />
+            담당자 배정을 기다리고 있어요
+          </p>
+        )}
       </div>
       <img src={`${historyImages}wibi-waiting.svg`} width={54} height={58} alt="" className="shrink-0" />
     </section>
+  )
+}
+
+// 기다리는 중을 알리는 점 3개. 동작 줄이기 설정이면 깜빡이지 않는다
+function WaitingDots() {
+  return (
+    <span aria-hidden="true" className="flex gap-[3px]">
+      {[0, 200, 400].map((delay) => (
+        <span
+          key={delay}
+          className="size-[5px] rounded-full bg-[#8a949e] motion-safe:animate-pulse"
+          style={{ animationDelay: `${delay}ms` }}
+        />
+      ))}
+    </span>
   )
 }
 
@@ -198,6 +227,7 @@ function ProcedureTrack({
 }) {
   const steps = customer ? customerStepLabels[procedure] : procedure === 'refund' ? refundSteps : compensationSteps
   const before = point.index < 0
+  const waiting = Boolean(point.waiting)
   const arrived = point.index === steps.length - 1
   const mascot = arrived ? 'wibi-arrived' : point.attention ? 'wibi-waiting' : 'wibi-walking'
   const currentColor = point.attention ? 'text-[#c78326]' : 'text-[#1975ce]'
@@ -205,17 +235,32 @@ function ProcedureTrack({
   return (
     <section
       aria-label={title}
-      className={`grid gap-2 rounded-xl border bg-white py-[14px] pr-[15px] pl-[17px] ${before ? 'border-[#e1e5e9]' : 'border-[#d8e1e9]'}`}
+      className={`grid gap-2 rounded-xl border py-[14px] pr-[15px] pl-[17px] ${waiting ? 'border-[#d5dbe1] bg-[#f6f7f9]' : before ? 'border-[#e1e5e9] bg-white' : 'border-[#d8e1e9] bg-white'}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-x-2 font-bold leading-[1.45]">
         <h3 className="text-[17px]">{title}</h3>
-        <p className={`text-[13px] ${before && !point.attention ? 'text-[#64717d]' : currentColor}`}>{point.label}</p>
+        {waiting ? (
+          <p className="flex items-center gap-1.5 rounded-full bg-[#e6e9ed] px-2.5 py-0.5 text-[13px] text-[#4f5a65]">
+            <WaitingDots />
+            {point.label}
+          </p>
+        ) : (
+          <p className={`text-[13px] ${before && !point.attention ? 'text-[#64717d]' : currentColor}`}>{point.label}</p>
+        )}
       </div>
-      {!point.endedEarly && <div className={`relative min-h-[110px] ${before ? 'opacity-[0.82]' : ''}`}>
+      {!point.endedEarly && <div className={`relative min-h-[110px] ${before && !waiting ? 'opacity-[0.82]' : ''}`}>
         <div
           aria-hidden="true"
-          className={`absolute inset-x-0 top-0.5 h-[68px] rounded-xl ${before ? 'bg-[#f4f5f7]' : 'bg-[#edf8fd]'}`}
+          className={`absolute inset-x-0 top-0.5 h-[68px] rounded-xl ${waiting ? 'bg-[#e4e7eb]' : before ? 'bg-[#f4f5f7]' : 'bg-[#edf8fd]'}`}
         />
+        {waiting && (
+          <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-[6px] z-10 flex justify-center">
+            <span className="flex items-center gap-1 rounded-full bg-white/95 py-0.5 pr-3 pl-1 text-[12px] font-bold text-[#4f5a65] shadow-sm">
+              <img src={`${historyImages}wibi-waiting.svg`} width={30} height={32} alt="" className="-my-1" />
+              담당자가 배정되면 출발해요
+            </span>
+          </div>
+        )}
         <div
           aria-hidden="true"
           className={`absolute top-[57px] h-[2.5px] ${before ? 'bg-[#dce1e6]' : 'bg-[#b6ccdf]'}`}
@@ -239,10 +284,10 @@ function ProcedureTrack({
               : current
                 ? point.attention ? 'attention' : 'current'
                 : before ? 'idle' : 'pending'
-            const labelColor = current ? currentColor : finished ? 'text-[#41566f]' : before ? 'text-[#64717d]' : 'text-[#717d88]'
+            const labelColor = current ? currentColor : finished ? 'text-[#41566f]' : waiting ? 'text-[#8a949e]' : before ? 'text-[#64717d]' : 'text-[#717d88]'
             return (
               <li
-                key={firstLine}
+                key={`${firstLine}-${index}`}
                 aria-current={current ? 'step' : undefined}
                 className={`relative min-w-0 px-0.5 pt-[74px] text-center text-[12px] leading-[1.45] break-keep ${labelColor} ${current || finished ? 'font-bold' : ''}`}
               >
@@ -399,7 +444,7 @@ export function CaseDetailScreen({
     >
       <div className="grid gap-3.5 px-5 py-6 min-[390px]:px-6">
         {received ? (
-          <ReceiptBanner savedApplication={Boolean(item.submission)} />
+          <ReceiptBanner savedApplication={Boolean(item.submission)} waitingAssignment={Boolean(server)} />
         ) : (
           <>
             <div className="grid gap-2">
@@ -440,7 +485,7 @@ export function CaseDetailScreen({
         {!repeatRequest && (
           <div className="flex items-center justify-between gap-2 leading-[25px]">
             <p className="text-[17px] font-medium">절차별 진행</p>
-            {received && <p className="text-xs text-[#64717d]">서류 확인 후 시작</p>}
+            {received && <p className="text-xs text-[#64717d]">{server ? '담당자 배정 후 시작' : '서류 확인 후 시작'}</p>}
           </div>
         )}
         {server ? applicationProcedures.map((procedure) => {
