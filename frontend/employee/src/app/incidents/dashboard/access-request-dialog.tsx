@@ -36,8 +36,5 @@ export function AccessRequestDialog({ incidentId, number, assignee, onClose }: {
         </div>
       </>}
     </div>
-    {requestOpen && <footer className={css.footer}>
-      <button type="button" className={css.secondary} onClick={() => setRequestOpen(false)}>사건 안내로 돌아가기</button>
-    </footer>}
   </dialog>;
 }

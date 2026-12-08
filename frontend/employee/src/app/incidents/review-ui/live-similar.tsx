@@ -2,9 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { analysisHref } from "../../analysis-routes";
+import { caseSectionHref } from "../[incidentId]/workspace/case-sections";
+import { similarRateAnchor } from "../[incidentId]/workspace/similar-rate-panel";
 import {
-  EmployeeApiError, employeeRequest, errorState, getAiJob, getSimilarCases, requestSimilarExplanation,
+  EmployeeApiError, employeeRequest, errorState, getAiJob, getSimilarCases, requestSimilarExplanation, similarMinScore,
   type SimilarCases, type SimilarDecision, type SimilarFraud, type SimilarTag,
 } from "../../employee-service";
 import styles from "../../page.module.css";
@@ -21,10 +22,17 @@ const won = (amount: number) => `${amount.toLocaleString("ko-KR")}원`;
 const rejectLabels = { EXCLUDED: "제외 사유", GROSS_NEGLIGENCE: "중과실" } as const;
 
 // 과거 사건의 배상비율은 가정 규칙으로 만든 값이라 추천 비율이 아니라 참고 사례의 확정된 결정으로만 보여 준다.
+// 결정 종류(지급/반려)만 색 태그로 두고 비율·금액·사유는 일반 글자로 붙인다. 태그가 길어지면 표 칸을 넘치고 눈에 띄는 부분이 흐려진다.
 function DecisionTag({ decision }: { decision: SimilarDecision }) {
   return decision.kind === "APPROVED"
-    ? <Tag tone="green">지급 · 확정 배상 비율 {decision.rate}%{decision.amount !== null && ` · 배상금 ${won(decision.amount)}`}</Tag>
-    : <Tag tone="red">반려{decision.rejectKind && `(${rejectLabels[decision.rejectKind]})`}</Tag>;
+    // 비율과 배상금은 줄을 나눠 각각 통째로 둔다. 한 줄로 이으면 칸이 좁을 때 "배상금 6,912,"처럼 중간에서 잘린다.
+    ? <span className={css.decision}><Tag tone="green">지급</Tag>
+      <span className={css.decisionText}>
+        <span>확정 배상 비율 {decision.rate}%</span>
+        {decision.amount !== null && <span>배상금 {won(decision.amount)}</span>}
+      </span></span>
+    : <span className={css.decision}><Tag tone="red">반려</Tag>
+      {decision.rejectKind && <span className={css.decisionText}><span>{rejectLabels[decision.rejectKind]}</span></span>}</span>;
 }
 
 function TagNames({ tags, empty }: { tags: SimilarTag[]; empty: string }) {
@@ -98,7 +106,8 @@ export function LiveSimilarCases({ incidentId }: { incidentId: string }) {
   }
 
   const header = <WorkspaceTitle trail="AI 검토" title="유사사례 검색·비교">
-    <ActionLink href={analysisHref(incidentId, "approval")}>‹ 이전 화면으로</ActionLink>
+    {/* 이 화면은 자율배상 심사의 AI 참고 배상비율 칸에서 들어오므로 그 칸 위치로 돌아간다. */}
+    <ActionLink href={`${caseSectionHref(incidentId, "compensation")}#${similarRateAnchor}`}>‹ 자율배상 심사로</ActionLink>
   </WorkspaceTitle>;
 
   if (!data) return <main className={`${styles.main} ${work.compactPage}`}>
@@ -112,16 +121,24 @@ export function LiveSimilarCases({ incidentId }: { incidentId: string }) {
   </main>;
 
   const { current, cases, explanation, explainBlockedReason, usesSuggestion } = data;
-  const picks = explanation?.result?.picks;
+  // 화면에는 유사도 기준 이상만 보인다. AI 고르기 요청 가능 여부와 안내 문구의 후보 수는 서버가 준 전체 후보(cases) 기준이다.
+  const shownCases = cases.filter((item) => item.score >= similarMinScore);
+  const scoreOf = (caseNo: number) => cases.find((item) => item.caseNo === caseNo)?.score;
+  const picks = explanation?.result?.picks.filter((pick) => (scoreOf(pick.caseNo) ?? 0) >= similarMinScore);
   const active = explanation !== null && isActive(explanation.status);
 
   return <main className={`${styles.main} ${work.compactPage}`}>
     {header}
     {message && <p role="status">{message}</p>}
+    {/* 안내는 한 문장씩 한 줄로 나눠 목록으로 둔다. 긴 두 문장을 한 줄에 이으면 줄 끝에서 어절이 애매하게 잘린다. */}
     <section className={css.notice}>
-      <p>참고용이며 결정은 담당자가 합니다. 심사 판단은 현재 사건의 원본 증빙을 기준으로 하세요.</p>
-      <p>표시된 지급 비율과 반려는 추천이 아니라 참고 사례에서 이미 내려진 결정입니다. 후보는 정해진 규칙의 점수로 추렸고, 어느 사례가 비슷한지는 AI가 후보 안에서 흐름을 보고 골랐습니다.</p>
-      {usesSuggestion && <p>점검 결과 확정 전이라 제안값으로 추렸습니다.</p>}
+      <strong>참고용이며 결정은 담당자가 합니다. 심사 판단은 현재 사건의 원본 증빙을 기준으로 하세요.</strong>
+      <ul>
+        <li>표시된 지급 비율과 반려는 추천이 아니라 참고 사례에서 이미 내려진 결정입니다.</li>
+        <li>후보는 정해진 규칙의 점수로 추렸고, 어느 사례가 비슷한지는 AI가 후보 안에서 흐름을 보고 골랐습니다.</li>
+        <li>유사도 {similarMinScore}점 이상인 사례만 보여 줍니다.</li>
+        {usesSuggestion && <li>점검 결과 확정 전이라 제안값으로 추렸습니다.</li>}
+      </ul>
     </section>
     <section className={css.current} aria-label="현재 사건">
       <strong>현재 사건 · {current.incidentNumber}</strong>
@@ -142,7 +159,8 @@ export function LiveSimilarCases({ incidentId }: { incidentId: string }) {
         {active && <p className={css.status} role="status">AI 사례 고르기 {jobLabels[explanation.status]} · 끝나면 자동으로 보여 드립니다.</p>}
         {explanation?.status === "FAILED" && <p className={css.status} role="alert">
           AI 사례 고르기를 만들지 못했습니다.{explanation.failureReason && ` ${explanation.failureReason}`}</p>}
-        {picks && <ul className={css.cards}>
+        {picks && picks.length === 0 && <p className={css.status}>AI가 고른 사례 중 유사도 {similarMinScore}점 이상인 사례가 없습니다.</p>}
+        {picks && picks.length > 0 && <ul className={css.cards}>
           {picks.map((pick) => <li key={pick.caseNo} className={css.card}>
             <div className={css.cardHead}>
               <b>{pick.incidentNumber}</b>
@@ -170,14 +188,20 @@ export function LiveSimilarCases({ incidentId }: { incidentId: string }) {
       </section>
 
       <details className={css.candidates}>
-        <summary>후보 {cases.length}건 목록 (점수 높은 순)</summary>
+        <summary>후보 {shownCases.length}건 목록 (유사도 {similarMinScore}점 이상, 점수 높은 순)</summary>
         <table className={css.compare}>
+          {/* 결정 태그가 가장 길어 결정 칸을 넓히고 번호 칸을 줄인다. 칸 너비가 같으면 태그가 점수 칸까지 넘친다. */}
+          <colgroup>
+            <col style={{ width: "6%" }} /><col style={{ width: "12%" }} /><col style={{ width: "26%" }} /><col style={{ width: "8%" }} />
+            <col /><col /><col /><col />
+          </colgroup>
           <thead><tr>
             <th scope="col">번호</th><th scope="col">사건</th><th scope="col">결정</th><th scope="col">점수</th>
             <th scope="col">판정 / 40</th><th scope="col">태그 / 30</th><th scope="col">수법 / 20</th><th scope="col">피해액 / 10</th>
           </tr></thead>
           <tbody>
-            {cases.map((item) => <tr key={item.incidentId}>
+            {shownCases.length === 0 && <tr><td colSpan={8}>유사도 {similarMinScore}점 이상인 후보가 없습니다.</td></tr>}
+            {shownCases.map((item) => <tr key={item.incidentId}>
               <td>{item.caseNo}</td>
               <th scope="row">{item.incidentNumber}</th>
               <td><DecisionTag decision={item.decision} /></td>
