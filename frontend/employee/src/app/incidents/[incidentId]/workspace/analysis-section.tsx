@@ -19,43 +19,45 @@ type CheckLine = { text: string; to: CaseSection; toLabel: string };
 
 const pollMs = 3000;
 
-// 팝업에서 요청한 재분석 작업이 끝날 때까지 상태를 확인하고, 끝나면 분석 결과를 다시 읽는다.
-function useWatchedJob(jobId: number | undefined, onFinished: () => void) {
+// 팝업에서 요청한 재분석 작업들(타임라인, 사건 요약)이 모두 끝날 때까지 상태를 확인하고, 끝나면 분석 결과를 다시 읽는다.
+// jobKey는 작업 id를 쉼표로 이은 값이다. 배열을 그대로 의존성에 넣으면 렌더마다 새 배열이라 조회가 다시 시작된다.
+function useWatchedJobs(jobKey: string, onFinished: () => void) {
   const router = useRouter();
-  const [status, setStatus] = useState<{ jobId: number; text: string; error: boolean }>();
+  const [status, setStatus] = useState<{ jobKey: string; text: string; error: boolean }>();
 
   useEffect(() => {
-    if (jobId === undefined) return;
+    if (!jobKey) return;
+    const ids = jobKey.split(",").map(Number);
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     const poll = () => {
-      getAiJob(jobId, controller.signal).then((job) => {
-        const failed = job.jobStatus === "FAILED";
-        setStatus({ jobId, error: failed,
-          text: `AI 재분석 ${jobLabels[job.jobStatus] ?? job.jobStatus}${failed && job.failureReason ? ` · ${job.failureReason}` : ""}` });
-        if (job.jobStatus === "QUEUED" || job.jobStatus === "RUNNING") timer = setTimeout(poll, pollMs);
+      Promise.all(ids.map((id) => getAiJob(id, controller.signal))).then((jobs) => {
+        const text = jobs.map((job) => `${jobTypeLabel(job.jobType)} ${jobLabels[job.jobStatus] ?? job.jobStatus}`
+          + (job.jobStatus === "FAILED" && job.failureReason ? ` · ${job.failureReason}` : "")).join(" / ");
+        setStatus({ jobKey, error: jobs.some((job) => job.jobStatus === "FAILED"), text: `AI 재분석 ${text}` });
+        if (jobs.some((job) => job.jobStatus === "QUEUED" || job.jobStatus === "RUNNING")) timer = setTimeout(poll, pollMs);
         else onFinished();
       }).catch((problem: unknown) => {
         if (controller.signal.aborted) return;
         if (errorState(problem) === "session") router.replace("/incidents/status?state=session");
-        else setStatus({ jobId, text: "재분석 진행 상태를 확인하지 못했습니다. 화면을 새로 열어 주세요.", error: true });
+        else setStatus({ jobKey, text: "재분석 진행 상태를 확인하지 못했습니다. 화면을 새로 열어 주세요.", error: true });
       });
     };
     poll();
     return () => { controller.abort(); clearTimeout(timer); };
-    // onFinished는 렌더마다 새로 만들어진다. 같은 작업을 다시 조회하지 않게 jobId만 기준으로 한다.
+    // onFinished는 렌더마다 새로 만들어진다. 같은 작업을 다시 조회하지 않게 jobKey만 기준으로 한다.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [jobId, router]);
+  }, [jobKey, router]);
 
-  // 이전 작업의 상태 문구가 새 작업에 잠깐 보이지 않게 지금 지켜보는 작업 것만 돌려준다.
-  return status?.jobId === jobId ? status : undefined;
+  // 이전 요청의 상태 문구가 새 요청에 잠깐 보이지 않게 지금 지켜보는 작업들 것만 돌려준다.
+  return status?.jobKey === jobKey ? status : undefined;
 }
 
 export function AnalysisSection({ data }: { data: CaseData }) {
   const { incidentId, summary, analysis, documents, analysisError } = data;
   const [reanalysisOpen, setReanalysisOpen] = useState(false);
-  const [watchedJob, setWatchedJob] = useState<number>();
-  const jobStatus = useWatchedJob(watchedJob, data.reload);
+  const [watchedJobs, setWatchedJobs] = useState("");
+  const jobStatus = useWatchedJobs(watchedJobs, data.reload);
   const pendingChanges = analysis?.changes.length ?? 0;
   const damage = summary.damageSummary;
   const sentences = analysis?.summary?.data.sentences ?? [];
@@ -128,9 +130,9 @@ export function AnalysisSection({ data }: { data: CaseData }) {
 
     <TimelineSection data={data} />
 
-    {reanalysisOpen && <ReanalysisDialog data={data} onClose={() => setReanalysisOpen(false)} onRequested={(jobId) => {
+    {reanalysisOpen && <ReanalysisDialog data={data} onClose={() => setReanalysisOpen(false)} onRequested={(jobIds) => {
       setReanalysisOpen(false);
-      setWatchedJob(jobId);
+      setWatchedJobs(jobIds.join(","));
       data.reload();
     }} />}
   </div>;
