@@ -119,6 +119,10 @@ public class CompensationCalculation {
         return compensationAmount;
     }
 
+    public String getCheckResults() {
+        return checkResults;
+    }
+
     public String getCalculationData() {
         return calculationData;
     }

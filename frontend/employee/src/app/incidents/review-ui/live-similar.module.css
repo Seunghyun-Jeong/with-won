@@ -32,14 +32,9 @@
   font-weight: 700;
   overflow-wrap: anywhere;
 }
-.layout {
-  display: grid;
-  grid-template-columns: minmax(0, 320px) minmax(0, 1fr);
-  gap: 18px;
-  align-items: start;
-}
 .panel {
   min-width: 0;
+  margin-bottom: 18px;
   padding: 16px 18px;
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -48,43 +43,40 @@
 .panel h2 {
   font-size: 20px;
 }
-.panel h3 {
-  margin: 20px 0 8px;
-  font-size: 16px;
-}
-.list {
+.cards {
   display: grid;
-  gap: 12px;
-  margin-top: 14px;
+  gap: 14px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
 }
-.option {
-  display: grid;
-  gap: 6px;
-  width: 100%;
-  padding: 12px;
+.card {
+  padding: 14px 16px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
-  color: var(--ink);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.option[aria-pressed="true"] {
-  border-color: var(--blue);
-  box-shadow: inset 0 0 0 1px var(--blue);
-}
-.optionHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
   overflow-wrap: anywhere;
 }
-.score {
-  color: var(--blue);
+.card h3 {
+  margin: 12px 0 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.cardHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.candidates {
+  padding: 12px 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.candidates summary {
+  cursor: pointer;
   font-weight: 700;
-  white-space: nowrap;
 }
 .compare {
   width: 100%;
@@ -134,11 +126,6 @@
   flex-wrap: wrap;
   gap: 10px;
   margin-top: 14px;
-}
-@media (max-width: 850px) {
-  .layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 @media (max-width: 700px) {
   .current, .panel {

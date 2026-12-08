@@ -32,6 +32,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import org.springframework.stereotype.Service;
 
 /**
@@ -58,6 +59,7 @@ public class CompensationCheckItemService {
     private final ObjectMapper objectMapper;
     private final ReviewHistory history;
 
+    private static final String APPLICATION_TYPE_COMPENSATION = "COMPENSATION";
     private static final Set<String> CODES = CheckItems.ALL.stream().map(CheckItem::code).collect(java.util.stream.Collectors.toSet());
     private static final Map<String, CheckItem> BY_CODE = CheckItems.ALL.stream()
             .collect(java.util.stream.Collectors.toMap(CheckItem::code, item -> item));
@@ -84,6 +86,50 @@ public class CompensationCheckItemService {
                 .orElseThrow(() -> new ReviewTargetNotFoundException("신청서를 찾을 수 없습니다: " + applicationId));
         Incident incident = access.getAssignedIncident(employeeId, application.getIncident().getId());
 
+        Judged judged = judge(incident, applicationId);
+        List<CheckItemLineResponse> checkItems = judged.result().lines().stream()
+                .map(line -> toResponse(line, judged.incidentTransactionIds(), judged.saved()))
+                .toList();
+
+        return new CompensationCheckItemsResponse(CheckItems.SCHEMA_VERSION, checkItems, judged.answers());
+    }
+
+    /**
+     * 사건의 실효 판정: 해당(APPLIES)인 점검 항목 코드. 항목(targetId)마다 담당자 확정값이 있으면 그것, 없으면 화면의 AI 제안값
+     * ({@link #suggestionOf})이다. 거래 단위 항목은 거래 하나라도 해당이면 코드가 들어간다. NEEDS_CHECK와 NOT_APPLIES는 넣지 않는다.
+     * 자율배상 신청이 없으면 빈 집합이다. 담당자 확인은 호출하는 쪽이 한다. 비슷한 사례 비교가 현재 사건의 판정으로 쓴다.
+     */
+    @Transactional
+    public EffectiveJudgement effective(long incidentId) {
+        Application application = applications.findAllByIncident_IdOrderByIdAsc(incidentId).stream()
+                .filter(a -> APPLICATION_TYPE_COMPENSATION.equals(a.getApplicationType())).findFirst().orElse(null);
+        if (application == null) {
+            return new EffectiveJudgement(Set.of(), false);
+        }
+        Judged judged = judge(application.getIncident(), application.getId());
+        Set<String> applied = new TreeSet<>();
+        boolean usesSuggestion = false;
+        for (CompJudgeService.Line line : judged.result().lines()) {
+            Long incidentTransactionId = line.txId() == null ? null : judged.incidentTransactionIds().get(line.txId());
+            CompJudgeService.Status confirmed = judged.saved().get(CompensationCheckResults.targetId(line.itemCode(), incidentTransactionId));
+            CompJudgeService.Status effective = confirmed != null ? confirmed : suggestionOf(BY_CODE.get(line.itemCode()), line);
+            if (effective == CompJudgeService.Status.APPLIES) {
+                applied.add(line.itemCode());
+                usesSuggestion |= confirmed == null;
+            }
+        }
+        return new EffectiveJudgement(applied, usesSuggestion);
+    }
+
+    /** 실효 판정의 해당 항목 코드(코드 순)와, 그중 담당자 확정 없이 제안값을 쓴 항목이 있는지 */
+    public record EffectiveJudgement(Set<String> appliedItemCodes, boolean usesSuggestion) {
+    }
+
+    private record Judged(CompJudgeService.Result result, Map<Long, Long> incidentTransactionIds,
+            Map<String, CompJudgeService.Status> saved, Map<String, String> answers) {
+    }
+
+    private Judged judge(Incident incident, Long applicationId) {
         List<TagItem> tags = analysisQuery.tags(incident.getId());
         List<MaskLabel> labels = maskLabels.labels(incident.getId());
         List<CompensationTransactionProjection> confirmed = transactions.findConfirmedForCompensation(incident.getId());
@@ -97,13 +143,8 @@ public class CompensationCheckItemService {
                 .filter(other -> !other.getId().equals(incident.getId()) && other.getSubmittedAt() != null)
                 .map(Incident::getSubmittedAt)
                 .toList();
-
-        CompJudgeService.Result result = judge.judge(CheckItems.ALL, tags, answers, txs, labels, otherIncidentSubmittedAt);
-        List<CheckItemLineResponse> checkItems = result.lines().stream()
-                .map(line -> toResponse(line, incidentTransactionIds, saved))
-                .toList();
-
-        return new CompensationCheckItemsResponse(CheckItems.SCHEMA_VERSION, checkItems, answers);
+        return new Judged(judge.judge(CheckItems.ALL, tags, answers, txs, labels, otherIncidentSubmittedAt),
+                incidentTransactionIds, saved, answers);
     }
 
     private CheckItemLineResponse toResponse(CompJudgeService.Line line, Map<Long, Long> incidentTransactionIds,

@@ -66,16 +66,19 @@ final class JobKeys {
     }
 
     /**
-     * 비교 설명 작업(SIMILAR)의 fingerprint. LLM에 가는 입력이 같으면 같도록, 프롬프트 버전, 모델, 현재 사건과 상위 사례의 (사건, 태깅 결과 버전, 요약 결과 버전, 결정)으로 만든다.
-     * 상위 사례의 순서도 사례 번호가 되므로 그대로 잇는다. request_key는 analysisKey를 같이 쓴다(SIMILAR: 8자 + 사건 id + : + 해시 64자).
+     * AI 고르기 작업(SIMILAR)의 fingerprint. LLM에 가는 입력이 같으면 같도록, 프롬프트 버전, 모델, 현재 사건의 (사건, 태깅, 요약, 수법 결과 버전)과
+     * 해당 항목 코드, 후보의 (사건, 태깅, 요약, 수법 결과 버전, 결정, 점수)로 만든다. 후보의 순서도 사례 번호가 되므로 그대로 잇는다.
+     * request_key는 analysisKey를 같이 쓴다(SIMILAR: 8자 + 사건 id + : + 해시 64자).
      */
     static String similarFingerprint(String promptVersion, String model, SimilarInputs inputs) {
         StringBuilder sb = new StringBuilder("SIMILAR\n").append(promptVersion).append('\n').append(model);
+        sb.append("\ncodes:").append(String.join(",", inputs.currentItemCodes()));
         List<SimilarInput> all = new ArrayList<>(List.of(inputs.current()));
-        all.addAll(inputs.cases());
+        all.addAll(inputs.candidates());
         for (SimilarInput input : all) {
             sb.append('\n').append(input.incidentId()).append(':').append(input.taggingVersionId()).append(':')
-                    .append(input.summaryVersionId()).append(':').append(input.decisionId());
+                    .append(input.summaryVersionId()).append(':').append(input.fraudTypeVersionId()).append(':')
+                    .append(input.decisionId()).append(':').append(input.score());
         }
         return Hashes.sha256(sb.toString());
     }

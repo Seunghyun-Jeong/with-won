@@ -230,28 +230,33 @@ export function getAiJob(jobId: number, signal: AbortSignal) {
   return employeeRequest<AiJobStatus>(`employee/jobs/${jobId}`, { signal, cache: "no-store" });
 }
 
-// 비슷한 사례 조회와 AI 비교 설명 요청. 모양의 주인은 백엔드 SimilarCasesResponse이고 explanation.result.data는 저장된 SIMILAR 결과 JSON(AnalysisRows.similarData)이다.
+// 비슷한 사례 조회와 AI 고르기 요청. 모양의 주인은 백엔드 SimilarCasesResponse이다. 고른 사례의 reason과 differences는 저장된 SIMILAR 결과의 finding JSON(AnalysisRows.similarData)이고 결정은 응답 때 DB에서 읽은 값이다.
 export type SimilarTag = { code: string; name: string };
-export type SimilarCase = {
-  incidentId: number; incidentNumber: string; score: number;
-  decision: { kind: "APPROVED" | "REJECTED"; rate: number | null; amount: number | null; rejectKind: "EXCLUDED" | "GROSS_NEGLIGENCE" | null };
-  tag: { score: number; common: SimilarTag[]; onlyCurrent: SimilarTag[]; onlyOther: SimilarTag[] };
-  damage: { score: number; current: number; other: number };
-  count: { score: number; current: number; other: number };
+export type SimilarFraud = { code: string; name: string } | null;
+export type SimilarDecision = {
+  kind: "APPROVED" | "REJECTED"; rate: number | null; amount: number | null; rejectKind: "EXCLUDED" | "GROSS_NEGLIGENCE" | null;
 };
-export type SimilarExplanationData = {
-  inputs: { cases: { incidentId: number }[] };
-  cases: { caseNo: number; commonPoints: Finding[]; differences: Finding[] }[];
+type SimilarCodeScore = { score: number; common: SimilarTag[]; onlyCurrent: SimilarTag[]; onlyOther: SimilarTag[] };
+export type SimilarCase = {
+  caseNo: number; incidentId: number; incidentNumber: string; score: number; decision: SimilarDecision;
+  items: SimilarCodeScore; tag: SimilarCodeScore;
+  fraud: { score: number; current: SimilarFraud; other: SimilarFraud };
+  damage: { score: number; current: number; other: number };
+};
+export type SimilarPick = {
+  caseNo: number; incidentId: number; incidentNumber: string; contrast: boolean; decision: SimilarDecision;
+  reason: Finding; differences: Finding[];
 };
 export type SimilarCases = {
   status: "READY" | "NO_TAGGING";
-  current: { incidentNumber: string; tags: SimilarTag[]; damageAmount: number; transactionCount: number } | null;
+  current: { incidentNumber: string; tags: SimilarTag[]; items: SimilarTag[]; fraudType: SimilarFraud; damageAmount: number } | null;
   cases: SimilarCase[];
   explanation: {
     jobId: number; status: AiJobStatus["jobStatus"]; failureReason: string | null; outdated: boolean;
-    result: { analysisVersionId: number; data: SimilarExplanationData } | null;
+    result: { analysisVersionId: number; picks: SimilarPick[] } | null;
   } | null;
   explainBlockedReason: string | null;
+  usesSuggestion: boolean;
 };
 
 export function getSimilarCases(incidentId: string, signal: AbortSignal) {
