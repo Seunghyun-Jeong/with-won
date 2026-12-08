@@ -188,12 +188,20 @@ export function DocumentNotices({ precheck, skipBlocked }: { precheck: Precheck;
       <BlockedNotice blocked={item} />
     </div>)}
     {others.map((item) => {
-      const messages = [...item.reasons, ...item.notices].map(({ message }) => message)
-      return messages.length ? <div key={item.evidenceFileId} className="space-y-1 rounded-xl bg-[#f4f7fa] p-3 text-sm">
-        {messages.map((message) => <p key={message}>{message}</p>)}
+      return item.reasons.length + item.notices.length ? <div key={item.evidenceFileId} className="space-y-1 rounded-xl bg-[#f4f7fa] p-3 text-sm">
+        {item.reasons.map(({ message }) => <p key={message}>{message}</p>)}
+        {item.notices.map(({ message }) => <NoticeLine key={message} message={message} />)}
       </div> : null
     })}
   </>
+}
+
+// 막지 않고 알리는 안내를 경고 줄로 보여 준다.
+function NoticeLine({ message }: { message: string }) {
+  return <p className="flex items-start gap-1.5 text-sm font-semibold text-[#a23a19]">
+    <span aria-hidden className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border border-current text-[11px] leading-none">!</span>
+    <span>{message}</span>
+  </p>
 }
 
 function ConfirmationSheet({ api, incidentId, item, startEditing, onChange, disabled, retrying, retryError, onRetry, onClose }: {
@@ -294,7 +302,7 @@ function ConfirmationForm({ api, incidentId, item, label, startEditing, onChange
       </div>}
       {retryError && <p role="alert" className="text-sm text-[#a23a19]">{retryError}</p>}
       {/* 점검 불가 안내는 바로 위 문구와 같은 말이라 창에서는 한 번만 보여 준다. */}
-      {item.notices.filter(({ code }) => code !== 'AUTO_CHECK_UNAVAILABLE').map(({ message }) => <p key={message} className={mutedText}>{message}</p>)}
+      {item.notices.filter(({ code }) => code !== 'AUTO_CHECK_UNAVAILABLE').map(({ message }) => <NoticeLine key={message} message={message} />)}
       {confirmed ? <dl className="space-y-1 text-sm">
         {item.confirmation?.fields.map((field) => <div key={field.key} className="flex justify-between gap-3">
           <dt className="shrink-0 text-[#545d65]">{field.label}</dt>

@@ -14,8 +14,12 @@ public record PrecheckAppInput(String customerName, List<String> customerAccount
     }
 
     public static PrecheckAppInput of(CaseKnown known, List<OutgoingTransactionProjection> selected) {
-        return new PrecheckAppInput(known.victimName(), known.victimAccounts(), selected.stream()
+        return new PrecheckAppInput(known.victimName(), known.victimAccounts(), selectedTransfers(selected));
+    }
+
+    public static List<SelectedTransfer> selectedTransfers(List<OutgoingTransactionProjection> selected) {
+        return selected.stream()
                 .map(t -> new SelectedTransfer(t.getCounterpartyBank(), t.getCounterpartyAccount(), t.getAmount().longValueExact(),
-                        t.getOccurredAt())).toList());
+                        t.getOccurredAt())).toList();
     }
 }
