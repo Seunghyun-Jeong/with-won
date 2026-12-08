@@ -37,8 +37,8 @@ public class S3EvidenceStorage implements EvidenceStorage {
     }
 
     @Override
-    public StoredEvidence store(String folder, MultipartFile file) {
-        String storageKey = EvidenceStorage.newStorageKey(folder);
+    public StoredEvidence store(Long incidentId, MultipartFile file) {
+        String storageKey = EvidenceStorage.newStorageKey(incidentId);
         try (InputStream input = file.getInputStream()) {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             DigestInputStream digestInput = new DigestInputStream(input, digest);

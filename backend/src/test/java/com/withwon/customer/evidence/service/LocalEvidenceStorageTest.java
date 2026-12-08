@@ -10,7 +10,6 @@ import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class LocalEvidenceStorageTest {
@@ -21,13 +20,13 @@ class LocalEvidenceStorageTest {
     Path root;
 
     @Test
-    void 사건번호_하위_폴더에_저장하고_읽고_지운다() throws Exception {
+    void 사건_id_하위_폴더에_저장하고_읽고_지운다() throws Exception {
         var storage = new LocalEvidenceStorage(root.toString());
 
-        var stored = storage.store("INC-PC34", new MockMultipartFile("file", "a.pdf", "application/pdf", BODY));
+        var stored = storage.store(34L, new MockMultipartFile("file", "a.pdf", "application/pdf", BODY));
 
-        assertTrue(stored.storageKey().startsWith("INC-PC34/"));
-        assertTrue(Files.isDirectory(root.resolve("INC-PC34")));
+        assertTrue(stored.storageKey().startsWith("incidents/34/"));
+        assertTrue(Files.isDirectory(root.resolve("incidents/34")));
         assertEquals(BODY.length, stored.sizeBytes());
         assertEquals(new String(BODY, StandardCharsets.UTF_8),
                 new String(storage.load(stored.storageKey()).getInputStream().readAllBytes(), StandardCharsets.UTF_8));
@@ -45,15 +44,5 @@ class LocalEvidenceStorageTest {
         assertTrue(storage.load(legacyKey).exists());
         storage.delete(legacyKey);
         assertFalse(storage.load(legacyKey).exists());
-    }
-
-    @Test
-    void 안전하지_않은_폴더_값이면_예외를_던진다() {
-        var storage = new LocalEvidenceStorage(root.toString());
-        var file = new MockMultipartFile("file", "a.pdf", "application/pdf", BODY);
-
-        for (String folder : new String[]{null, "", " ", "../x", "a/b", "INC PC", "INC-PC34/.."}) {
-            assertThrows(IllegalArgumentException.class, () -> storage.store(folder, file), String.valueOf(folder));
-        }
     }
 }

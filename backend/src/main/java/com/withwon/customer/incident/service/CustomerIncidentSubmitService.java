@@ -138,6 +138,9 @@ public class CustomerIncidentSubmitService {
             requireConfirmedDocuments(customerId, incidentId);
         }
 
+        // 신청서 폼의 receiptNumber가 사건번호를 쓰므로 신청서 루프보다 먼저 매긴다.
+        if (initialSubmission) incident.assignNumber(incidentRepository.nextIncidentNumber());
+
         LocalDateTime submittedAt = LocalDateTime.now(clock);
         for (Application application : selected) {
             ApplicationFormVersion draft = formVersionRepository
