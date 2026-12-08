@@ -48,3 +48,5 @@ BE1_STATUS.md
 storage/
 ### Env ###
 .env
+
+/backend/doc/

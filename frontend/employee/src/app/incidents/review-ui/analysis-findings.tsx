@@ -9,8 +9,10 @@ type Events = IncidentAnalysis["events"];
 export const reviewLabels: Record<string, string> = { OPEN: "확인 전", RESOLVED: "확인 완료" };
 
 export function formatTime({ occurredAt, timePrecision }: Events[number]) {
-  if (!occurredAt || (timePrecision !== "MINUTE" && timePrecision !== "DAY")) return "시각 불명";
+  if (!occurredAt || (timePrecision !== "MINUTE" && timePrecision !== "DAY" && timePrecision !== "TIME")) return "시각 불명";
   const [date, time = ""] = occurredAt.split("T");
+  // TIME은 날짜 자리가 저장용 고정값이라 시각만 보여 준다.
+  if (timePrecision === "TIME") return `날짜 불명 ${time.slice(0, 5)}`;
   const day = date.replaceAll("-", ".");
   return timePrecision === "DAY" ? day : `${day} ${time.slice(0, 5)}`;
 }
@@ -24,12 +26,12 @@ export function SummarySentences({ summary }: { summary: IncidentAnalysis["summa
 
 // 첫 줄은 "사건 분류: 기관 사칭 · 악성 앱, 링크 클릭"이다. 수법은 AI가 정하고 수단은 태깅 결과를 코드가 바꾼 것이다.
 // 근거 검증은 수법의 이유 문장을 검사한 결과라서 배지는 그 아래 이유 문장에 붙인다(요약 문장과 같은 모양).
-export function FraudTypeLine({ fraudType }: { fraudType: IncidentAnalysis["fraudType"] }) {
+export function FraudTypeLine({ fraudType, incidentId }: { fraudType: IncidentAnalysis["fraudType"]; incidentId?: string }) {
   if (!fraudType) return null;
   const methods = fraudType.methods.map(({ label }) => label).join(", ");
   return <div className={css.fraudType}>
     <strong>사건 분류: {fraudType.label}{methods ? ` · ${methods}` : ""}</strong>
-    <p><CheckedText text={fraudType.finding.displayText} check={fraudType.finding} /></p>
+    <p><CheckedText text={fraudType.finding.displayText} check={fraudType.finding} incidentId={incidentId} /></p>
   </div>;
 }
 

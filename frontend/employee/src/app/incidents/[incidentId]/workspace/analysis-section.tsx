@@ -58,7 +58,6 @@ export function AnalysisSection({ data }: { data: CaseData }) {
   const jobStatus = useWatchedJob(watchedJob, data.reload);
   const pendingChanges = analysis?.changes.length ?? 0;
   const damage = summary.damageSummary;
-  const version = summary.analysisSummary;
   const sentences = analysis?.summary?.data.sentences ?? [];
   const verified = (analysis?.summary?.data.checks ?? []).filter((check) => check.status === "VERIFIED");
   const needs: CheckLine[] = analysis ? [
@@ -106,24 +105,25 @@ export function AnalysisSection({ data }: { data: CaseData }) {
           {verified.length > 0 && <span className={styles.count} data-tone="green">{verified.length}건</span>}
         </header>
         {verified.length === 0 ? <p className={styles.empty}>근거가 확인된 발견 사항이 아직 없습니다.</p>
-          : <ul className={styles.verifiedList}>{verified.map((check, index) => <li key={index}>{check.displayText}</li>)}</ul>}
+          : <ul className={styles.verifiedList}>{verified.map((check, index) => <li key={index}>
+            <CheckedText text={check.displayText} check={check} incidentId={incidentId} />
+          </li>)}</ul>}
       </section>
     </div>
 
     <section className={`${styles.panel} ${styles.summaryPanel}`} aria-labelledby="analysis-summary-title">
       <header className={styles.panelHead}>
         <div><span className={styles.eyebrow}>사건 맥락</span><h2 id="analysis-summary-title">AI 핵심 요약</h2></div>
-        {version && <span className={styles.version}>분석 v{version.versionNo}</span>}
       </header>
-      {analysis && <FraudTypeLine fraudType={analysis.fraudType} />}
+      {analysis && <FraudTypeLine fraudType={analysis.fraudType} incidentId={incidentId} />}
       {analysisError ? <p role="alert">{analysisError}</p>
         : !analysis ? <p role="status">AI 분석 결과를 불러오는 중입니다.</p>
           : sentences.length === 0 ? <p className={styles.empty}>등록된 사건 요약이 없습니다.</p>
             : <ol className={styles.summaryList}>{sentences.map((sentence, index) => <li key={index}>
               <span className={styles.summaryNumber}>{String(index + 1).padStart(2, "0")}</span>
-              <p><CheckedText text={sentence.displayText} check={sentence} /></p>
+              <p><CheckedText text={sentence.displayText} check={sentence} incidentId={incidentId} /></p>
             </li>)}</ol>}
-      <p className={styles.summaryNote}>AI 분석은 심사 참고자료입니다. 근거 확인 필요 표시를 선택하면 원문을 볼 수 있습니다.</p>
+      <p className={styles.summaryNote}>AI 분석은 심사 참고자료입니다. 근거 표시를 선택하면 원문을 볼 수 있습니다.</p>
     </section>
 
     <TimelineSection data={data} />

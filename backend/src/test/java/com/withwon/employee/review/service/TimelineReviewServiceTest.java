@@ -99,6 +99,14 @@ class TimelineReviewServiceTest {
     }
 
     @Test
+    void 시각만_아는_항목은_보낸_날짜를_버리고_고정_날짜에_시각만_저장한다() {
+        add(input(LocalDateTime.of(2026, 11, 18, 14, 22, 37), TimePrecision.TIME, "시각만"), "사유");
+
+        assertThat(table.get(0).getTimePrecision()).isEqualTo(TimePrecision.TIME);
+        assertThat(table.get(0).getOccurredAt()).isEqualTo(TimePrecision.TIME_ONLY_DATE.atTime(14, 22));
+    }
+
+    @Test
     void 수정하면_AI_원본_행은_그대로_두고_새_행이_이전_행을_가리킨다() {
         TimelineEvent original = aiRow(1, T1, APPLIED);
 

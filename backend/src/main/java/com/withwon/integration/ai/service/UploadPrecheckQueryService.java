@@ -92,7 +92,7 @@ public class UploadPrecheckQueryService {
         for (EvidenceVersion version : targets) {
             PrecheckVerdict verdict = consented ? verdict(version, jobByKey.get(readKey(version)), jobByKey.get(precheckKey(version)))
                     : verdict(PrecheckStatus.NOT_CONSENTED, PrecheckReason.NOT_CONSENTED,
-                            "서류를 점검하려면 외부 AI 처리에 동의해 주세요.");
+                            "서류를 점검하려면 AI 처리에 동의해 주세요.");
             boolean canRun = queueEnabled || (customerPrecheckEnabled && incident.isDraft()
                     && "CUSTOMER".equals(version.getEvidenceFile().getClassificationSource()));
             if (!canRun && verdict.status() == PrecheckStatus.CHECKING) {
