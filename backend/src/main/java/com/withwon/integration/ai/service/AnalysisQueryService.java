@@ -9,10 +9,15 @@ import com.withwon.domain.ai.AnalysisStatus;
 import com.withwon.domain.ai.AnalysisVersionNotFoundException;
 import com.withwon.domain.ai.JobStatus;
 import com.withwon.domain.ai.JobType;
+import com.withwon.domain.bank.BankSecurityEventRepository;
 import com.withwon.domain.evidence.EvidenceVersion;
 import com.withwon.domain.incident.FraudMethod;
+import com.withwon.domain.incident.IncidentTransaction;
+import com.withwon.domain.incident.IncidentTransactionRepository;
 import com.withwon.domain.timeline.TimelineEventRepository;
 import com.withwon.domain.timeline.VisibleTimeline;
+import com.withwon.employee.compensation.service.AccessRecords;
+import com.withwon.employee.compensation.service.CompJudgeService.AccessRecord;
 import com.withwon.integration.ai.dto.ClassifySuggestion;
 import com.withwon.integration.ai.dto.DocumentCheck;
 import com.withwon.integration.ai.dto.IncidentAnalysis;
@@ -51,7 +56,8 @@ import org.springframework.transaction.annotation.Transactional;
  * 그 결과는 최신 자료로 만든 것이 아니라서 outdated로 표시한다.
  *
  * <p>사건 분류(FRAUD_TYPE)는 서류 점검처럼 반영된 버전 규칙 없이 결과 행이 있는 가장 최근 작업의 결과를 준다(승인 대상이 아니다).
- * 수단은 가장 최근 태깅 결과의 태그에서 근거가 있는 항목을 {@link FraudMethod}로 바꾼 것이다.
+ * 수단은 가장 최근 태깅 결과의 태그에서 근거가 있는 항목을 {@link FraudMethod}로 바꾼 것이고,
+ * 이 사건 거래 중 접속 기록이 원격이나 새 기기인 것이 있으면 원격 이체가 붙는다(접속 기록은 태깅이 아니라 보안 이벤트에 있다).
  *
  * <p>태깅(TAGGING) 결과는 명세상 EMP-28 몫이라 여기서 주지 않는다(DB에는 저장한다). 서류 점검(DOC_CHECK) 결과는 EMP-11이 {@link #docChecks}로 받는다.
  * 서류 점검은 참고용 요약이고 보완 여부는 사람이 보완 요청(직원-30)에서 정하며 승인(EMP-09)은 타임라인과 요약만 받으므로,
@@ -77,13 +83,18 @@ public class AnalysisQueryService {
     private final AiAnalysisVersionRepository analyses;
     private final TimelineEventRepository timelineEvents;
     private final AiEvidenceRepository evidences;
+    private final IncidentTransactionRepository incidentTransactions;
+    private final BankSecurityEventRepository securityEvents;
 
     public AnalysisQueryService(AiJobRepository jobs, AiAnalysisVersionRepository analyses,
-            TimelineEventRepository timelineEvents, AiEvidenceRepository evidences) {
+            TimelineEventRepository timelineEvents, AiEvidenceRepository evidences,
+            IncidentTransactionRepository incidentTransactions, BankSecurityEventRepository securityEvents) {
         this.jobs = jobs;
         this.analyses = analyses;
         this.timelineEvents = timelineEvents;
         this.evidences = evidences;
+        this.incidentTransactions = incidentTransactions;
+        this.securityEvents = securityEvents;
     }
 
     /**
@@ -133,19 +144,35 @@ public class AnalysisQueryService {
                 timelineEvents.findShownRows(timelineRow == null ? null : timelineRow.getId(), incidentId));
         List<Change> changes = reflections.values().stream().flatMap(r -> r.pending().stream())
                 .sorted(Comparator.comparing((Change c) -> c.job().getId()).reversed()).toList();
-        return new IncidentAnalysis(jobList, versions, summary, events, changes, fraudResult(byType));
+        return new IncidentAnalysis(jobList, versions, summary, events, changes, fraudResult(incidentId, byType));
     }
 
-    /** 수법은 성공한 가장 최근 사건 분류 결과, 수단은 성공한 가장 최근 태깅 결과(근거가 있는 태그만). 사건 분류 결과가 없으면 null이다. */
-    private IncidentAnalysis.FraudResult fraudResult(Map<JobType, List<AiJob>> byType) {
+    /**
+     * 수법은 성공한 가장 최근 사건 분류 결과, 수단은 성공한 가장 최근 태깅 결과(근거가 있는 태그만)와 이 사건 거래의 접속 기록이다.
+     * 사건 분류 결과가 없으면 null이고 보안 이벤트도 읽지 않는다.
+     */
+    private IncidentAnalysis.FraudResult fraudResult(long incidentId, Map<JobType, List<AiJob>> byType) {
         Optional<Picked> fraud = pickNewest(byType.getOrDefault(JobType.FRAUD_TYPE, List.of()));
         if (fraud.isEmpty()) {
             return null;
         }
-        List<FraudMethod> methods = pickNewest(byType.getOrDefault(JobType.TAGGING, List.of()))
-                .map(tagging -> FraudMethod.fromItemCodes(AnalysisRows.tagCodes(tagging.row().getAnalysisData()))).orElse(List.of());
+        Set<String> codes = pickNewest(byType.getOrDefault(JobType.TAGGING, List.of()))
+                .map(tagging -> AnalysisRows.tagCodes(tagging.row().getAnalysisData())).orElse(Set.of());
+        List<FraudMethod> methods = FraudMethod.of(codes, remoteAccess(incidentId));
         return new IncidentAnalysis.FraudResult(AnalysisRows.fraudType(fraud.get().row().getAnalysisData()), methods,
                 !fraud.get().latestJob());
+    }
+
+    /** 이 사건 거래 중 접속 기록이 원격이나 새 기기인 것이 있는가. 다른 사건 거래의 기록이 섞이지 않게 사건 거래 id로 거른다. */
+    private boolean remoteAccess(long incidentId) {
+        List<IncidentTransaction> incidentTxs = incidentTransactions.findAllByIncident_IdOrderByIdAsc(incidentId);
+        if (incidentTxs.isEmpty()) {
+            return false;
+        }
+        Set<Long> transactionIds = incidentTxs.stream().map(t -> t.getTransaction().getId()).collect(Collectors.toSet());
+        Long customerId = incidentTxs.getFirst().getIncident().getCustomer().getId();
+        return AccessRecords.byTransaction(securityEvents.findAllByCustomerIdOrderByOccurredAtAsc(customerId)).entrySet().stream()
+                .anyMatch(e -> transactionIds.contains(e.getKey()) && e.getValue() == AccessRecord.REMOTE_OR_NEW_DEVICE);
     }
 
     /** 이 사건의 TIMELINE이나 SUMMARY 결과 버전 하나. 없는 행, 다른 사건의 행, 다른 종류의 행은 404다. */

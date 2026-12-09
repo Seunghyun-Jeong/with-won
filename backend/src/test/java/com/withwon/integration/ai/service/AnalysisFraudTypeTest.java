@@ -14,13 +14,21 @@ import com.withwon.domain.ai.AiJobRepository;
 import com.withwon.domain.ai.JobError;
 import com.withwon.domain.ai.JobType;
 import com.withwon.domain.ai.MaskingStatus;
+import com.withwon.domain.bank.BankSecurityEvent;
+import com.withwon.domain.bank.BankSecurityEventRepository;
+import com.withwon.domain.customer.Customer;
 import com.withwon.domain.incident.FraudMethod;
 import com.withwon.domain.incident.FraudType;
+import com.withwon.domain.incident.Incident;
+import com.withwon.domain.incident.IncidentTransaction;
+import com.withwon.domain.incident.IncidentTransactionRepository;
+import com.withwon.domain.transaction.BankTransaction;
 import com.withwon.domain.timeline.TimelineEventRepository;
 import com.withwon.integration.ai.dto.IncidentAnalysis;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.BeanUtils;
 import org.springframework.test.util.ReflectionTestUtils;
 
 // EMP-05의 사건 분류 고르기: 수법은 결과가 있는 가장 최근 FRAUD_TYPE 작업, 수단은 가장 최근 TAGGING 결과의 근거 있는 태그
@@ -31,8 +39,10 @@ class AnalysisFraudTypeTest {
 
     private final AiJobRepository jobs = mock(AiJobRepository.class);
     private final AiAnalysisVersionRepository analyses = mock(AiAnalysisVersionRepository.class);
+    private final IncidentTransactionRepository incidentTransactions = mock(IncidentTransactionRepository.class);
+    private final BankSecurityEventRepository securityEvents = mock(BankSecurityEventRepository.class);
     private final AnalysisQueryService service = new AnalysisQueryService(jobs, analyses,
-            mock(TimelineEventRepository.class), mock(AiEvidenceRepository.class));
+            mock(TimelineEventRepository.class), mock(AiEvidenceRepository.class), incidentTransactions, securityEvents);
 
     private static AiJob job(long id, JobType type, boolean done) {
         AiJob job = new AiJob(INCIDENT, type, "fp", "key-" + id, "{}", "hash");
@@ -115,5 +125,68 @@ class AnalysisFraudTypeTest {
 
         assertThat(service.find(INCIDENT, null).jobs()).singleElement()
                 .satisfies(j -> assertThat(j.job().getJobType()).isEqualTo(JobType.FRAUD_TYPE));
+    }
+
+    private static final long CUSTOMER = 7L;
+
+    private static IncidentTransaction incidentTx(long transactionId) {
+        Customer customer = BeanUtils.instantiateClass(Customer.class);
+        ReflectionTestUtils.setField(customer, "id", CUSTOMER);
+        Incident incident = BeanUtils.instantiateClass(Incident.class);
+        ReflectionTestUtils.setField(incident, "customer", customer);
+        BankTransaction transaction = BeanUtils.instantiateClass(BankTransaction.class);
+        ReflectionTestUtils.setField(transaction, "id", transactionId);
+        IncidentTransaction tx = BeanUtils.instantiateClass(IncidentTransaction.class);
+        ReflectionTestUtils.setField(tx, "incident", incident);
+        ReflectionTestUtils.setField(tx, "transaction", transaction);
+        return tx;
+    }
+
+    private static BankSecurityEvent event(long transactionId, boolean remote) {
+        BankSecurityEvent event = BeanUtils.instantiateClass(BankSecurityEvent.class);
+        ReflectionTestUtils.setField(event, "transactionId", transactionId);
+        ReflectionTestUtils.setField(event, "eventType", "LOGIN");
+        ReflectionTestUtils.setField(event, "eventData", "{\"newDevice\":false,\"remoteApp\":" + remote + "}");
+        return event;
+    }
+
+    private List<FraudMethod> methodsWith(List<Long> incidentTxIds, BankSecurityEvent... events) {
+        stub(List.of(job(5, JobType.FRAUD_TYPE, true), job(4, JobType.TAGGING, true)),
+                row(50, 5, fraud(FraudType.AGENCY_IMPERSONATION, "검찰을 사칭했다")),
+                row(40, 4, tagging(tag("EX_SELF_ORDER", "VERIFIED"))));
+        when(incidentTransactions.findAllByIncident_IdOrderByIdAsc(INCIDENT))
+                .thenReturn(incidentTxIds.stream().map(AnalysisFraudTypeTest::incidentTx).toList());
+        when(securityEvents.findAllByCustomerIdOrderByOccurredAtAsc(CUSTOMER)).thenReturn(List.of(events));
+        return service.find(INCIDENT, null).fraudType().methods();
+    }
+
+    @Test
+    void 원격_접속_기록이_있는_거래가_섞이면_수단에_원격_이체가_붙는다() {
+        assertThat(methodsWith(List.of(10L, 11L), event(10L, false), event(11L, true)))
+                .containsExactly(FraudMethod.SELF_TRANSFER, FraudMethod.REMOTE_TRANSFER);
+    }
+
+    @Test
+    void 접속_기록이_모두_없음이면_원격_이체가_붙지_않는다() {
+        assertThat(methodsWith(List.of(10L, 11L), event(10L, false), event(11L, false)))
+                .containsExactly(FraudMethod.SELF_TRANSFER);
+    }
+
+    @Test
+    void 접속_기록이_없으면_원격_이체가_붙지_않는다() {
+        assertThat(methodsWith(List.of(10L, 11L))).containsExactly(FraudMethod.SELF_TRANSFER);
+    }
+
+    @Test
+    void 다른_사건_거래의_원격_기록은_섞이지_않는다() {
+        assertThat(methodsWith(List.of(10L), event(10L, false), event(99L, true)))
+                .containsExactly(FraudMethod.SELF_TRANSFER);
+    }
+
+    @Test
+    void 사건_분류_결과가_없으면_보안_이벤트를_읽지_않는다() {
+        stub(List.of());
+        assertThat(service.find(INCIDENT, null).fraudType()).isNull();
+        org.mockito.Mockito.verifyNoInteractions(securityEvents);
     }
 }

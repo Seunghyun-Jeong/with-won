@@ -26,7 +26,8 @@ class SimilarQueryRowsTest {
     private final AiJobRepository jobs = mock(AiJobRepository.class);
     private final AiAnalysisVersionRepository analyses = mock(AiAnalysisVersionRepository.class);
     private final AnalysisQueryService queries = new AnalysisQueryService(jobs, analyses, mock(TimelineEventRepository.class),
-            mock(AiEvidenceRepository.class));
+            mock(AiEvidenceRepository.class), mock(com.withwon.domain.incident.IncidentTransactionRepository.class),
+            mock(com.withwon.domain.bank.BankSecurityEventRepository.class));
 
     private static AiJob job(long id, long incidentId, JobType type, boolean done) {
         AiJob job = new AiJob(incidentId, type, "fp", "key-" + id, "{}", "hash");
