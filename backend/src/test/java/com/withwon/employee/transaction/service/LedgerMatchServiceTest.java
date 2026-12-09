@@ -178,5 +178,9 @@ class LedgerMatchServiceTest {
     private record Row(Long getTransactionId, BigDecimal getAmount, LocalDateTime getOccurredAt,
                        String getCounterpartyBank, String getCounterpartyAccount)
             implements OutgoingTransactionProjection {
+        @Override
+        public String getCustomerAccountNumber() {
+            return null;
+        }
     }
 }

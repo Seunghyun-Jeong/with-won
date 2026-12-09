@@ -60,7 +60,7 @@ export type IncidentSummary = {
   // 담당자 이름은 비담당에게도 온다. 백엔드가 아직 이 필드를 주지 않는 버전이면 없다.
   assignment?: { assignedEmployeeId: number | null; assignedEmployeeName: string | null; assignedAt: string | null };
   // 아래 세 값은 담당이 아닌 직원에게는 null로 온다.
-  customerProfile?: { customerId: number; name: string; phone: string } | null;
+  customerProfile?: { customerId: number; name: string; phone: string; maskedDebitAccounts?: string[] } | null;
   analysisSummary?: { versionNo: number; reviewStatus: string } | null;
   deadline?: string | null;
   damageSummary?: { claimedAmount: number; claimedCount: number; confirmedAmount: number; confirmedCount: number } | null;

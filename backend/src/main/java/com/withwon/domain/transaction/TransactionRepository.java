@@ -121,9 +121,12 @@ public interface TransactionRepository extends JpaRepository<BankTransaction, Lo
                    t.amount AS amount,
                    t.occurred_at AS occurredAt,
                    t.counterparty_bank AS counterpartyBank,
-                   t.counterparty_account AS counterpartyAccount
+                   t.counterparty_account AS counterpartyAccount,
+                   a.account_number AS customerAccountNumber
             FROM incident_transactions it
+            JOIN incidents i ON i.id = it.incident_id
             JOIN transactions t ON t.id = it.transaction_id
+            LEFT JOIN accounts a ON a.id = t.account_id AND a.customer_id = i.customer_id
             WHERE it.incident_id = :incidentId
               AND it.review_status <> 'REJECTED'
               AND t.direction = 'OUT'
