@@ -21,6 +21,7 @@ public class BankTransaction {
     public static final String DIRECTION_IN = "IN";
     public static final String CHANNEL_SYSTEM = "SYSTEM";
     public static final String TYPE_COMPENSATION_PAYOUT = "COMPENSATION_PAYOUT";
+    public static final String TYPE_REFUND_PAYOUT = "REFUND_PAYOUT";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -32,6 +33,9 @@ public class BankTransaction {
 
     @Column(name = "decision_id", unique = true)
     private Long decisionId;
+
+    @Column(name = "application_id", unique = true)
+    private Long applicationId;
 
     @Column(nullable = false, length = 16)
     private String direction;
@@ -64,7 +68,32 @@ public class BankTransaction {
         return tx;
     }
 
+    // 영업점 지급 완료를 받은 환급금을 고객 계좌에 입금하는 거래. applicationId는 UNIQUE라 환급 신청 하나에 입금 하나만 생긴다.
+    public static BankTransaction refundPayout(Account account, Long applicationId, BigDecimal amount, LocalDateTime occurredAt) {
+        BankTransaction tx = new BankTransaction();
+        tx.account = account;
+        tx.applicationId = applicationId;
+        tx.direction = DIRECTION_IN;
+        tx.amount = amount;
+        tx.occurredAt = occurredAt;
+        tx.channel = CHANNEL_SYSTEM;
+        tx.transactionType = TYPE_REFUND_PAYOUT;
+        return tx;
+    }
+
     public Long getId() {
         return id;
+    }
+
+    public BigDecimal getAmount() {
+        return amount;
+    }
+
+    public String getTransactionType() {
+        return transactionType;
+    }
+
+    public Long getApplicationId() {
+        return applicationId;
     }
 }
