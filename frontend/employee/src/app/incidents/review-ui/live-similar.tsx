@@ -106,7 +106,7 @@ export function LiveSimilarCases({ incidentId }: { incidentId: string }) {
   }
 
   const header = <WorkspaceTitle trail="AI 검토" title="유사사례 검색·비교">
-    {/* 이 화면은 자율배상 심사의 AI 참고 배상비율 칸에서 들어오므로 그 칸 위치로 돌아간다. */}
+    {/* 이 화면은 자율배상 심사의 유사 사례 참고 배상비율 칸에서 들어오므로 그 칸 위치로 돌아간다. */}
     <ActionLink href={`${caseSectionHref(incidentId, "compensation")}#${similarRateAnchor}`}>‹ 자율배상 심사로</ActionLink>
   </WorkspaceTitle>;
 

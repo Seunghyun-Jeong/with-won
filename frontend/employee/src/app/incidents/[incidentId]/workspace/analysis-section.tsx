@@ -11,7 +11,7 @@ import { jobLabels } from "../../review-ui/live-analysis";
 import { caseSectionHref, type CaseSection } from "./case-sections";
 import { ReanalysisDialog } from "./reanalysis-dialog";
 import { TimelineSection } from "./timeline-section";
-import { Message, PageTitle, shortWon, type CaseData } from "./workspace-shared";
+import { AiBadge, Message, PageTitle, shortWon, type CaseData } from "./workspace-shared";
 import css from "./case-workspace.module.css";
 import styles from "./analysis-section.module.css";
 
@@ -115,7 +115,7 @@ export function AnalysisSection({ data }: { data: CaseData }) {
 
     <section className={`${styles.panel} ${styles.summaryPanel}`} aria-labelledby="analysis-summary-title">
       <header className={styles.panelHead}>
-        <div><span className={styles.eyebrow}>사건 맥락</span><h2 id="analysis-summary-title">AI 핵심 요약</h2></div>
+        <div><span className={styles.eyebrow}>사건 맥락</span><h2 id="analysis-summary-title"><AiBadge heading />핵심 요약</h2></div>
       </header>
       {analysis && <FraudTypeLine fraudType={analysis.fraudType} incidentId={incidentId} />}
       {analysisError ? <p role="alert">{analysisError}</p>

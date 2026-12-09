@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { analysisHref } from "../../../analysis-routes";
 import { errorState, getEmployeeIncident, getSimilarCases, similarMinScore, type SimilarCases, type SimilarDecision } from "../../../employee-service";
 import { AccessRequestDialog } from "../../dashboard/access-request-dialog";
-import { Badge } from "./workspace-shared";
+import { AiBadge, Badge } from "./workspace-shared";
 import css from "./case-workspace.module.css";
 import styles from "./similar-rate-panel.module.css";
 
@@ -97,13 +97,13 @@ export function SimilarRatePanel({ incidentId, version, canApply, currentRate, o
   return <section ref={sectionRef} id={similarRateAnchor} className={styles.panel} aria-labelledby="similar-rate-title">
     <div className={styles.head}>
       <div>
-        {/* AI가 사례를 고른 경우에만 AI 표시를 붙인다. 고르기 결과가 없을 때 보이는 목록은 규칙 점수 순이라 AI 결과가 아니다.
+        {/* 심사 화면에서 사건마다 제목 모양이 달라지지 않게 AI 표시를 항상 붙이고, AI 고르기 결과가 아직 없으면 유사도 순 목록을 보여 준다.
             숫자는 AI가 만든 값이 아니라 AI가 고른 과거 사례의 확정 결정이므로 "추천"이 아니라 "참고"로 부른다. */}
-        <h3 id="similar-rate-title">{picked && <span className={styles.aiLabel}>AI</span>}{picked ? "AI 참고 배상비율" : "유사 사례 참고 배상비율"}
+        <h3 id="similar-rate-title"><AiBadge heading />유사 사례 참고 배상비율
           <span className={styles.refLabel}>참고용</span></h3>
         {data && rows.length > 0 && <p>
           {picked ? "AI가 이 사건과 흐름이 비슷한 과거 사례를 골라, 그 사례들에서 실제로 정해진 배상비율을 모았습니다."
-            : "이 사건과 점수가 비슷한 과거 사례들에서 실제로 정해진 배상비율을 모았습니다."} 최종 비율은 담당자가 정합니다.
+            : "AI 사례 고르기 결과가 아직 없어, 유사도가 높은 과거 사례들에서 실제로 정해진 배상비율을 모았습니다."} 최종 비율은 담당자가 정합니다.
         </p>}
       </div>
       <Link href={analysisHref(incidentId, "similar")} className={styles.more}>유사 사례 전체 보기 <span aria-hidden="true">↗</span></Link>
@@ -134,7 +134,7 @@ export function SimilarRatePanel({ incidentId, version, canApply, currentRate, o
                     {rate !== null && canApply && <button type="button" className={`${css.secondary} ${css.small}`}
                       disabled={rate === currentRate} onClick={() => onApply(rate)}>{rate === currentRate ? "적용됨" : "이 비율 적용"}</button>}
                   </div>
-                  {row.reason && <p className={styles.reason}><span className={styles.aiLabel}>AI</span>{row.reason}</p>}
+                  {row.reason && <p className={styles.reason}><AiBadge />{row.reason}</p>}
                 </li>;
               })}</ul>
             </>}
