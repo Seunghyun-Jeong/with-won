@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { employeeAuthorization } from "../employee-service";
 import styles from "../page.module.css";
 import { supportSections } from "../support-routes";
@@ -21,6 +21,25 @@ const messages: Record<string, string> = {
   provider_access: "법제처 API에서 접속 정보를 확인할 수 없습니다. 서버의 IP와 도메인 등록을 확인해 주세요.",
   unavailable: "국가법령정보센터에서 자료를 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.",
 };
+
+// 검색어 강조: 법령명·키워드에서 두 글자 이상 단어만 (조문 번호 "제N조"는 제외)
+function searchTerms(query: string) {
+  const words = splitLawQuery(query).name.split(/\s+/).filter((word) => word.length >= 2);
+  return Array.from(new Set(words)).slice(0, 5);
+}
+
+function Highlight({ text, terms }: { text: string; terms: string[] }) {
+  if (!terms.length) return <>{text}</>;
+  const pattern = new RegExp("(" + terms.map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")", "g");
+  const parts: ReactNode[] = text.split(pattern).map((part, index) =>
+    index % 2 === 1 ? <mark key={index} className={lawCss.mark}>{part}</mark> : part);
+  return <>{parts}</>;
+}
+
+// 본문 문단 나누기: 빈 줄, 그리고 판례의 [1] [2] 번호 앞에서 끊는다
+function textBlocks(text: string) {
+  return text.split(/\n\s*\n|\n(?=\s*\[\d+\])/).map((block) => block.trim()).filter(Boolean);
+}
 
 async function lookup<T>(parameters: URLSearchParams, signal: AbortSignal): Promise<T> {
   const headers = new Headers();
@@ -146,7 +165,13 @@ export function LawReference() {
     setLoadingDetail(false);
   }
 
-  const section = detail?.sections.find(({ id }) => id === sectionId);
+  const sectionIndex = detail ? detail.sections.findIndex(({ id }) => id === sectionId) : -1;
+  const section = sectionIndex >= 0 ? detail?.sections[sectionIndex] : undefined;
+  const terms = searchTerms(query);
+  const moveSection = (step: number) => {
+    const next = detail?.sections[sectionIndex + step];
+    if (next) setSectionId(next.id);
+  };
   const countLabel = searching ? "검색 중" : query && (total > 0 || !searchErrors.length)
     ? (searchErrors.length ? "불러온 범위 " : "") + total.toLocaleString("ko-KR") + "건" : undefined;
 
@@ -178,7 +203,11 @@ export function LawReference() {
           const active = selected?.id === result.id && selected.kind === result.kind;
           return <li key={result.kind + ":" + result.id}>
             <button type="button" aria-pressed={active} aria-controls="legal-reference-detail" onClick={() => { void selectResult(result, query); }}>
-              <strong>{result.title}</strong><small>{[labels[result.kind], result.subtitle].filter(Boolean).join(" · ")}</small>
+              <span className={lawCss.resultHead}>
+                <span className={lawCss.kind} data-kind={result.kind}>{labels[result.kind]}</span>
+                <strong><Highlight text={result.title} terms={terms} /></strong>
+              </span>
+              {result.subtitle && <small>{result.subtitle}</small>}
             </button>
           </li>;
         })}</ul>}
@@ -191,7 +220,7 @@ export function LawReference() {
       <section id="legal-reference-detail" className={lawCss.detail} aria-label="자료 본문" aria-busy={loadingDetail}>
         {selected ? <>
           <div className={lawCss.detailHeader}>
-            <div><small>{labels[selected.kind]}</small><h2>{detail?.title ?? selected.title}</h2>
+            <div><span className={lawCss.kind} data-kind={selected.kind}>{labels[selected.kind]}</span><h2>{detail?.title ?? selected.title}</h2>
               <p>{detail?.subtitle || selected.subtitle}</p></div>
             <SupportLink href={selected.url} icon="external" external>공식 원문</SupportLink>
           </div>
@@ -199,16 +228,27 @@ export function LawReference() {
           {detailError && <p role="alert" className={lawCss.status}>{detailError}</p>}
           {detail && !detail.sections.length && <p className={lawCss.status}>표시할 본문이 없습니다. 공식 원문을 확인해 주세요.</p>}
           {section && <div className={lawCss.reading}>
-            <label className={lawCss.sectionPicker}>{selected.kind === "law" ? "조문 목차" : "판례 목차"}
-              <select value={sectionId} onChange={(event) => setSectionId(event.target.value)}>
-                {detail?.sections.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
-              </select>
-            </label>
+            <div className={lawCss.sectionBar}>
+              <label className={lawCss.sectionPicker}>{selected.kind === "law" ? "조문 목차" : "판례 목차"}
+                <select value={sectionId} onChange={(event) => setSectionId(event.target.value)}>
+                  {detail?.sections.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+                </select>
+              </label>
+              {detail && detail.sections.length > 1 && <div className={lawCss.sectionNav}>
+                <button type="button" className={styles.button} disabled={sectionIndex <= 0} onClick={() => moveSection(-1)}>이전</button>
+                <span>{sectionIndex + 1} / {detail.sections.length}</span>
+                <button type="button" className={styles.button} disabled={sectionIndex >= detail.sections.length - 1} onClick={() => moveSection(1)}>다음</button>
+              </div>}
+            </div>
             <article className={lawCss.document}>
-              <h3>{section.title}</h3>
-              {section.date && selected.kind === "law" && <small>조문 시행일 {section.date}</small>}
-              {section.paragraphs.map(({ text, level }, index) =>
-                <p key={index} style={{ paddingInlineStart: level + "em" }}>{text}</p>)}
+              <header className={lawCss.documentHeader}>
+                <h3>{section.title}</h3>
+                {section.date && selected.kind === "law" && <small>조문 시행일 {section.date}</small>}
+              </header>
+              {section.paragraphs.flatMap(({ text, level }, index) => textBlocks(text).map((block, part) =>
+                <p key={index + "-" + part} className={lawCss.paragraph} data-level={Math.min(level, 3)}>
+                  <Highlight text={block} terms={terms} />
+                </p>))}
             </article>
           </div>}
         </> : <p className={lawCss.status}>검색 결과를 선택하면 이곳에 본문이 표시됩니다.</p>}
