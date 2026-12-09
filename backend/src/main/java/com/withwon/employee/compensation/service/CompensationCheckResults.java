@@ -1,6 +1,8 @@
 package com.withwon.employee.compensation.service;
 
 import com.withwon.domain.review.ReviewHistory;
+import com.withwon.integration.ai.dto.CheckItem;
+import com.withwon.integration.ai.dto.CheckItems;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -24,5 +26,16 @@ final class CompensationCheckResults {
                 .forEach((targetId, entry) -> result.put(targetId,
                         CompJudgeService.Status.valueOf(entry.data().path("employeeResult").stringValue())));
         return result;
+    }
+
+    /**
+     * 담당자가 저장한 적용 제외 항목이 해당이면 그 거래는 배상 대상이 아니다. 사건 범위 제외 항목이 해당이면 모든 거래가 제외다.
+     * 비해당, 확인 필요, 저장 안 됨, 과실 항목은 제외가 아니다. 배상 대상 금액 계산과 예비심사 응답이 같이 쓴다.
+     */
+    static boolean isExcluded(Map<String, CompJudgeService.Status> latest, Long incidentTransactionId) {
+        return CheckItems.ALL.stream()
+                .filter(item -> item.kind() == CheckItem.Kind.EXCLUSION)
+                .anyMatch(item -> latest.get(targetId(item.code(),
+                        item.scope() == CheckItem.Scope.INCIDENT ? null : incidentTransactionId)) == CompJudgeService.Status.APPLIES);
     }
 }
