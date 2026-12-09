@@ -23,7 +23,7 @@ export default async function AccessRequestPage({ params, searchParams }: PagePr
     <main className={`${styles.main} ${work.compactPage}`}>
       <WorkspaceTitle trail={completed ? "처리 완료 사건" : "사건 조회·배정"} title="열람 권한 요청" description="업무에 필요한 자료와 요청 사유를 작성하세요." />
       <CaseBanner number={number} subtitle="열람 권한 요청 대상 사건" />
-      <AccessRequestForm number={number} completed={completed} />
+      <AccessRequestForm incidentId={incidentId} number={number} completed={completed} />
     </main>
   );
 }

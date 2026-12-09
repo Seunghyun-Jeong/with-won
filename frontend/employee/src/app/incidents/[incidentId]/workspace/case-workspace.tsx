@@ -97,7 +97,8 @@ function NotAssigned({ summary, onAssigned }: { summary: IncidentSummary; onAssi
       <Link className={css.secondary} href="/">사건 목록으로</Link>
     </div>
     {requestOpen && assignee && <AccessRequestDialog incidentId={summary.incident.incidentId}
-      number={summary.incident.incidentNumber} assignee={assignee} onClose={() => setRequestOpen(false)} />}
+      number={summary.incident.incidentNumber} assignee={assignee} onClose={() => setRequestOpen(false)}
+      onApproved={() => { setRequestOpen(false); onAssigned(); }} />}
   </section>;
 }
 
@@ -106,8 +107,9 @@ export function CaseWorkspace({ incidentId }: { incidentId: string }) {
   const section = parseCaseSection(useSearchParams().get("section"));
   const { summary, error, reload: reloadSummary } = useCaseSummary(incidentId);
   const assigned = summary?.permissions.assignedToMe ?? false;
+  const canView = summary?.permissions.canView ?? false;
   const maskedAccounts = summary?.customerProfile?.maskedDebitAccounts ?? [];
-  const { result, error: analysisError, reload: reloadAnalysis } = useAnalysisData(incidentId, assigned);
+  const { result, error: analysisError, reload: reloadAnalysis } = useAnalysisData(incidentId, canView);
   const [supplementOpen, setSupplementOpen] = useState(false);
 
   const reload = useCallback(() => { reloadSummary(); reloadAnalysis(); }, [reloadSummary, reloadAnalysis]);
@@ -127,14 +129,15 @@ export function CaseWorkspace({ incidentId }: { incidentId: string }) {
           {maskedAccounts.length ? maskedAccounts.map((account) => <span key={account}>{account}</span>) : "—"}
         </strong>
       </div>
-      <div className={css.caseCell}><p>신청 절차</p><strong>{assigned ? procedureOf(summary) : "—"}</strong></div>
+      <div className={css.caseCell}><p>신청 절차</p><strong>{canView ? procedureOf(summary) : "—"}</strong></div>
       <div className={css.caseCell}><p>담당자</p><strong>
         {summary.assignment?.assignedEmployeeName ?? (assigned ? "나" : "미배정")}
         {assigned && <Badge tone="green">내 담당 사건</Badge>}
+        {!assigned && canView && summary.viewUntil && <Badge tone="gray">열람 권한 (~{summary.viewUntil}, 읽기 전용)</Badge>}
       </strong></div>
     </section>}
     {!summary ? !error && <p role="status">사건 정보를 불러오는 중입니다.</p>
-      : !assigned ? <NotAssigned summary={summary} onAssigned={reload} />
+      : !canView ? <NotAssigned summary={summary} onAssigned={reload} />
         : data && <div className={css.sectionContent}>
           {section === "analysis" && <AnalysisSection data={data} />}
           {section === "evidence" && <EvidenceSection data={data} />}

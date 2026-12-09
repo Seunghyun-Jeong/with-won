@@ -56,7 +56,10 @@ export type RefundResult = {
 export type IncidentSummary = {
   incident: { incidentId: number; incidentNumber: string; status: string; submittedAt: string | null; closedAt: string | null };
   version: number;
-  permissions: { assignedToMe: boolean; canEdit: boolean; canApprove: boolean };
+  // canView는 담당자이거나 승인된 열람 권한이 있을 때 true다. 열람 권한자는 canEdit와 canApprove가 false다.
+  permissions: { assignedToMe: boolean; canView: boolean; canEdit: boolean; canApprove: boolean };
+  // 열람 권한으로 보는 응답에만 온다(YYYY-MM-DD).
+  viewUntil?: string | null;
   // 담당자 이름은 비담당에게도 온다. 백엔드가 아직 이 필드를 주지 않는 버전이면 없다.
   assignment?: { assignedEmployeeId: number | null; assignedEmployeeName: string | null; assignedAt: string | null };
   // 아래 세 값은 담당이 아닌 직원에게는 null로 온다.
@@ -290,6 +293,15 @@ export const currentScoreOf = (cases: SimilarCase[], incidentId: number) => case
 
 export function getSimilarCases(incidentId: string, signal: AbortSignal) {
   return employeeRequest<SimilarCases>(`employee/incidents/${encodeURIComponent(incidentId)}/similar-cases`, { signal, cache: "no-store" });
+}
+
+export type ViewGrant = { grantId: number; requestedAt: string; approvedAt: string; viewUntil: string };
+
+// 다른 직원 담당 사건의 열람 권한 요청. 서버가 모의 관리자 승인으로 요청 몇 초 뒤를 승인 시각으로 정한다.
+export function requestViewGrant(incidentId: string, body: { scope: string[]; viewUntil: string; reason: string }) {
+  return employeeRequest<ViewGrant>(`employee/incidents/${encodeURIComponent(incidentId)}/view-grants`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
 }
 
 export function requestSimilarExplanation(incidentId: string) {

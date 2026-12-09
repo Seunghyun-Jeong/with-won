@@ -39,7 +39,7 @@ public class EmployeeSimilarCaseService {
     }
 
     public SimilarCasesResponse get(Long employeeId, Long incidentId) {
-        Incident incident = access.getAssignedIncident(employeeId, incidentId);
+        Incident incident = access.getViewableIncident(employeeId, incidentId);
         EffectiveJudgement judgement = checkItems.effective(incidentId);
         Optional<SimilarCaseFinder.Ranking> ranking = finder.rank(incidentId, judgement.appliedItemCodes());
         if (ranking.isEmpty()) {

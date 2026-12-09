@@ -52,7 +52,7 @@ public class ReviewDataService {
 
     @Transactional(readOnly = true)
     public ReviewDataResponse get(Long employeeId, Long incidentId, String section) {
-        Incident incident = access.getAssignedIncident(employeeId, incidentId);
+        Incident incident = access.getViewableIncident(employeeId, incidentId);
         if (SECTION_TRANSACTION.equals(section)) {
             return transactionSection(incident, incidentId);
         }

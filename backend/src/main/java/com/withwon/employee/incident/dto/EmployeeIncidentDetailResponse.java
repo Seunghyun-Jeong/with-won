@@ -1,5 +1,6 @@
 package com.withwon.employee.incident.dto;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -12,6 +13,8 @@ public record EmployeeIncidentDetailResponse(
         LocalDateTime deadline,
         DamageSummaryResponse damageSummary,
         PermissionsResponse permissions,
+        // 열람 권한으로 보는 응답에만 있다(담당자와 비담당 응답은 null).
+        LocalDate viewUntil,
         List<ApplicationFormVersionSummaryResponse> applicationFormVersions,
         List<SupplementRequestSummaryResponse> supplementRequests,
         List<AmendmentRequestSummaryResponse> amendmentRequests,

@@ -4,8 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { AccessRequestForm } from "../[incidentId]/access-request/access-request-form";
 import css from "./access-request-dialog.module.css";
 
-export function AccessRequestDialog({ incidentId, number, assignee, onClose }: {
-  incidentId: number; number: string; assignee: string; onClose: () => void;
+// onApproved는 승인 뒤 사건 상세로 이동한 다음 부르는 곳(같은 화면에 머무는 쪽이 팝업을 닫고 다시 읽는다).
+export function AccessRequestDialog({ incidentId, number, assignee, onClose, onApproved }: {
+  incidentId: number; number: string; assignee: string; onClose: () => void; onApproved?: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [requestOpen, setRequestOpen] = useState(false);
@@ -26,7 +27,7 @@ export function AccessRequestDialog({ incidentId, number, assignee, onClose }: {
       <button type="button" className={css.close} aria-label="팝업 닫기" onClick={onClose}>×</button>
     </header>
     <div className={css.body}>
-      {requestOpen ? <AccessRequestForm key={incidentId} number={number} completed={false} embedded /> : <>
+      {requestOpen ? <AccessRequestForm key={incidentId} incidentId={incidentId} number={number} completed={false} embedded onApproved={onApproved} /> : <>
         <p className={css.notice}><strong>{assignee} 님이 담당하는 사건입니다.</strong></p>
         <p>고객 정보와 증빙 원본, AI 분석 및 심사 기록은 담당 직원만 열람할 수 있습니다.</p>
         <p>업무상 열람이 필요하면 권한을 요청해 주세요.</p>
