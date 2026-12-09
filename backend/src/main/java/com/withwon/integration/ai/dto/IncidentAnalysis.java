@@ -26,7 +26,7 @@ public record IncidentAnalysis(List<Job> jobs, List<Version> versions, Version s
     }
 
     /**
-     * 사건 분류. 수법(stored)은 결과가 있는 가장 최근 사건 분류 작업의 것이고, 수단(methods)은 가장 최근 태깅 결과에서 코드가 바꾼 것이다.
+     * 사건 분류. 수법(stored)은 결과가 있는 가장 최근 사건 분류 작업의 것이고, 수단(methods)은 가장 최근 태깅 결과에서 코드가 바꾼 것에, 사건 거래의 접속 기록이 원격이나 새 기기면 원격 이체를 더한 것이다.
      * outdated는 수법 결과를 만든 작업이 가장 최근 사건 분류 작업이 아니라는 뜻이다.
      */
     public record FraudResult(StoredFraudType stored, List<FraudMethod> methods, boolean outdated) {
