@@ -38,6 +38,7 @@
 
 .summaryPanel { background: #f9f8ff; border-color: #ded9f3; }
 .summaryPanel .eyebrow { color: #6a5aa3; }
+.summaryPanel .panelHead h2 { display: flex; align-items: center; gap: 8px; }
 .summaryList { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .summaryList li { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 11px; padding: 17px 19px; border: 1px solid #e6e1f4; border-radius: 10px; background: #fff; }
 .summaryNumber { color: #6b53bb; font-size: 12px; font-weight: 800; line-height: 1.8; }

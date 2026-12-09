@@ -27,6 +27,11 @@ export function Badge({ tone, children }: { tone: Tone; children: ReactNode }) {
   return <span className={css.badge} data-tone={tone}>{children}</span>;
 }
 
+// AI가 만든 내용임을 글자 대신 작은 표시로 알린다. 제목 앞(heading)과 설명 줄 앞에서 같은 모양을 쓴다.
+export function AiBadge({ heading = false }: { heading?: boolean }) {
+  return <span className={css.aiBadge} data-heading={heading || undefined}>AI</span>;
+}
+
 export function PageTitle({ title, description, action }: {
   title: string; description: string; action?: ReactNode;
 }) {

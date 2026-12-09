@@ -31,6 +31,7 @@ import com.withwon.domain.incident.IncidentRepository;
 import com.withwon.domain.timeline.TimelineEvent;
 import com.withwon.domain.timeline.TimelineEventRepository;
 import com.withwon.domain.transaction.TransactionRepository;
+import com.withwon.employee.compensation.service.CompensationCheckItemService;
 import com.withwon.global.util.Hashes;
 import com.withwon.integration.ai.client.LlmClient;
 import com.withwon.integration.ai.dto.AiJobRequest;
@@ -116,7 +117,9 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <p>LLM 입력은 masked_chunks만 읽어 만든다. 원문(extracted_chunks)이 LLM 쪽 코드로 갈 길이 구조적으로 없게 한 것이다.
  *
- * <p>비슷한 사례 고르기(SIMILAR)는 담당자가 화면에서 요청할 때만 만들어(createSimilarJob) 분석 다섯, 재분석과 따로 돈다. 입력은 요청 시점의 후보 10건 안팎과
+ * <p>비슷한 사례 고르기(SIMILAR)는 자율배상 신청이 있고 요약, 태깅, 사건 분류(SUMMARY, TAGGING, FRAUD_TYPE)가 모두 성공했고 SIMILAR 작업이 아직 없는 사건에 runOnce가 만든다
+ * (createSimilarJobsForReady). 심사 화면에서 모든 사건이 AI 고르기 결과로 같은 모양이어야 해서다. 수법 없이 먼저 돌면 곧 입력이 바뀌므로 사건 분류까지 기다린다.
+ * 판정 확정 뒤 후보가 바뀐 재실행은 자동으로 하지 않고 담당자가 화면에서 요청한다(createSimilarJob). 분석 다섯, 재분석과 따로 돈다. 입력은 요청 시점의 후보 10건 안팎과
  * 현재 사건의 해당 항목이고, request_data에 사건과 결과 버전, 결정 id만 두어 돌 때 저장된 결과를 다시 읽는다. 결과 조회(EMP-05)의 종류별 목록은 ANALYSIS_TYPES, RESULT_TYPES로 찾아 SIMILAR가 섞이지 않는다.
  *
  * <p>일시적 실패(TransientCallException: CLOVA, LLM의 시간 초과, 호출 한도 초과, 서버 오류)는 RetryPolicy 횟수까지 다시 시도한다(직원-8).
@@ -141,6 +144,9 @@ public class AiJobService {
 
     private static final Logger log = LoggerFactory.getLogger(AiJobService.class);
     private static final JsonMapper JSON = JsonMapper.builder().build();
+    /** 비슷한 사례 고르기를 자동으로 만들기 전에 성공해야 하는 분석 종류 */
+    static final List<JobType> SIMILAR_PREREQUISITES = List.of(JobType.SUMMARY, JobType.TAGGING, JobType.FRAUD_TYPE);
+    static final Duration SIMILAR_SCAN_INTERVAL = Duration.ofMinutes(1);
     public static final List<String> READABLE_MIME_TYPES = List.of("application/pdf", "image/png", "image/jpeg");
 
     private final AiJobRepository jobs;
@@ -162,18 +168,20 @@ public class AiJobService {
     private final FraudTypeService fraudType;
     private final SimilarCaseService similar;
     private final SimilarCaseFinder similarFinder;
+    private final CompensationCheckItemService checkItems;
     private final ClassifyService classifier;
     private final UploadPrecheckService prechecker;
     private final TransactionRepository transactions;
     private final TransactionTemplate tx;
     private final LlmClient llm;
     private final RetryPolicy retry;
+    private Instant lastSimilarScan;
 
     public AiJobService(AiJobRepository jobs, AiEvidenceRepository evidences, EvidenceVersionRepository versions,
             IncidentRepository incidents, AiAnalysisVersionRepository analyses, TimelineEventRepository timelineEvents,
             EvidenceStorage storage, ReadService reader, DocumentMasker documentMasker, MaskService masker, CaseKnownReader knownReader,
             MaskLabelStore labelStore, TimelineService timeline, SummaryService summary, DocCheckService docCheck,
-            TaggingService tagging, FraudTypeService fraudType, SimilarCaseService similar, SimilarCaseFinder similarFinder, ClassifyService classifier, UploadPrecheckService prechecker, TransactionRepository transactions,
+            TaggingService tagging, FraudTypeService fraudType, SimilarCaseService similar, SimilarCaseFinder similarFinder, CompensationCheckItemService checkItems, ClassifyService classifier, UploadPrecheckService prechecker, TransactionRepository transactions,
             TransactionTemplate tx, LlmClient llm,
             @Value("${withwon.ai.job-queue.retry-delays}") List<Duration> retryDelays) {
         this.jobs = jobs;
@@ -195,6 +203,7 @@ public class AiJobService {
         this.fraudType = fraudType;
         this.similar = similar;
         this.similarFinder = similarFinder;
+        this.checkItems = checkItems;
         this.classifier = classifier;
         this.prechecker = prechecker;
         this.transactions = transactions;
@@ -207,6 +216,7 @@ public class AiJobService {
     public void runOnce() {
         createReadJobs();
         createAnalysisJobsForSubmitted();
+        createSimilarJobsIfDue(Instant.now());
         while (runNext()) {
             // 큐가 빌 때까지 차례로
         }
@@ -379,12 +389,17 @@ public class AiJobService {
 
     /**
      * 담당자가 화면에서 요청한 비슷한 사례 AI 고르기 작업(SIMILAR)을 만든다. 담당자 확인은 호출하는 쪽이 먼저 한다. 처리는 다음 runOnce가 한다.
+     * 자동 생성(createSimilarJobsForReady)이 이미 만든 사건에서 후보가 바뀐 뒤 다시 돌리는 것도 이 경로다.
      * 입력은 요청한 시점의 후보(SimilarCaseFinder)와 현재 사건의 해당 항목 코드(currentItemCodes, 확정값 우선 제안값 규칙은 호출하는 쪽이 정한다)이고,
      * request_key는 그 입력으로 만든다(similarRequestKey). 같은 키의 작업이 있으면 새로 만들지 않고
      * 그 작업을 돌려준다(성공이면 결과를 다시 쓰고, 실패면 기존 재시도 규칙 retryFailed로 담당자가 다시 돌린다). 입력이 같은 요청이 곧 같은 요청이라
      * 재분석(EMP-06)과 달리 Idempotency-Key를 받지 않는다. 현재 사건의 태깅이나 요약 결과가 없거나 비교할 사례가 없으면 SimilarCaseUnavailableException(409)이다.
      */
     public AiJob createSimilarJob(long employeeId, long incidentId, Set<String> currentItemCodes) {
+        return saveSimilarJob(employeeId, incidentId, currentItemCodes);
+    }
+
+    private AiJob saveSimilarJob(Long employeeId, long incidentId, Set<String> currentItemCodes) {
         SimilarCaseFinder.Ranking ranking = similarFinder.rank(incidentId, currentItemCodes)
                 .orElseThrow(() -> new SimilarCaseUnavailableException("현재 사건의 태깅 결과가 아직 없어 AI 사례 고르기를 만들 수 없습니다."));
         SimilarInputs inputs = similarFinder.inputs(ranking);
@@ -400,6 +415,32 @@ public class AiJobService {
                     Hashes.sha256(requestData), employeeId)));
         } catch (DataIntegrityViolationException e) {
             return jobs.findByRequestKey(key).orElseThrow(() -> e);
+        }
+    }
+
+    /** 사건 한 건의 비교할 사례가 없는 것은 그 사건만 건너뛰는 정상 경우라, 한 사건이 runOnce 전체를 막지 않게 사건마다 따로 잡는다. */
+    // 건너뛰거나 실패한 사건은 작업이 안 생겨 매번 다시 걸리므로, 1초 폴링마다 판정 계산과 로그를 반복하지 않게 간격을 둔다.
+    // 새 사건은 최대 1분 기다리지만 분석 작업이 그보다 오래 걸린다.
+    void createSimilarJobsIfDue(Instant now) {
+        if (lastSimilarScan != null && now.isBefore(lastSimilarScan.plus(SIMILAR_SCAN_INTERVAL))) {
+            return;
+        }
+        lastSimilarScan = now;
+        createSimilarJobsForReady();
+    }
+
+    void createSimilarJobsForReady() {
+        List<Long> incidentIds = tx.execute(status -> jobs.findIncidentsReadyForSimilar(SIMILAR_PREREQUISITES, SIMILAR_PREREQUISITES.size()));
+        for (long incidentId : incidentIds) {
+            try {
+                // 요청한 사람이 없는 자동 작업이라 requested_by는 비운다.
+                saveSimilarJob(null, incidentId, checkItems.effective(incidentId).appliedItemCodes());
+            } catch (SimilarCaseUnavailableException e) {
+                log.debug("AI 사례 고르기 자동 생성을 건너뜀: 사건 {}, {}", incidentId, e.getMessage());
+            } catch (RuntimeException e) {
+                // 한 사건의 데이터 이상이 runOnce를 끊으면 READ와 분석 작업까지 큐 전체가 멈추므로 잡고 넘어간다.
+                log.warn("AI 사례 고르기 자동 생성 실패: 사건 {}", incidentId, e);
+            }
         }
     }
 
