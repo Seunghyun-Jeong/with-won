@@ -24,9 +24,9 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * Claude Messages API(공식 Java SDK)로 LLM을 호출한다.
  *
- * <p>모델은 Claude Opus 5.5다(12-09 Sonnet 5.5에서 바꿈, 100만 토큰당 입력 $4, 출력 $20으로 Sonnet 5.5의 두 배).
- * effort는 보내지 않아 이 모델의 기본값 medium을 쓴다(12-09 결정, Sonnet 5.5 때는 기본값 high였다).
- * temperature는 보내지 않는다. 이 모델은 temperature, top_p, top_k를 보내기만 해도 400으로 거절한다(API 버전 2026-10-21부터는 모든 모델이 그렇다).
+ * <p>모델은 Claude Sonnet 5.5다(11-26 선택, 100만 토큰당 입력 $2, 출력 $10. Opus 5.5의 절반).
+ * 12-09에 Opus 5.5(effort 기본값 medium)로 바꿨다가 같은 날 되돌렸다. effort는 보내지 않아 이 모델의 기본값 high를 쓴다.
+ * temperature는 보내지 않는다. 이 모델은 기본값이 아닌 temperature, top_p, top_k를 400으로 거절하고, API 버전 2026-10-21부터는 모든 모델에서 보내기만 해도 400이다.
  * 결과의 일관성은 같은 입력이면 저장한 결과를 다시 쓰는 것(request_key에 모델 포함)과 입력 순서를 고정하는 것(AiJobService.select)으로 얻는다.
  * 응답 구조는 structured outputs(output_config.format)로 API가 강제한다. 작업 서비스의 형식 검사는 강제가 없는 다른 LLM을 위한 안전망이다.
  * 안전 분류기가 거절하면 서버가 거절 분류에 맞는 다른 모델로 넘겨 응답하게 한다(fallbacks default, 베타).
@@ -38,7 +38,7 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 public class ClaudeLlmClient implements LlmClient {
 
-    static final String MODEL = "claude-opus-5-5";
+    static final String MODEL = "claude-sonnet-5-5";
     private static final String FALLBACK_BETA = "server-side-fallback-2026-07-01";
     // 타임라인 응답은 수천 토큰으로 본다. 모자라면 잘린 JSON이 형식 오류로 잡힌다.
     private static final long MAX_TOKENS = 16_000L;
