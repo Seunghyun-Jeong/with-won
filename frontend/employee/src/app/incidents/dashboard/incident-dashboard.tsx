@@ -59,9 +59,11 @@ function deadlineBadge(deadline: string | null) {
   const start = Date.UTC(Number(today.year), Number(today.month) - 1, Number(today.day));
   const [y, m, d] = deadline.slice(0, 10).split("-").map(Number);
   const days = Math.round((Date.UTC(y, m - 1, d) - start) / 86_400_000);
-  const label = days >= 0 ? `D-${days}` : `D+${-days}`;
+  const label = days >= 0 ? `보완 D-${days}` : `보완 D+${-days}`;
+  const description = days < 0 ? `보완 제출 기한 ${-days}일 지남`
+    : days === 0 ? "오늘 보완 제출 마감" : `보완 제출까지 ${days}일`;
   const tone = days <= 1 ? "red" : days <= 3 ? "amber" : "gray";
-  return { label, tone };
+  return { label, description, tone };
 }
 
 function queryFor(tab: DashboardTab, keyword: string, fraudType: string) {
@@ -182,7 +184,7 @@ export function IncidentDashboard() {
                       <th scope="row">
                         <span className={css.incidentNumber}>
                           {item.incidentNumber}
-                          {badge && <span className={css.badge} data-tone={badge.tone} aria-label={`보완기한 ${badge.label}`}>{badge.label}</span>}
+                          {badge && <span className={css.badge} data-tone={badge.tone} title={badge.description}>{badge.label}</span>}
                         </span>
                       </th>
                       <td>{formatDate(item.submittedAt)}</td>
