@@ -182,6 +182,32 @@ export function customerApi(accessToken: string, onExpired: () => void) {
       get<ApiIncident | ''>('/incidents/drafts/latest', undefined, signal).then((draft) => draft || undefined),
     detail: (id: number, signal?: AbortSignal) => get<ApiIncidentDetail>(incident(id), undefined, signal),
     results: (id: number, signal?: AbortSignal) => get<ApiOutcome[]>(incident(id) + '/results', undefined, signal),
+    // EventSource는 Authorization 헤더를 못 붙여 fetch 스트림으로 읽는다. 끊기면 3초 뒤 다시 연결하고, 놓친 변경이 있을 수 있어 재연결 때도 콜백을 부른다.
+    progressStream: async (id: number, onChanged: () => void, signal: AbortSignal) => {
+      for (let attempt = 0; !signal.aborted; attempt++) {
+        try {
+          const response = await fetch(`/api/v1/customer${incident(id)}/progress-stream`, {
+            headers: { Authorization: `Bearer ${accessToken}`, Accept: 'text/event-stream' }, signal,
+          })
+          if (response.status === 401) return onExpired()
+          if (response.status >= 400 && response.status < 500) return
+          if (!response.ok || !response.body) throw new Error('진행 현황 스트림 연결 실패')
+          if (attempt > 0) onChanged()
+          const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+          for (let buffer = ''; ;) {
+            const { done, value } = await reader.read()
+            if (done) break
+            const events = (buffer + value).split('\n\n')
+            buffer = events.pop() ?? ''
+            if (events.some((event) => /^event: ?changed$/m.test(event))) onChanged()
+          }
+        } catch { /* 끊김과 오류는 아래에서 다시 연결한다 */ }
+        await new Promise((resolve) => {
+          const timer = setTimeout(resolve, 3_000)
+          signal.addEventListener('abort', () => { clearTimeout(timer); resolve(undefined) }, { once: true })
+        })
+      }
+    },
     create: (applicationTypes: ApplicationType[], key: string) =>
       write<ApiIncidentDraft>('POST', '/incidents', { applicationTypes }, key),
     save: (id: number, data: DraftRequest) => write<ApiIncidentDraft>('PATCH', incident(id) + '/draft', data),
