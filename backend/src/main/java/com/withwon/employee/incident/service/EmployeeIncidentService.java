@@ -25,7 +25,9 @@ import com.withwon.domain.supplement.SupplementRequestRepository;
 import com.withwon.domain.supplement.SupplementResponse;
 import com.withwon.domain.supplement.SupplementResponseRepository;
 import com.withwon.domain.transaction.IncidentDamageProjection;
+import com.withwon.domain.transaction.OutgoingTransactionProjection;
 import com.withwon.domain.transaction.TransactionRepository;
+import com.withwon.global.util.AccountNumbers;
 import com.withwon.integration.ai.service.AnalysisQueryService;
 import com.withwon.employee.incident.controller.IncidentNotFoundException;
 import com.withwon.employee.incident.dto.AmendmentRequestSummaryResponse;
@@ -189,8 +191,16 @@ public class EmployeeIncidentService {
                     List.of(), false, false, incident.getVersion());
         }
 
+        List<OutgoingTransactionProjection> selectedTransactions = transactionRepository.findSelectedOutgoing(incidentId);
+        List<String> maskedDebitAccounts = selectedTransactions.stream()
+                .map(OutgoingTransactionProjection::getCustomerAccountNumber)
+                .map(AccountNumbers::digits)
+                .filter(number -> number != null && number.length() > 4)
+                .map(number -> "•••-•••-" + number.substring(number.length() - 4))
+                .distinct()
+                .toList();
         EmployeeCustomerProfileResponse customerProfile =
-                EmployeeCustomerProfileResponse.from(incident.getCustomer());
+                EmployeeCustomerProfileResponse.from(incident.getCustomer(), maskedDebitAccounts);
         List<ApplicationSummaryResponse> applications = applicationRepository
                 .findAllByIncident_IdOrderByIdAsc(incidentId).stream()
                 .map(ApplicationSummaryResponse::from)
@@ -198,7 +208,7 @@ public class EmployeeIncidentService {
         LocalDateTime deadline = supplementRequestRepository.findEarliestPendingDueAt(incidentId);
 
         DamageSummaryResponse damageSummary = DamageSummaryResponse.from(
-                transactionRepository.findSelectedOutgoing(incidentId),
+                selectedTransactions,
                 transactionRepository.findConfirmed(incidentId));
 
         List<SupplementRequestSummaryResponse> supplementRequests = includes.contains("SUPPLEMENTS")
