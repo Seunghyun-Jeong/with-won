@@ -148,20 +148,24 @@ public class EmployeeIncidentService {
         Map<Long, BigDecimal> damageAmounts = Map.of();
         Map<Long, List<Application>> applications = Map.of();
         Map<Long, AnalysisStatus> analysisStatuses = Map.of();
+        Map<Long, FraudType> fraudTypes = Map.of();
         if (!incidentIds.isEmpty()) {
             damageAmounts = transactionRepository.sumSelectedOutgoingByIncident(incidentIds).stream()
                     .collect(Collectors.toMap(IncidentDamageProjection::getIncidentId, IncidentDamageProjection::getTotalAmount));
             applications = applicationRepository.findAllByIncident_IdInOrderByIdAsc(incidentIds).stream()
                     .collect(Collectors.groupingBy(a -> a.getIncident().getId()));
             analysisStatuses = analysisQueryService.analysisStatuses(incidentIds);
+            fraudTypes = analysisQueryService.fraudTypes(incidentIds);
         }
         Map<Long, BigDecimal> damageAmountOf = damageAmounts;
         Map<Long, List<Application>> applicationsOf = applications;
         Map<Long, AnalysisStatus> analysisStatusOf = analysisStatuses;
+        Map<Long, FraudType> fraudTypeOf = fraudTypes;
         List<EmployeeIncidentListItemResponse> content = page.getContent().stream()
                 .map(incident -> EmployeeIncidentListItemResponse.from(
                         incident, supplementRequestRepository.findEarliestPendingDueAt(incident.getId()),
-                        analysisStatusOf.get(incident.getId()), damageAmountOf.get(incident.getId()),
+                        analysisStatusOf.get(incident.getId()), fraudTypeOf.get(incident.getId()),
+                        damageAmountOf.get(incident.getId()),
                         applicationsOf.getOrDefault(incident.getId(), List.of())))
                 .toList();
 

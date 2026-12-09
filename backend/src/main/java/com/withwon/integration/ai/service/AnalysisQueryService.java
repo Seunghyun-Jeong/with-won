@@ -12,6 +12,7 @@ import com.withwon.domain.ai.JobType;
 import com.withwon.domain.bank.BankSecurityEventRepository;
 import com.withwon.domain.evidence.EvidenceVersion;
 import com.withwon.domain.incident.FraudMethod;
+import com.withwon.domain.incident.FraudType;
 import com.withwon.domain.incident.IncidentTransaction;
 import com.withwon.domain.incident.IncidentTransactionRepository;
 import com.withwon.domain.timeline.TimelineEventRepository;
@@ -313,6 +314,13 @@ public class AnalysisQueryService {
     @Transactional(readOnly = true)
     public Map<Long, AiAnalysisVersion> fraudTypeRows(Collection<Long> incidentIds) {
         return newestRows(incidentIds, JobType.FRAUD_TYPE);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<Long, FraudType> fraudTypes(Collection<Long> incidentIds) {
+        return fraudTypeRows(incidentIds).entrySet().stream()
+                .collect(Collectors.toMap(Map.Entry::getKey,
+                        entry -> AnalysisRows.fraudType(entry.getValue().getAnalysisData()).fraudType()));
     }
 
     /** 사건마다 담당자가 사건 화면에서 보는 반영된 요약 결과 행({@link #reflection}과 같은 규칙). 요약 결과가 없는 사건은 키가 없다. */

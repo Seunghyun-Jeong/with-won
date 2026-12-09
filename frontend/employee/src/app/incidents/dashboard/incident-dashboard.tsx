@@ -168,14 +168,15 @@ export function IncidentDashboard() {
       <div key={`${tab}:${keyword}:${fraudType}`} className={css.tableScroll} role="region" aria-label="사건 목록" tabIndex={0}>
         <table className={css.table}>
           <thead><tr>
-            <th scope="col">사건번호</th><th scope="col">접수일</th><th scope="col">환급 상태</th><th scope="col">자율배상 심사 상태</th><th scope="col">담당자</th><th scope="col" className={css.center}>조치</th>
+            <th scope="col">사건번호</th><th scope="col">접수일</th><th scope="col">사기 수법</th><th scope="col">환급 상태</th><th scope="col">자율배상 심사 상태</th><th scope="col">담당자</th><th scope="col" className={css.center}>조치</th>
           </tr></thead>
           <tbody>
-            {loadError ? <tr><td colSpan={6} className={css.empty} role="alert">{loadError}</td></tr>
-              : !data ? <tr><td colSpan={6} className={css.empty} role="status">불러오는 중입니다.</td></tr>
-                : rows.length === 0 ? <tr><td colSpan={6} className={css.empty}>표시할 사건이 없습니다.</td></tr>
+            {loadError ? <tr><td colSpan={7} className={css.empty} role="alert">{loadError}</td></tr>
+              : !data ? <tr><td colSpan={7} className={css.empty} role="status">불러오는 중입니다.</td></tr>
+                : rows.length === 0 ? <tr><td colSpan={7} className={css.empty}>표시할 사건이 없습니다.</td></tr>
                   : rows.map((item) => {
                     const badge = deadlineBadge(item.deadline);
+                    const fraudLabel = fraudTypes.find(([value]) => value === item.fraudType)?.[1];
                     const assignee = item.assignment.assignedEmployeeName;
                     return <tr key={item.incidentId}>
                       <th scope="row">
@@ -185,6 +186,7 @@ export function IncidentDashboard() {
                         </span>
                       </th>
                       <td>{formatDate(item.submittedAt)}</td>
+                      <td>{fraudLabel ? <span className={css.badge} data-tone="blue">{fraudLabel}</span> : <span className={css.muted}>미분류</span>}</td>
                       <td><ApplicationStatus item={item} type="REFUND" /></td>
                       <td><ApplicationStatus item={item} type="COMPENSATION" /></td>
                       <td className={assignee ? undefined : css.muted}>{assignee ?? "미배정"}</td>
