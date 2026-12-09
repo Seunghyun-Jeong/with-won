@@ -7,7 +7,7 @@
 .results { list-style: none; padding: 0; margin: 0; display: grid; gap: 5px; }
 .results button {
   display: grid;
-  gap: 3px;
+  gap: 4px;
   width: 100%;
   min-height: 52px;
   padding: 8px 10px;
@@ -24,6 +24,26 @@
   box-shadow: inset 3px 0 #3689cb;
 }
 .results small, .detail small, .detailHeader p { color: var(--muted); font-size: 12px; }
+.results button:hover { border-color: #b9d7f1; }
+.resultHead { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.resultHead strong { min-width: 0; line-height: 1.4; }
+
+/* 자료 유형 표시 (현행법령 / 판례) */
+.kind {
+  flex: none;
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.6;
+  color: #1f5f99;
+  background: #e8f2fc;
+}
+.kind[data-kind="case"] { color: #7a4a12; background: #fbf0e2; }
+
+/* 검색어 강조 */
+.mark { padding: 0 1px; border-radius: 2px; color: inherit; background: #fff1a8; }
 .pagination { display: flex; align-items: center; gap: 8px; margin: 10px 0 2px; }
 .pagination button { min-width: 54px; }
 .pagination button:disabled { opacity: 0.5; cursor: default; }
@@ -36,19 +56,30 @@
 }
 .detailHeader { display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
 .detailHeader > div { flex: 1 1 215px; min-width: 0; }
-.detailHeader h2 { margin: 2px 0 3px; font-size: 20px; overflow-wrap: anywhere; }
+.detailHeader h2 { margin: 5px 0 3px; font-size: 20px; line-height: 1.35; overflow-wrap: anywhere; }
 .reading { display: grid; gap: 12px; margin-top: 13px; }
+.sectionBar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.sectionNav { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+.sectionNav button { min-width: 50px; }
+.sectionNav button:disabled { opacity: 0.5; cursor: default; }
 .sectionPicker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--ink); font-size: 13px; font-weight: 700; }
 .sectionPicker select { min-width: 0; max-width: 100%; padding: 6px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--inset); color: var(--ink); }
 .document {
   display: grid;
-  gap: 7px;
-  padding: 13px 15px;
+  gap: 9px;
+  padding: 16px 18px;
   background: var(--inset);
   border: 1px solid var(--line);
   border-radius: 8px;
 }
-.document p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }
+.documentHeader { display: grid; gap: 2px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.documentHeader h3 { margin: 0; font-size: 16px; }
+
+/* 본문: 조문(0) > 항(1) > 호(2) > 목(3) 들여쓰기 + 왼쪽 안내선 */
+.paragraph { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.75; font-size: 14px; }
+.paragraph[data-level="1"] { padding-inline-start: 1em; }
+.paragraph[data-level="2"] { margin-inline-start: 1em; padding-inline-start: 1em; border-inline-start: 2px solid var(--line); }
+.paragraph[data-level="3"] { margin-inline-start: 2em; padding-inline-start: 1em; border-inline-start: 2px solid var(--line); }
 .status { padding: 8px 0; color: var(--muted); }
 .status a { margin-top: 8px; }
 @media (max-width: 850px) {
