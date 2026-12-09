@@ -193,7 +193,7 @@ public class CustomerIncidentController {
                 .map(CustomerIncidentFormVersionResponse::from).toList()
                 : java.util.List.<CustomerIncidentFormVersionResponse>of();
         return ResponseEntity.ok(CustomerIncidentDetailResponse.from(
-                incident, applications, customerIncidentService.customerApplicationStatuses(incidentId, incidentApplications),
+                incident, applications, customerIncidentService.customerApplicationStatuses(incidentApplications),
                 consents, supplementRequests, amendmentRequests, refundResults,
                 results, evidenceFiles, incidentTransactions, applicationFormVersions));
     }
