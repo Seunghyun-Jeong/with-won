@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { customerApiCode, customerApiMessage, type CustomerApi, type Precheck, type PrecheckEvidence } from '@/customerApi'
 import { mutedText, inputStyle, secondaryButton } from './DocumentAttachments'
 import { bottomSheet } from '@/components/ui'
+import { WibiReading } from '@/components/WibiReading'
 import { evidenceDocumentNames } from './submissionDocuments'
 
 const confirmDocuments = ['ID_CARD', 'RELIEF_APPLICATION', 'INCIDENT_CONFIRMATION']
@@ -287,7 +288,7 @@ function ConfirmationForm({ api, incidentId, item, label, startEditing, onChange
     </div>
     {/* 배포 서버에서 읽기가 CHECKING에 오래 머문 적이 있어, 기다리지 않고 직접 입력할 길을 남긴다. */}
     {reading ? <div role="status" className="flex flex-col items-center gap-4 py-8 text-center">
-      <span aria-hidden="true" className="size-10 animate-spin rounded-full border-4 border-[#dbe7f3] border-t-[#1975ce]" />
+      <WibiReading />
       <div className="space-y-1">
         <p className="font-bold text-[#203b57]">서류를 읽고 있어요</p>
         <p className={mutedText}>잠시만 기다려 주세요. 다 읽으면 내용을 보여 드릴게요.</p>
