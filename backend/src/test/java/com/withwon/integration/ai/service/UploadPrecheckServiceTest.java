@@ -13,6 +13,8 @@ import com.withwon.domain.evidence.EvidenceFile;
 import com.withwon.domain.evidence.EvidenceVersion;
 import com.withwon.integration.ai.dto.Bbox;
 import com.withwon.integration.ai.dto.EvidenceFragment;
+import com.withwon.integration.ai.dto.FoundTransfer;
+import com.withwon.integration.ai.dto.MaskLabel;
 import com.withwon.integration.ai.dto.PrecheckAppInput;
 import com.withwon.integration.ai.dto.PrecheckAppInput.SelectedTransfer;
 import com.withwon.integration.ai.dto.PrecheckMessage;
@@ -84,7 +86,7 @@ class UploadPrecheckServiceTest {
     }
 
     private static UploadPrecheckService.Checked check(FakeLlm llm, DocumentType type, List<ReadLine> lines, PrecheckAppInput app) {
-        return new UploadPrecheckService(new ClassifyService(llm)).check(type, lines, FRAGMENTS, List.of(), app);
+        return new UploadPrecheckService(new ClassifyService(llm), new TransferFindService(llm)).check(type, lines, FRAGMENTS, List.of(), app);
     }
 
     private static List<String> codes(List<PrecheckMessage> messages) {
@@ -206,7 +208,7 @@ class UploadPrecheckServiceTest {
         FakeLlm llm = new FakeLlm();
         var noText = List.of(new EvidenceFragment(1, ClassifyService.DOCUMENT, null, null, null));
 
-        var checked = new UploadPrecheckService(new ClassifyService(llm)).check(DocumentType.RELIEF_APPLICATION,
+        var checked = new UploadPrecheckService(new ClassifyService(llm), new TransferFindService(llm)).check(DocumentType.RELIEF_APPLICATION,
                 reliefOk(false), noText, List.of(), APP);
 
         assertThat(llm.inputs).isEmpty();
@@ -514,8 +516,147 @@ class UploadPrecheckServiceTest {
     }
 
     @Test
-    void 작업_fingerprint는_점검_규칙과_분류_프롬프트_버전을_포함한다() {
-        assertThat(UploadPrecheckService.inputVersion()).contains(UploadPrecheckService.RULES_VERSION).contains(ClassifyService.PROMPT_VERSION);
+    void 작업_fingerprint는_점검_규칙과_분류_이체_찾기_프롬프트_버전을_포함한다() {
+        assertThat(UploadPrecheckService.inputVersion()).contains(UploadPrecheckService.RULES_VERSION)
+                .contains(ClassifyService.PROMPT_VERSION).contains(TransferFindService.PROMPT_VERSION);
+        assertThat(UploadPrecheckService.RULES_VERSION).isEqualTo("precheck-v5");
+    }
+
+    // ---- 코드가 놓친 이체를 LLM이 찾는 경우 ----
+
+    private static final PrecheckAppInput APP_THREE = new PrecheckAppInput("한소윤", List.of("1002-829-146375"), List.of(KB, HANA, KAKAO));
+    private static final List<MaskLabel> LABELS = List.of(
+            new MaskLabel("[받은계좌1]", MaskLabel.Kind.ACCOUNT, "941802-00-275816"),
+            new MaskLabel("[받은계좌2]", MaskLabel.Kind.ACCOUNT, "620-308815-27507"),
+            new MaskLabel("[받은계좌3]", MaskLabel.Kind.ACCOUNT, "3333-27-9014462"));
+
+    // 코드 정규식은 "계좌에서" 바로 뒤와 "원," 바로 뒤의 이체만 읽어 세 번째(카카오뱅크)를 놓친다.
+    private static final List<String> NARRATIVE = List.of(
+            "성명불상 피의자가 정부24 과태료 사전통지를 사칭한 문자로 악성 앱을 설치하게 한 뒤 피해자 명의 우리은",
+            "행 계좌(1002-829-146375)에서 국민은행 941802-00-275816(예금주 변상철)로 6,700,000원, 하나은",
+            "행 620-308815-27507(예금주 주예린)로 5,000,000원을 이체하고, 금융회사 직원을 사칭하여 대출 취소",
+            "상환 명목으로 카카오뱅크 3333-27-9014462(예금주 석동훈)로 3,000,000원을 이체하게 하여 편취하였",
+            "다는 신고임.");
+    private static final List<String> NARRATIVE_MASKED = List.of(
+            "성명불상 피의자가 정부24 과태료 사전통지를 사칭한 문자로 악성 앱을 설치하게 한 뒤 [피해자] 명의 우리은",
+            "행 계좌([피해자계좌])에서 국민은행 [받은계좌1](예금주 [예금주1])로 6,700,000원, 하나은",
+            "행 [받은계좌2](예금주 [예금주2])로 5,000,000원을 이체하고, 금융회사 직원을 사칭하여 대출 취소",
+            "상환 명목으로 카카오뱅크 [받은계좌3](예금주 [예금주3])로 3,000,000원을 이체하게 하여 편취하였",
+            "다는 신고임.");
+
+    private static List<ReadLine> threeTransferPolice() {
+        List<String> texts = new ArrayList<>(List.of("사건사고사실확인원", "접수번호 서울가나경찰서 2026-005678", "서울가나경찰서장", "사고개요", "(신고내용)"));
+        texts.addAll(NARRATIVE);
+        List<ReadLine> lines = new ArrayList<>(FormLines.police(texts.toArray(String[]::new)));
+        lines.set(0, new ReadLine(1, new Bbox(0.4, 0.02, 0.2, 0.02), "사건사고사실확인원"));
+        return lines;
+    }
+
+    // 줄 번호(fragment id)는 threeTransferPolice와 같다. 카카오뱅크 줄은 9번이다.
+    private static List<EvidenceFragment> threeTransferFragments() {
+        List<String> texts = new ArrayList<>(List.of("사건사고사실확인원", "접수번호 서울가나경찰서 2026-005678", "서울가나경찰서장", "사고개요", "(신고내용)"));
+        texts.addAll(NARRATIVE_MASKED);
+        List<EvidenceFragment> fragments = new ArrayList<>();
+        for (int i = 0; i < texts.size(); i++) {
+            fragments.add(new EvidenceFragment(i + 1, ClassifyService.DOCUMENT, null, null, texts.get(i)));
+        }
+        return fragments;
+    }
+
+    private static final String KAKAO_ANSWER = "{\"transfers\": [{\"account\": \"[받은계좌3]\", \"amount\": \"3,000,000원\", \"evidence\": ["
+            + ev(9, "카카오뱅크 [받은계좌3](예금주 [예금주3])로 3,000,000원") + "]}]}";
+
+    private static UploadPrecheckService.Checked check(FakeLlm llm, DocumentType type, List<ReadLine> lines,
+            List<EvidenceFragment> fragments, PrecheckAppInput app) {
+        return new UploadPrecheckService(new ClassifyService(llm), new TransferFindService(llm)).check(type, lines, fragments, LABELS, app);
+    }
+
+    @Test
+    void 고른_거래의_계좌가_글에_있는데_코드가_못_읽었으면_LLM이_찾아_검증된_이체를_담는다() {
+        FakeLlm llm = new FakeLlm(KAKAO_ANSWER);
+
+        var checked = check(llm, DocumentType.INCIDENT_CONFIRMATION, threeTransferPolice(), threeTransferFragments(), APP_THREE);
+
+        assertThat(llm.inputs).hasSize(1);
+        assertThat(checked.calls()).hasSize(1);
+        assertThat(checked.verdict().status()).isEqualTo(PrecheckStatus.PASSED);
+        assertThat(checked.verdict().transfers()).containsExactly(new FoundTransfer("카카오뱅크", "3333-27-9014462", 3_000_000L, 9));
+        // 칸으로는 코드가 읽은 둘 다음에 세 번째로 붙는다
+        var fields = ConfirmationFields.of(DocumentType.INCIDENT_CONFIRMATION, threeTransferPolice(), checked.verdict().transfers());
+        assertThat(fields).extracting(f -> f.key() + "=" + f.value()).contains("transfer2Account=620-308815-27507",
+                "transfer3Account=3333-27-9014462", "transfer3Amount=3000000");
+    }
+
+    @Test
+    void 신청서도_코드가_못_읽은_계좌가_글에_있으면_분류_호출과_합쳐_기록한다() {
+        List<ReadLine> lines = reliefOk(false);
+        lines.add(new ReadLine(1, new Bbox(0.1, 0.95, 0.5, 0.01), "메모 941802-00-275816"));
+        List<EvidenceFragment> fragments = List.of(new EvidenceFragment(1, ClassifyService.DOCUMENT, null, null,
+                "접수번호 서울가나경찰서 메모 [받은계좌1]로 6,700,000원 이체"));
+        FakeLlm llm = new FakeLlm(classifyAnswer(DocumentType.RELIEF_APPLICATION),
+                "{\"transfers\": [{\"account\": \"[받은계좌1]\", \"amount\": \"6,700,000원\", \"evidence\": ["
+                        + ev(1, "[받은계좌1]로 6,700,000원") + "]}]}");
+
+        var checked = check(llm, DocumentType.RELIEF_APPLICATION, lines, fragments, APP_THREE);
+
+        assertThat(checked.calls()).hasSize(2);
+        assertThat(checked.calls().get(0).promptVersion()).isEqualTo(ClassifyService.PROMPT_VERSION);
+        assertThat(checked.calls().get(1).promptVersion()).isEqualTo(TransferFindService.PROMPT_VERSION);
+        assertThat(checked.verdict().transfers()).containsExactly(new FoundTransfer("국민은행", "941802-00-275816", 6_700_000L, 1));
+    }
+
+    @Test
+    void 고른_거래의_계좌가_글에_없는_서류는_LLM을_부르지_않는다() {
+        // 쪽마다 따로 올린 신청서의 한 쪽: 이 쪽의 글에는 고른 거래 세 계좌가 없다
+        FakeLlm llm = new FakeLlm();
+
+        var checked = check(llm, DocumentType.RELIEF_APPLICATION, reliefOk(true), FRAGMENTS, APP_THREE);
+
+        assertThat(llm.inputs).isEmpty();
+        assertThat(checked.calls()).isEmpty();
+        assertThat(checked.verdict().transfers()).isEmpty();
+    }
+
+    @Test
+    void 코드가_고른_거래의_계좌를_모두_읽었으면_LLM을_부르지_않는다() {
+        FakeLlm llm = new FakeLlm();
+
+        var checked = check(llm, DocumentType.INCIDENT_CONFIRMATION, policeOk(), FRAGMENTS, APP);
+
+        assertThat(llm.inputs).isEmpty();
+        assertThat(checked.verdict().status()).isEqualTo(PrecheckStatus.PASSED);
+        assertThat(checked.verdict().transfers()).isEmpty();
+    }
+
+    @Test
+    void 고른_거래가_없으면_LLM을_부르지_않는다() {
+        FakeLlm llm = new FakeLlm();
+
+        var checked = check(llm, DocumentType.INCIDENT_CONFIRMATION, threeTransferPolice(), threeTransferFragments(), APP_WITHOUT_TRANSACTIONS);
+
+        assertThat(llm.inputs).isEmpty();
+        assertThat(checked.verdict().transfers()).isEmpty();
+    }
+
+    @Test
+    void 이체_찾기가_일시적으로_실패하면_큐가_다시_돌리도록_실패를_돌려준다() {
+        var checked = check(new FakeLlm(FakeLlm.TEMPORARY), DocumentType.INCIDENT_CONFIRMATION, threeTransferPolice(),
+                threeTransferFragments(), APP_THREE);
+
+        assertThat(checked.transientFailure()).isNotNull();
+        assertThat(checked.verdict().status()).isEqualTo(PrecheckStatus.UNAVAILABLE);
+        assertThat(checked.calls()).hasSize(1);
+    }
+
+    @Test
+    void 이체_찾기가_거절되면_찾은_이체_없이_통과한다() {
+        var checked = check(new FakeLlm(FakeLlm.REFUSE), DocumentType.INCIDENT_CONFIRMATION, threeTransferPolice(),
+                threeTransferFragments(), APP_THREE);
+
+        assertThat(checked.transientFailure()).isNull();
+        assertThat(checked.verdict().status()).isEqualTo(PrecheckStatus.PASSED);
+        assertThat(checked.verdict().transfers()).isEmpty();
+        assertThat(checked.calls()).hasSize(1);
     }
 
     // ---- 신분증 ----

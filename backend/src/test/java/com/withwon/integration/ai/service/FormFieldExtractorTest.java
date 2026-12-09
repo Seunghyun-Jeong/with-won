@@ -250,4 +250,11 @@ class FormFieldExtractorTest {
                 .filter(l -> !l.text().equals("김우리")).toList();
         assertThat(FormFieldExtractor.idCard(license).name()).isNull();
     }
+
+    @Test
+    void 서류_글에_적힌_계좌는_줄_가운데서_끊겨도_숫자만_남겨_찾는다() {
+        var lines = police("국민은행 941802-00-27", "5816(예금주 변상철)로 6,700,000원, 하나은행 620-308815-27507로", "접수 2026-005678");
+
+        assertThat(FormFieldExtractor.accountsIn(lines)).contains("94180200275816", "62030881527507");
+    }
 }

@@ -85,7 +85,7 @@ class UploadConfirmationServiceTest {
                 return after;
             }
             return new UploadPrecheckReport(true, false, List.of(new Item(FILE, VERSION, documentType, status, false, List.of(),
-                    List.of(), ConfirmationFields.of(DocumentType.valueOf(documentType), extractedChunks), null)));
+                    List.of(), ConfirmationFields.of(DocumentType.valueOf(documentType), extractedChunks, List.of()), null)));
         });
     }
 

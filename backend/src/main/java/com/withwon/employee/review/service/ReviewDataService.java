@@ -1,7 +1,6 @@
 package com.withwon.employee.review.service;
 
 import com.withwon.domain.ai.AiEvidenceRepository;
-import com.withwon.domain.evidence.DocumentType;
 import com.withwon.domain.evidence.EvidenceFile;
 import com.withwon.domain.evidence.EvidenceVersion;
 import com.withwon.domain.incident.EmployeeIncidentAccessService;
@@ -15,8 +14,8 @@ import com.withwon.integration.ai.dto.CustomerConfirmation;
 import com.withwon.integration.ai.service.AnalysisQueryService;
 import com.withwon.integration.ai.service.AnalysisQueryService.Classified;
 import com.withwon.integration.ai.service.AnalysisQueryService.DocChecked;
-import com.withwon.integration.ai.service.ConfirmationFields;
 import com.withwon.integration.ai.service.PersonalInfoMask;
+import com.withwon.integration.ai.service.UploadPrecheckQueryService;
 import com.withwon.integration.ai.service.UploadPrecheckService;
 import java.math.BigDecimal;
 import java.util.HashMap;
@@ -40,13 +39,15 @@ public class ReviewDataService {
     private final AiEvidenceRepository evidences;
     private final AnalysisQueryService queries;
     private final TransactionRepository transactions;
+    private final UploadPrecheckQueryService precheckQueries;
 
     public ReviewDataService(EmployeeIncidentAccessService access, AiEvidenceRepository evidences, AnalysisQueryService queries,
-                             TransactionRepository transactions) {
+                             TransactionRepository transactions, UploadPrecheckQueryService precheckQueries) {
         this.access = access;
         this.evidences = evidences;
         this.queries = queries;
         this.transactions = transactions;
+        this.precheckQueries = precheckQueries;
     }
 
     @Transactional(readOnly = true)
@@ -79,7 +80,7 @@ public class ReviewDataService {
      * 고객이 확인한 값에 서류 원본에서 읽은 값(ocrValue)을 붙인다. OCR 값은 저장하지 않고 extracted_chunks로 다시 계산한다.
      * 확인한 뒤 담당자가 종류를 확인 대상이 아닌 것으로 고쳤으면 계산할 칸이 없어 ocrValue는 null이다.
      */
-    private static ReviewDataResponse.CustomerConfirmation customerConfirmation(EvidenceVersion version) {
+    private ReviewDataResponse.CustomerConfirmation customerConfirmation(EvidenceVersion version) {
         CustomerConfirmation confirmation = CustomerConfirmation.fromJson(version.getCustomerConfirmation());
         if (confirmation == null) {
             return null;
@@ -87,7 +88,7 @@ public class ReviewDataService {
         String type = version.getEvidenceFile().getDocumentType();
         Map<String, String> ocr = new HashMap<>();
         if (UploadPrecheckService.isTarget(type)) {
-            ConfirmationFields.of(DocumentType.valueOf(type), version.getExtractedChunks()).forEach(f -> ocr.put(f.key(), f.value()));
+            precheckQueries.fieldsOf(version).forEach(f -> ocr.put(f.key(), f.value()));
         }
         return new ReviewDataResponse.CustomerConfirmation(confirmation.confirmedAt(), confirmation.fields().stream()
                 .map(f -> new ReviewDataResponse.ConfirmedField(f.key(), f.label(), PersonalInfoMask.mask(f.value()), f.edited(),

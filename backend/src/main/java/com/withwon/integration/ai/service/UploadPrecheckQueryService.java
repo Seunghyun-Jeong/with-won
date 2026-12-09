@@ -20,6 +20,7 @@ import com.withwon.domain.ai.PrecheckNotice;
 import com.withwon.domain.transaction.TransactionRepository;
 import com.withwon.integration.ai.dto.ConfirmationField;
 import com.withwon.integration.ai.dto.CustomerConfirmation;
+import com.withwon.integration.ai.dto.FoundTransfer;
 import com.withwon.integration.ai.dto.PrecheckAppInput;
 import com.withwon.integration.ai.dto.PrecheckAppInput.SelectedTransfer;
 import com.withwon.integration.ai.dto.PrecheckMessage;
@@ -103,7 +104,7 @@ public class UploadPrecheckQueryService {
             }
             CustomerConfirmation confirmation = CustomerConfirmation.fromJson(version.getCustomerConfirmation());
             DocumentType type = DocumentType.valueOf(version.getEvidenceFile().getDocumentType());
-            List<ConfirmationField> fields = ConfirmationFields.of(type, version.getExtractedChunks());
+            List<ConfirmationField> fields = fields(version, jobByKey.get(precheckKey(version)));
             if (verdict.status().canProceed() && COMPARED_WITH_TRANSACTIONS.contains(type)) {
                 comparedValues.computeIfAbsent(type, k -> new ArrayList<>()).add(valuesOf(fields, confirmation));
                 comparedAt.computeIfAbsent(type, k -> new ArrayList<>()).add(items.size());
@@ -128,6 +129,20 @@ public class UploadPrecheckQueryService {
                         .allMatch(type -> items.stream().anyMatch(item -> item.documentType().equals(type.name())))
                 && items.stream().allMatch(Item::canProceed);
         return new UploadPrecheckReport(consented, canProceed, items);
+    }
+
+    /**
+     * 서류 버전 하나의 확인 칸: OCR 줄 + 그 버전 PRECHECK 결과의 LLM 이체(ConfirmationFields). 담당자 화면(ReviewDataService)이 고객 확인 값과
+     * 비교할 OCR 값도 이것을 써서 고객 조회와 같은 칸을 본다. 확인 칸이 있는 서류 종류(UploadPrecheckService.isTarget)여야 한다.
+     */
+    public List<ConfirmationField> fieldsOf(EvidenceVersion version) {
+        return fields(version, jobs.findByRequestKey(precheckKey(version)).orElse(null));
+    }
+
+    private static List<ConfirmationField> fields(EvidenceVersion version, AiJob precheck) {
+        List<FoundTransfer> found = precheck != null && precheck.getStatus() == JobStatus.DONE && precheck.getResultData() != null
+                ? JSON.readValue(precheck.getResultData(), PrecheckVerdict.class).transfers() : List.of();
+        return ConfirmationFields.of(DocumentType.valueOf(version.getEvidenceFile().getDocumentType()), version.getExtractedChunks(), found);
     }
 
     /** 고객이 확인한 값이 있으면 그 값, 없으면 읽은 값. 칸 key 체계가 같다. */
