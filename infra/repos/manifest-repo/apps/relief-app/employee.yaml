@@ -50,6 +50,7 @@ spec:
             - name: http
               containerPort: 3000
           env:
+            # 법령 조회의 직원 세션 확인을 클러스터 안 게이트웨이로 (NAT·ALB 를 안 거침)
             - name: EMPLOYEE_SESSION_GATEWAY_ORIGIN
               value: http://relief-gateway-istio
             - name: EMPLOYEE_SESSION_GATEWAY_HOST
@@ -57,6 +58,7 @@ spec:
                 configMapKeyRef:
                   name: ingress-settings
                   key: work_hostname
+            # 국가법령정보 Open API OC — 45-platform app-secrets.tf, 없어도 파드는 뜸(조회만 503)
             - name: LAW_OPEN_API_OC
               valueFrom:
                 secretKeyRef:

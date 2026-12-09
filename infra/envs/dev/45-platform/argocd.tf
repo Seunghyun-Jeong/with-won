@@ -106,6 +106,7 @@ resource "helm_release" "argocd_apps" {
     helm_release.external_dns,
     kubernetes_secret_v1.relief_backend_db,
     kubernetes_secret_v1.relief_backend_api,
+    kubernetes_secret_v1.relief_employee_api,
     kubernetes_config_map_v1.relief_backend_env,
     kubernetes_config_map_v1.ingress_settings,
     # manifest-repo 의 Rollout·HTTPRoute 는 아래 CRD 가 먼저 있어야 동기화된다
