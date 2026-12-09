@@ -78,6 +78,7 @@ type EmployeeIncidentApiItem = {
   assignment: { assignedEmployeeId: number | null; assignedEmployeeName: string | null };
   analysisStatus: AnalysisStatus | null;
   submittedAt: string | null;
+  fraudType?: string | null;
   damageAmount: number | null;
   applications: { applicationType: string; status: string }[];
   customerMaskedName?: string | null;

@@ -1,6 +1,8 @@
 package com.withwon.employee.refund.service;
 
 import com.withwon.customer.incident.controller.IncidentVersionConflictException;
+import com.withwon.domain.account.Account;
+import com.withwon.domain.account.AccountRepository;
 import com.withwon.domain.application.Application;
 import com.withwon.domain.application.ApplicationRepository;
 import com.withwon.domain.assignment.StatusHistory;
@@ -10,10 +12,13 @@ import com.withwon.domain.incident.EmployeeIncidentAccessService;
 import com.withwon.domain.incident.Incident;
 import com.withwon.domain.refund.RefundResultRecord;
 import com.withwon.domain.refund.RefundResultRecordRepository;
+import com.withwon.domain.customer.Customer;
 import com.withwon.domain.review.ReviewStateConflictException;
+import com.withwon.domain.transaction.BankTransaction;
 import com.withwon.domain.transaction.OutgoingTransactionProjection;
 import com.withwon.domain.transaction.TransactionRepository;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
@@ -21,6 +26,7 @@ import java.util.function.Consumer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -42,8 +48,9 @@ class RefundProgressServiceTest {
     private final EntityManager em = mock(EntityManager.class);
     private final RefundResultRecordRepository refundResults = mock(RefundResultRecordRepository.class);
     private final TransactionRepository bankTransactions = mock(TransactionRepository.class);
+    private final AccountRepository accounts = mock(AccountRepository.class);
     private final RefundProgressService service = new RefundProgressService(access, applications, histories, transactions, em,
-            refundResults, bankTransactions);
+            refundResults, bankTransactions, accounts);
     private final Incident incident = mock(Incident.class);
 
     @BeforeEach
@@ -177,5 +184,92 @@ class RefundProgressServiceTest {
         when(tx.getCounterpartyAccount()).thenReturn(account);
         when(tx.getAmount()).thenReturn(BigDecimal.valueOf(amount));
         return tx;
+    }
+
+    private Application dueForBranchPayment(long refundTotalFirst, long refundTotalSecond) {
+        Application notified = new Application(incident, "REFUND", "REFUND_CONFIRMED");
+        ReflectionTestUtils.setField(notified, "id", 2L);
+        when(applications.findRefundsDueForBranchPayment(5)).thenReturn(List.of(2L));
+        when(applications.findById(2L)).thenReturn(Optional.of(notified));
+        RefundResultRecord first = mock(RefundResultRecord.class);
+        when(first.getRefundAmount()).thenReturn(BigDecimal.valueOf(refundTotalFirst));
+        RefundResultRecord second = mock(RefundResultRecord.class);
+        when(second.getRefundAmount()).thenReturn(BigDecimal.valueOf(refundTotalSecond));
+        when(refundResults.findAllByIncident_IdOrderByVersionNoDesc(10L)).thenReturn(List.of(first, second));
+        Customer customer = mock(Customer.class);
+        when(customer.getId()).thenReturn(5L);
+        when(incident.getCustomer()).thenReturn(customer);
+        return notified;
+    }
+
+    private Account payoutAccount(boolean active) {
+        Account account = mock(Account.class);
+        when(account.isActive()).thenReturn(active);
+        when(accounts.findFirstByCustomer_IdAndActiveTrueOrderByIdAsc(5L)).thenReturn(Optional.of(account));
+        return account;
+    }
+
+    @Test
+    void 영업점_지급_결과를_받으면_계좌별_환급액_합계를_고객_계좌에_입금한다() {
+        Application notified = dueForBranchPayment(3_000, 1_500);
+        Account account = payoutAccount(true);
+
+        service.advanceDue(5);
+
+        assertEquals("BRANCH_PAID", notified.getStatus());
+        verify(em).refresh(account, LockModeType.PESSIMISTIC_WRITE);
+        ArgumentCaptor<BankTransaction> saved = ArgumentCaptor.forClass(BankTransaction.class);
+        verify(bankTransactions).save(saved.capture());
+        assertEquals(0, BigDecimal.valueOf(4_500).compareTo(saved.getValue().getAmount()));
+        assertEquals(BankTransaction.TYPE_REFUND_PAYOUT, saved.getValue().getTransactionType());
+        assertEquals(2L, saved.getValue().getApplicationId());
+        verify(account).credit(BigDecimal.valueOf(4_500));
+    }
+
+    @Test
+    void 이미_환급_입금이_있으면_다시_입금하지_않고_지급_결과만_받는다() {
+        Application notified = dueForBranchPayment(3_000, 1_500);
+        Account account = payoutAccount(true);
+        when(bankTransactions.existsByApplicationId(2L)).thenReturn(true);
+
+        service.advanceDue(5);
+
+        assertEquals("BRANCH_PAID", notified.getStatus());
+        verify(bankTransactions, never()).save(any());
+        verify(account, never()).credit(any());
+    }
+
+    @Test
+    void 환급액_합계가_0원이면_입금하지_않고_지급_결과만_받는다() {
+        Application notified = dueForBranchPayment(0, 0);
+        Account account = payoutAccount(true);
+
+        service.advanceDue(5);
+
+        assertEquals("BRANCH_PAID", notified.getStatus());
+        verify(bankTransactions, never()).save(any());
+        verify(account, never()).credit(any());
+    }
+
+    @Test
+    void 입금_계좌가_비활성이면_입금하지_않고_지급_결과도_받지_않는다() {
+        Application notified = dueForBranchPayment(3_000, 1_500);
+        Account account = payoutAccount(false);
+
+        service.advanceDue(5);
+
+        assertEquals("REFUND_CONFIRMED", notified.getStatus());
+        verify(bankTransactions, never()).save(any());
+        verify(account, never()).credit(any());
+    }
+
+    @Test
+    void 입금_가능한_활성_계좌가_없으면_지급_결과를_받지_않는다() {
+        Application notified = dueForBranchPayment(3_000, 1_500);
+
+        service.advanceDue(5);
+
+        assertEquals("REFUND_CONFIRMED", notified.getStatus());
+        verify(bankTransactions, never()).save(any());
     }
 }

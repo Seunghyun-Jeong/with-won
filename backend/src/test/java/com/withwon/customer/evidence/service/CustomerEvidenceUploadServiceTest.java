@@ -11,6 +11,7 @@ import com.withwon.domain.incident.IncidentRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.multipart.MultipartFile;
@@ -238,5 +239,47 @@ class CustomerEvidenceUploadServiceTest {
         assertThrows(IllegalArgumentException.class,
                 () -> service.uploadBatch(7L, 11L, "CALL_RECORDING", false, false, files));
         verify(evidenceStorage, never()).store(any(), any());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "photo.gif, image/gif",
+            "photo.gif, application/octet-stream",
+            "photo.webp, image/webp",
+            "run.exe, application/octet-stream",
+            "noext, application/octet-stream",
+            "sheet.xlsx, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"})
+    void rejectsFilesTheCustomerAppDoesNotAccept(String name, String contentType) {
+        Incident incident = mock(Incident.class);
+        when(incident.isDraft()).thenReturn(true);
+        when(incidentRepository.findByIdAndCustomer_Id(11L, 7L)).thenReturn(Optional.of(incident));
+        var file = new MockMultipartFile("file", name, contentType, new byte[]{1});
+
+        assertThrows(IllegalArgumentException.class,
+                () -> service.upload(7L, 11L, "EVIDENCE", false, false, file));
+        verify(evidenceStorage, never()).store(any(), any());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "note.hwp, application/octet-stream",
+            "note.hwpx, application/octet-stream",
+            "voice.m4a, audio/x-m4a",
+            "voice.m4a, audio/mp4",
+            "SCAN.PDF, application/pdf",
+            "photo.JPG, image/jpeg"})
+    void acceptsFilesTheCustomerAppAccepts(String name, String contentType) {
+        Incident incident = mock(Incident.class);
+        when(incident.isDraft()).thenReturn(true);
+        when(incident.getId()).thenReturn(11L);
+        when(incidentRepository.findByIdAndCustomer_Id(11L, 7L)).thenReturn(Optional.of(incident));
+        when(evidenceStorage.store(any(), any())).thenReturn(new EvidenceStorage.StoredEvidence("evidence-key", "hash", 1L));
+        when(evidenceFileRepository.save(any(EvidenceFile.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(evidenceVersionRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        var file = new MockMultipartFile("file", name, contentType, new byte[]{1});
+
+        service.upload(7L, 11L, "EVIDENCE", false, false, file);
+
+        verify(evidenceStorage).store(11L, file);
     }
 }

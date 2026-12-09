@@ -16,6 +16,9 @@ public interface EvidenceStorage {
      */
     StoredEvidence store(Long incidentId, MultipartFile file);
 
+    /** 서버가 만든 파일(마스킹 사본)을 저장하고 저장 키를 돌려준다. 키 규칙과 폴더는 store와 같다. */
+    String storeBytes(Long incidentId, byte[] content, String contentType);
+
     /** 저장 키 규칙의 단일 출처. S3와 로컬 구현이 같이 쓴다. */
     static String newStorageKey(Long incidentId) {
         Objects.requireNonNull(incidentId, "incidentId must not be null.");

@@ -1,0 +1,75 @@
+/*
+ * 자율배상 배상액 산정 카드 맨 아래의 유사 사례 참고 칸.
+ * 페이지 글자 체계(페이지 제목 32px, 카드 제목 19px, 카드 안 소제목 17px, 금액 줄 15px, 산정 배상액 34px)에 맞춰
+ * 블록 제목은 카드 제목과 같은 19px, 사례 목록 소제목은 카드 안 소제목과 같은 17px로 둔다.
+ * 그 아래는 핵심 숫자 24px → 사건번호 16px → 설명 14px → 보조 13px 순이다.
+ */
+/* 심사 입력·계산과 다른 "참고 자료"라는 걸 보이게, AI 분석 종합의 "AI 핵심 요약" 블록(.summaryPanel)과 같은 색으로 칸을 감싼다. */
+.panel {
+  display: grid;
+  gap: 16px;
+  /* 상단 고정 헤더에 가리지 않게 앵커로 내려올 때 위쪽 여유를 둔다. */
+  scroll-margin-top: 110px;
+  margin-top: 20px;
+  padding: 22px 24px 24px;
+  border: 1px solid #ded9f3;
+  border-radius: 14px;
+  background: #f9f8ff;
+}
+
+.head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+/* "자율배상 배상액 산정" 같은 카드 제목(.cardHead h2, 19px)과 같은 단계 */
+.head h3 { display: flex; align-items: center; gap: 8px; font-size: 19px; font-weight: 700; color: #1f2937; line-height: 1.35; }
+.head h3 .aiLabel { margin-top: 0; font-size: 12px; padding: 2px 8px; }
+/* 제목 옆 "참고용" 표시: 심사에 바로 반영되는 값이 아니라는 걸 글자로도 알린다. */
+.refLabel { padding: 2px 8px; border: 1px solid #d9d1f5; border-radius: 999px; background: white; color: #5b3fc4; font-size: 12px; font-weight: 700; line-height: 1.6; }
+.head p { margin-top: 6px; color: #4b5563; font-size: 14px; line-height: 1.6; }
+
+.more { flex: none; color: #0067ac; font-size: 14px; font-weight: 700; }
+.more:hover { text-decoration: underline; }
+
+.empty { color: #6b7280; font-size: 14px; }
+
+/* 사례 목록: 배상비율을 참고할 과거 사례라는 걸 소제목으로 알린다. */
+.listHead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-top: 4px; }
+/* "자율배상 적용 제외 항목" 같은 카드 안 소제목(.sectionTitle, 17px)과 같은 단계 */
+.listHead h4 { font-size: 17px; font-weight: 700; color: #1f2937; }
+.listHead span { color: #6b7280; font-size: 13px; }
+
+.list { display: grid; margin: 0; padding: 0; list-style: none; }
+.list li { display: grid; gap: 8px; padding: 16px 0; border-top: 1px solid #e9eef4; }
+.list li:first-child { border-top: 0; padding-top: 4px; }
+.list li:last-child { padding-bottom: 0; }
+
+.main { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.main strong { font-size: 16px; font-weight: 700; color: #111827; }
+/* 사건번호 링크: 사건번호 글자 크기 그대로, 누를 수 있다는 걸 밑줄·화살표로 알린다. */
+.caseLink { display: inline-flex; align-items: center; gap: 3px; font-size: 16px; font-weight: 700; color: #111827; text-decoration: underline; text-decoration-color: #c3cad5; text-underline-offset: 4px; }
+.caseLink span { color: #0067ac; font-size: 13px; }
+.caseLink:hover { color: #0067ac; text-decoration-color: currentColor; }
+/* 적용 버튼은 줄 끝으로 민다. */
+.main button { margin-left: auto; }
+
+.score { color: #6b7280; font-size: 13px; }
+
+.reason { display: flex; gap: 8px; color: #374151; font-size: 14px; line-height: 1.65; }
+
+/* AI 설명임을 글자 대신 작은 표시로 알린다. */
+.aiLabel {
+  flex: none;
+  height: fit-content;
+  margin-top: 2px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #f1eefc;
+  color: #5b3fc4;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.6;
+}

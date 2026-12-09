@@ -32,7 +32,7 @@ public class EmployeeEvidenceController {
         this.accessService = accessService;
     }
 
-    // EMP-12. Range 헤더가 없으면 전체를 200으로, 있으면 요청받은 구간만 206으로 돌려준다
+    // EMP-12. 기본은 마스킹 사본이고 original=true일 때만 원본을 열며 그때는 VIEW_ORIGINAL로 기록한다. Range 헤더가 없으면 전체를 200으로, 있으면 요청받은 구간만 206으로 돌려준다
     // (PDF/음성 플레이어가 구간을 지정해서 이어서 읽거나 재생할 수 있게).
     @GetMapping("/{evidenceFileId}/content")
     @PreAuthorize("hasRole('EMPLOYEE')")
@@ -41,15 +41,16 @@ public class EmployeeEvidenceController {
             @PathVariable Long incidentId,
             @PathVariable Long evidenceFileId,
             @RequestParam(required = false) Long evidenceVersionId,
+            @RequestParam(defaultValue = "false") boolean original,
             @RequestHeader HttpHeaders headers) {
         AuthSessionService.SessionPrincipal principal =
                 (AuthSessionService.SessionPrincipal) authentication.getPrincipal();
-        var downloaded = accessService.load(principal.userId(), incidentId, evidenceFileId, evidenceVersionId);
+        var downloaded = accessService.load(principal.userId(), incidentId, evidenceFileId, evidenceVersionId, original);
         Resource resource = downloaded.resource();
-        MediaType mediaType = MediaType.parseMediaType(downloaded.version().getMimeType());
-        long contentLength = downloaded.version().getSizeBytes();
+        MediaType mediaType = MediaType.parseMediaType(downloaded.mimeType());
+        long contentLength = downloaded.sizeBytes();
         ContentDisposition disposition = ContentDisposition.inline()
-                .filename(downloaded.version().getOriginalName(), StandardCharsets.UTF_8)
+                .filename(downloaded.fileName(), StandardCharsets.UTF_8)
                 .build();
 
         List<HttpRange> ranges = headers.getRange();

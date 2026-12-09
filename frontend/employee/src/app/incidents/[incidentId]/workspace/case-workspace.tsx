@@ -106,6 +106,7 @@ export function CaseWorkspace({ incidentId }: { incidentId: string }) {
   const section = parseCaseSection(useSearchParams().get("section"));
   const { summary, error, reload: reloadSummary } = useCaseSummary(incidentId);
   const assigned = summary?.permissions.assignedToMe ?? false;
+  const maskedAccounts = summary?.customerProfile?.maskedDebitAccounts ?? [];
   const { result, error: analysisError, reload: reloadAnalysis } = useAnalysisData(incidentId, assigned);
   const [supplementOpen, setSupplementOpen] = useState(false);
 
@@ -119,7 +120,13 @@ export function CaseWorkspace({ incidentId }: { incidentId: string }) {
     {error && <p role="alert" className={css.message} data-tone="error">{error}</p>}
     {summary && <section className={`${css.caseCard} ${css.caseCardCompact}`} aria-label="사건 정보">
       <div className={css.caseCell}><p>사건번호</p><strong>{summary.incident.incidentNumber}</strong></div>
-      <div className={css.caseCell}><p>고객</p><strong>{summary.customerProfile ? `${summary.customerProfile.name} 고객 피해 사건` : "—"}</strong></div>
+      <div className={css.caseCell}><p>고객</p><strong>{summary.customerProfile?.name ?? "—"}</strong></div>
+      <div className={css.caseCell}>
+        <p>계좌</p>
+        <strong className={css.caseAccounts}>
+          {maskedAccounts.length ? maskedAccounts.map((account) => <span key={account}>{account}</span>) : "—"}
+        </strong>
+      </div>
       <div className={css.caseCell}><p>신청 절차</p><strong>{assigned ? procedureOf(summary) : "—"}</strong></div>
       <div className={css.caseCell}><p>담당자</p><strong>
         {summary.assignment?.assignedEmployeeName ?? (assigned ? "나" : "미배정")}

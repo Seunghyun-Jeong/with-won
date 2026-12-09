@@ -12,6 +12,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -173,6 +174,26 @@ public interface IncidentRepository extends JpaRepository<Incident, Long> {
             @Param("incidentId") Long incidentId,
             @Param("employee") Employee employee,
             @Param("assignedAt") LocalDateTime assignedAt);
+
+    // 진행 현황 실시간 신호용. 사건과 그 신청의 @Version은 어떤 수정이든 오르기만 하므로 합과 개수가 바뀌면 화면에 보일 값이 바뀐 것이다.
+    @Query(value = """
+            SELECT i.id AS incidentId, i.version AS incidentVersion,
+                   COALESCE(SUM(a.version), 0) AS applicationVersionSum, COUNT(a.id) AS applicationCount
+            FROM incidents i LEFT JOIN applications a ON a.incident_id = i.id
+            WHERE i.id IN (:incidentIds)
+            GROUP BY i.id, i.version
+            """, nativeQuery = true)
+    List<ProgressVersions> findProgressVersions(@Param("incidentIds") Collection<Long> incidentIds);
+
+    interface ProgressVersions {
+        Long getIncidentId();
+
+        Long getIncidentVersion();
+
+        Long getApplicationVersionSum();
+
+        Long getApplicationCount();
+    }
 
     // countGroupedByStatus() 결과용 projection.
     interface StatusCount {

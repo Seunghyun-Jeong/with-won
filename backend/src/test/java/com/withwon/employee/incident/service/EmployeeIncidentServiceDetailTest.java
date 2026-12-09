@@ -127,10 +127,30 @@ class EmployeeIncidentServiceDetailTest {
     }
 
     @Test
+    void 담당자에게_신고한_출금_계좌의_끝_네_자리만_보여준다() {
+        when(assignee.getId()).thenReturn(ME);
+        var first = tx("1000");
+        var duplicate = tx("2000");
+        var second = tx("3000");
+        var tooShort = tx("4000");
+        var missing = tx("5000");
+        when(first.getCustomerAccountNumber()).thenReturn("111-222-1234");
+        when(duplicate.getCustomerAccountNumber()).thenReturn("1112221234");
+        when(second.getCustomerAccountNumber()).thenReturn("888-999-5678");
+        when(tooShort.getCustomerAccountNumber()).thenReturn("4321");
+        when(first.getCounterpartyAccount()).thenReturn("777-000-9999");
+        when(transactions.findSelectedOutgoing(INCIDENT_ID)).thenReturn(List.of(first, duplicate, second, tooShort, missing));
+
+        assertThat(detail().customerProfile().maskedDebitAccounts()).containsExactly("•••-•••-1234", "•••-•••-5678");
+    }
+
+    @Test
     void 담당자가_아니면_피해액은_null이고_거래를_조회하지_않는다() {
         when(assignee.getId()).thenReturn(ME + 1);
 
-        assertThat(detail().damageSummary()).isNull();
+        var response = detail();
+        assertThat(response.damageSummary()).isNull();
+        assertThat(response.customerProfile()).isNull();
 
         verify(transactions, never()).findSelectedOutgoing(any());
         verify(transactions, never()).findConfirmed(any());

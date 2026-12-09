@@ -74,6 +74,24 @@ class S3EvidenceStorageTest {
     }
 
     @Test
+    void 바이트를_저장하면_같은_키_규칙과_content_type으로_올린다() throws Exception {
+        ArgumentCaptor<PutObjectRequest> request = ArgumentCaptor.forClass(PutObjectRequest.class);
+        byte[][] uploaded = new byte[1][];
+        when(s3.putObject(request.capture(), any(RequestBody.class))).thenAnswer(invocation -> {
+            RequestBody requestBody = invocation.getArgument(1);
+            uploaded[0] = requestBody.contentStreamProvider().newStream().readAllBytes();
+            return null;
+        });
+
+        String key = storage.storeBytes(34L, BODY, "image/png");
+
+        assertTrue(key.matches("incidents/34/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"));
+        assertEquals(key, request.getValue().key());
+        assertEquals("image/png", request.getValue().contentType());
+        assertArrayEquals(BODY, uploaded[0]);
+    }
+
+    @Test
     void 사건_id가_없으면_올리지_않고_예외를_던진다() {
         var file = new MockMultipartFile("file", "a.pdf", "application/pdf", BODY);
 

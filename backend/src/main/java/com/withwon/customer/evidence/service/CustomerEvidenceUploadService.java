@@ -32,35 +32,26 @@ public class CustomerEvidenceUploadService {
     private static final Set<String> ADDITIONAL_DOCUMENT_TYPES = Set.of(
             DocumentType.EVIDENCE.name(), DocumentType.TRANSFER_HISTORY.name(), DocumentType.PHOTO.name(),
             DocumentType.CALL_RECORDING.name(), DocumentType.TRANSCRIPT.name());
+    // 고객 앱 파일 선택 칸 accept와 같게 둔다(gif 등은 READ와 마스킹 사본 대상이 아니라 받지 않음).
+    private static final Set<String> ALLOWED_EXTENSIONS = Set.of(
+            "jpg", "jpeg", "png", "pdf", "mp3", "wav", "m4a", "txt", "doc", "docx", "hwp", "hwpx");
+    // hwp, hwpx는 브라우저가 형식을 모르면 octet-stream으로 보내서 허용한다. 확장자 검사가 함께 막는다.
     private static final Set<String> ALLOWED_CONTENT_TYPES = Set.of(
             "application/pdf",
             "image/jpeg",
-            "image/gif",
             "image/png",
-            "image/webp",
-            "image/bmp",
-            "image/tiff",
             "audio/mpeg",
-            "audio/mp4",
             "audio/wav",
             "audio/x-wav",
-            "audio/ogg",
-            "audio/webm",
+            "audio/mp4",
+            "audio/x-m4a",
             "text/plain",
-            "text/csv",
-            "application/rtf",
             "application/msword",
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            "application/vnd.ms-excel",
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            "application/vnd.ms-powerpoint",
-            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
             "application/x-hwp",
             "application/haansofthwp",
+            "application/hwp+zip",
             "application/octet-stream");
-
-    private static final Set<String> BLOCKED_EXTENSIONS = Set.of(
-            "exe", "dll", "com", "bat", "cmd", "ps1", "sh", "msi", "scr", "jar", "class", "js", "vbs");
 
     private final IncidentRepository incidentRepository;
     private final EvidenceFileRepository evidenceFileRepository;
@@ -182,8 +173,8 @@ public class CustomerEvidenceUploadService {
         }
         String originalName = file.getOriginalFilename();
         String extension = extensionOf(originalName);
-        if (BLOCKED_EXTENSIONS.contains(extension)) {
-            throw new IllegalArgumentException("Executable files are not supported.");
+        if (!ALLOWED_EXTENSIONS.contains(extension)) {
+            throw new IllegalArgumentException("This file type is not supported.");
         }
         if (file.getContentType() == null
                 || !ALLOWED_CONTENT_TYPES.contains(file.getContentType().toLowerCase(Locale.ROOT))) {

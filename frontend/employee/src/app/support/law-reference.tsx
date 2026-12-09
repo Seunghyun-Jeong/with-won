@@ -26,9 +26,17 @@ async function lookup<T>(parameters: URLSearchParams, signal: AbortSignal): Prom
   const headers = new Headers();
   const authorization = employeeAuthorization();
   if (authorization) headers.set("Authorization", authorization);
-  const response = await fetch("/api/legal-reference?" + parameters, { headers, signal });
-  const data = await response.json();
-  if (!response.ok) throw new Error(messages[data.error] ?? messages.unavailable);
+  const response = await fetch("/support/legal-reference?" + parameters, { headers, signal })
+    .catch(() => { throw new Error(messages.unavailable); });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    const code = typeof data?.error === "string" ? data.error : response.status === 401 ? "login" : "unavailable";
+    throw new Error(Object.hasOwn(messages, code) ? messages[code] : messages.unavailable);
+  }
+  const valid = parameters.has("id")
+    ? typeof data?.title === "string" && Array.isArray(data.sections)
+    : typeof data?.total === "number" && Array.isArray(data.results);
+  if (!valid) throw new Error(messages.unavailable);
   return data;
 }
 

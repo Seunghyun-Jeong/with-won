@@ -1,0 +1,148 @@
+.page {
+  flex: 1;
+  display: grid;
+  min-width: 0;
+  min-height: calc(100dvh - var(--employee-header-height, 0px));
+  place-items: center;
+  container-type: inline-size;
+  padding: clamp(24px, 6vw, 80px);
+  background: var(--surface);
+}
+
+.content {
+  display: grid;
+  grid-template-columns: 1fr minmax(0, 1fr);
+  grid-template-areas: "brand runner" "message runner";
+  align-items: center;
+  width: min(100%, 1100px);
+}
+
+.brand {
+  grid-area: brand;
+  align-self: end;
+  margin-bottom: 22px;
+  color: #0866c5;
+  font-size: clamp(26px, 3vw, 36px);
+  font-weight: 700;
+}
+
+.message {
+  grid-area: message;
+  align-self: start;
+}
+
+.message h1 {
+  font-size: clamp(32px, 4vw, 52px);
+  line-height: 1.2;
+  word-break: keep-all;
+}
+
+.message p {
+  margin-top: 18px;
+  color: var(--muted);
+  font-size: clamp(16px, 1.8vw, 21px);
+  line-height: 1.55;
+  word-break: keep-all;
+}
+
+.login {
+  display: inline-flex;
+  min-height: 52px;
+  align-items: center;
+  justify-content: center;
+  margin-top: 30px;
+  padding: 12px 26px;
+  border-radius: 10px;
+  background: #0866c5;
+  color: white;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.login:hover {
+  background: #0756a6;
+}
+
+.runner {
+  grid-area: runner;
+  display: grid;
+  justify-items: center;
+}
+
+.stage {
+  display: grid;
+  width: 100%;
+  overflow: hidden;
+}
+
+.track {
+  display: grid;
+  justify-items: center;
+  animation: run-across 4s ease-in-out infinite;
+}
+
+.sprite {
+  width: min(66%, 350px);
+  aspect-ratio: 1;
+  background: url("/figma/not-found-wibi.png") 0 0 / 200% 200% no-repeat;
+  animation: run-frames 640ms steps(1, end) infinite, face-direction 4s steps(1, end) infinite;
+}
+
+.shadow {
+  width: min(42%, 210px);
+  height: 12px;
+  margin-top: -5%;
+  border-radius: 50%;
+  background: #eaf2f8;
+}
+
+.motionToggle {
+  margin-top: 16px;
+  padding: 6px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.runner[data-running="false"] .track,
+.runner[data-running="false"] .sprite {
+  animation-play-state: paused;
+}
+
+@keyframes run-across {
+  0%, 100% { transform: translateX(-15%); }
+  50% { transform: translateX(15%); }
+}
+
+@keyframes face-direction {
+  0%, 100% { transform: scaleX(1); }
+  50% { transform: scaleX(-1); }
+}
+
+@keyframes run-frames {
+  0% { background-position: 0 0; }
+  25% { background-position: 100% 0; }
+  50% { background-position: 0 100%; }
+  75% { background-position: 100% 100%; }
+}
+
+@container (max-width: 640px) {
+  .content {
+    grid-template-columns: 1fr;
+    grid-template-areas: "brand" "runner" "message";
+    max-width: 400px;
+    text-align: center;
+  }
+
+  .brand { margin-bottom: 8px; }
+  .message { margin-top: 22px; }
+  .login { width: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .track, .sprite { animation: none; }
+  .motionToggle { display: none; }
+}

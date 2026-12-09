@@ -2,7 +2,10 @@ package com.withwon.employee.evidence.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -10,6 +13,7 @@ import com.withwon.domain.evidence.EvidenceFile;
 import com.withwon.domain.evidence.EvidenceVersion;
 import com.withwon.domain.incident.IncidentNotAssignedException;
 import com.withwon.employee.evidence.controller.EvidenceNotFoundException;
+import com.withwon.domain.evidence.MaskedCopyNotReadyException;
 import com.withwon.integration.ai.dto.Bbox;
 import com.withwon.integration.ai.service.EvidenceLineService;
 import java.awt.image.BufferedImage;
@@ -41,6 +45,7 @@ class EmployeeEvidenceLineServiceTest {
         var version = mock(EvidenceVersion.class);
         when(version.getEvidenceFile()).thenReturn(file);
         when(version.getMimeType()).thenReturn(mime);
+        when(version.getMaskedMimeType()).thenReturn(mime);
         when(version.getExtractedChunks()).thenReturn(extracted);
         when(access.findVersion(7L, 1L, 5L)).thenReturn(version);
         return version;
@@ -52,7 +57,7 @@ class EmployeeEvidenceLineServiceTest {
                 doc.addPage(new PDPage(PDRectangle.A4));
             }
             doc.save(out);
-            when(access.open(version)).thenReturn(new ByteArrayResource(out.toByteArray()));
+            when(access.openMaskedCopy(version)).thenReturn(new ByteArrayResource(out.toByteArray()));
         }
     }
 
@@ -95,6 +100,15 @@ class EmployeeEvidenceLineServiceTest {
         BufferedImage image = ImageIO.read(new ByteArrayInputStream(png));
         // A4 비율(가로:세로 = 1:1.414)
         assertThat((double) image.getHeight() / image.getWidth()).isBetween(1.40, 1.43);
+    }
+
+    @Test
+    void 마스킹_사본이_없으면_원본으로_그리지_않고_409() {
+        var version = version("application/pdf", null);
+        when(access.openMaskedCopy(version)).thenThrow(new MaskedCopyNotReadyException(MaskedCopyNotReadyException.Reason.READING));
+
+        assertThatThrownBy(() -> service.pagePng(7L, 1L, 5L, 1)).isInstanceOf(MaskedCopyNotReadyException.class);
+        verify(access, never()).open(any());
     }
 
     @Test

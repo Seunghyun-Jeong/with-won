@@ -20,6 +20,8 @@
 /* 사건 헤더 카드 */
 .caseCard {
   display: flex;
+  flex-wrap: wrap;
+  row-gap: 12px;
   align-items: center;
   background: white;
   border: 1px solid #dfe5ee;
@@ -70,6 +72,8 @@
 .caseCardCompact .caseCell p { margin-bottom: 3px; }
 .caseCardCompact .caseCell:first-child strong { font-size: 21px; }
 .caseCardCompact .caseCell strong { font-size: 15px; }
+.caseAccounts { flex-wrap: wrap; }
+.caseAccounts span { white-space: nowrap; }
 
 /* 제목 줄 */
 .titleRow {

@@ -182,6 +182,12 @@
   font-weight: 700;
 }
 
+.incidentNumber {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .right {
   text-align: right !important;
 }
@@ -213,6 +219,7 @@
 .badge[data-tone="amber"] { background: #fff6e0; color: #a5650a; border-color: #f6dfa8; }
 .badge[data-tone="red"] { background: #fdecec; color: #c62828; border-color: #f6c9c9; }
 .badge[data-tone="gray"] { background: #f2f4f7; color: #5b6472; border-color: #e1e5eb; }
+.badge[data-tone="blue"] { background: #edf4fc; color: #1d537c; border-color: #d5e6f6; }
 
 .privacy {
   flex-shrink: 0;

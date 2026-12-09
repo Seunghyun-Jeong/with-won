@@ -15,6 +15,9 @@ public interface TransactionRepository extends JpaRepository<BankTransaction, Lo
     // EMP-36: 모의 입금이 이미 된 결정은 역분개 정책이 정해지기 전까지 정정을 막는다.
     boolean existsByDecisionId(Long decisionId);
 
+    // 환급 입금은 환급 신청 하나에 한 번만 한다.
+    boolean existsByApplicationId(Long applicationId);
+
     // 다른 사건이 잡은 거래(selectable 조건)의 정의는 직원 확정 화면의 {@link #findReviewCandidates}와 같아 한쪽을 고치면 다른 쪽도 고쳐야 한다.
     @Query(value = """
             SELECT t.id AS transactionId,
@@ -118,9 +121,12 @@ public interface TransactionRepository extends JpaRepository<BankTransaction, Lo
                    t.amount AS amount,
                    t.occurred_at AS occurredAt,
                    t.counterparty_bank AS counterpartyBank,
-                   t.counterparty_account AS counterpartyAccount
+                   t.counterparty_account AS counterpartyAccount,
+                   a.account_number AS customerAccountNumber
             FROM incident_transactions it
+            JOIN incidents i ON i.id = it.incident_id
             JOIN transactions t ON t.id = it.transaction_id
+            LEFT JOIN accounts a ON a.id = t.account_id AND a.customer_id = i.customer_id
             WHERE it.incident_id = :incidentId
               AND it.review_status <> 'REJECTED'
               AND t.direction = 'OUT'

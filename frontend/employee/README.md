@@ -1,47 +1,43 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# 직원 심사 웹 (Next.js)
 
-## Getting Started
+은행 담당 직원이 사건을 배정받아 증빙, AI 분석 결과, 거래를 검토하고 환급과 자율배상을 결정하는 화면입니다. 전체 소개는 저장소 루트 [README](../../README.md)에 있습니다.
 
-First, run the development server:
+## 실행
+
+Node.js 22 기준입니다.
 
 ```bash
+npm ci
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+접속: http://localhost:3000
 
 ## 직원 API 연동
 
-직원 앱의 `.env.local`에 API 사용 설정과 실행 중인 백엔드 주소를 지정한 뒤 개발 서버를 재시작합니다. 아래 주소는 로컬 백엔드 예시입니다.
+`.env.local`에 아래 값을 넣고 개발 서버를 다시 띄웁니다. 아래 주소는 로컬 백엔드 예시입니다.
 
 ```dotenv
 NEXT_PUBLIC_EMPLOYEE_API_ENABLED=true
 EMPLOYEE_API_ORIGIN=http://localhost:8080
+# 법령·판례 검색에 쓰는 국가법령정보 Open API 인증값(OC). 없으면 검색만 503으로 막힘
+LAW_OPEN_API_OC=
 ```
+
+- `/api/v1/*` 요청은 `next.config.ts`의 rewrites가 `EMPLOYEE_API_ORIGIN`으로 넘깁니다.
+- `NEXT_PUBLIC_EMPLOYEE_API_ENABLED`가 `true`가 아니면 백엔드 없이 시연용 데모 데이터(사건 125)로 뜹니다.
 
 직원 계정으로 로그인하면 사건 목록과 요약 건수가 직원 API에서 조회됩니다.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## 운영 법령·판례 검색
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+검색은 직원 웹의 `/support/legal-reference`에서 처리합니다. 직원 세션은 클러스터 내부 게이트웨이를 통해 확인합니다.
+`infra/scripts/backend-keys.sh`에서 `LAW_OPEN_API_OC`를 입력하고 플랫폼 설정을 반영한 후,
+배포용 manifest-repo의 직원 Deployment에 `employee.yaml`의 환경변수 설정을 적용합니다.
 
-## Learn More
+## 그 밖의 명령
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+npm run build
+npm run lint
+```

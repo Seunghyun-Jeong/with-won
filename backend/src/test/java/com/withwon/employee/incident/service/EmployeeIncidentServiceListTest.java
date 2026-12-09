@@ -17,6 +17,7 @@ import com.withwon.domain.application.ApplicationRepository;
 import com.withwon.domain.audit.AuditLogRepository;
 import com.withwon.domain.employee.Employee;
 import com.withwon.domain.employee.EmployeeRepository;
+import com.withwon.domain.incident.FraudType;
 import com.withwon.domain.incident.Incident;
 import com.withwon.domain.incident.IncidentRepository;
 import com.withwon.domain.refund.RefundResultRecordRepository;
@@ -92,7 +93,7 @@ class EmployeeIncidentServiceListTest {
     }
 
     @Test
-    void 사건이_여럿이어도_세_조회를_한_번씩만_부르고_해당_사건에_매핑한다() {
+    void 사건이_여럿이어도_목록_단위로_조회하고_해당_사건에_매핑한다() {
         Incident first = incident(1L);
         Incident second = incident(2L);
         PageRequest pageable = PageRequest.of(0, 20);
@@ -106,15 +107,18 @@ class EmployeeIncidentServiceListTest {
         when(applications.findAllByIncident_IdInOrderByIdAsc(List.of(1L, 2L))).thenReturn(rows);
         when(analysis.analysisStatuses(List.of(1L, 2L)))
                 .thenReturn(Map.of(1L, AnalysisStatus.DONE, 2L, AnalysisStatus.PENDING));
+        when(analysis.fraudTypes(List.of(1L, 2L))).thenReturn(Map.of(1L, FraudType.AGENCY_IMPERSONATION));
 
         var items = service.search(9L, null, null, null, null, null, null, null, pageable).content();
 
         verify(transactions, times(1)).sumSelectedOutgoingByIncident(any());
         verify(applications, times(1)).findAllByIncident_IdInOrderByIdAsc(any());
         verify(analysis, times(1)).analysisStatuses(any());
+        verify(analysis, times(1)).fraudTypes(List.of(1L, 2L));
         var one = itemOf(items, 1L);
         assertThat(one.damageAmount()).isEqualByComparingTo("1234000");
         assertThat(one.analysisStatus()).isEqualTo(AnalysisStatus.DONE);
+        assertThat(one.fraudType()).isEqualTo(FraudType.AGENCY_IMPERSONATION);
         assertThat(one.submittedAt()).isEqualTo(SUBMITTED);
         assertThat(one.applications()).extracting("applicationType", "status")
                 .containsExactly(org.assertj.core.groups.Tuple.tuple("REFUND", "FSS_SUBMITTED"),
@@ -122,11 +126,12 @@ class EmployeeIncidentServiceListTest {
         var two = itemOf(items, 2L);
         assertThat(two.damageAmount()).isNull();
         assertThat(two.analysisStatus()).isEqualTo(AnalysisStatus.PENDING);
+        assertThat(two.fraudType()).isNull();
         assertThat(two.applications()).hasSize(1);
     }
 
     @Test
-    void 빈_페이지면_세_조회를_부르지_않는다() {
+    void 빈_페이지면_목록_단위_조회를_부르지_않는다() {
         PageRequest pageable = PageRequest.of(0, 20);
         when(incidents.search(any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new PageImpl<>(List.of(), pageable, 0));
@@ -136,6 +141,7 @@ class EmployeeIncidentServiceListTest {
         verify(transactions, never()).sumSelectedOutgoingByIncident(any());
         verify(applications, never()).findAllByIncident_IdInOrderByIdAsc(any());
         verify(analysis, never()).analysisStatuses(any());
+        verify(analysis, never()).fraudTypes(any());
     }
 
     @Test

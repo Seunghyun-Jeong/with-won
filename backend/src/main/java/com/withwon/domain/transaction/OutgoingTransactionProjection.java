@@ -14,4 +14,6 @@ public interface OutgoingTransactionProjection {
     String getCounterpartyBank();
 
     String getCounterpartyAccount();
+
+    String getCustomerAccountNumber();
 }
