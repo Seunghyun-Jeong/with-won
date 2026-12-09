@@ -1,6 +1,8 @@
 package com.withwon.employee.refund.service;
 
 import com.withwon.customer.incident.controller.IncidentVersionConflictException;
+import com.withwon.domain.account.Account;
+import com.withwon.domain.account.AccountRepository;
 import com.withwon.domain.application.Application;
 import com.withwon.domain.application.ApplicationRepository;
 import com.withwon.domain.assignment.StatusHistory;
@@ -12,6 +14,7 @@ import com.withwon.domain.refund.RefundResultRecord;
 import com.withwon.domain.refund.RefundResultRecordRepository;
 import com.withwon.domain.review.ReviewTargetNotFoundException;
 import com.withwon.domain.review.ReviewStateConflictException;
+import com.withwon.domain.transaction.BankTransaction;
 import com.withwon.domain.transaction.OutgoingTransactionProjection;
 import com.withwon.domain.transaction.TransactionRepository;
 import com.withwon.employee.result.controller.ApplicationProgressResponse;
@@ -20,6 +23,7 @@ import jakarta.persistence.LockModeType;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -32,6 +36,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * 금감원 제출 이후 환급 절차의 외부 응답 단계. 직원은 영업점 지급 통지만 하고, 금감원 환급 결정과 영업점 지급 완료 결과는
  * 외부 기관이 보내는 결과라 RefundExternalResponseMock이 일정 시간 뒤 advanceDue로 대신 받는다. 결과 수신 후 절차 종료는 담당자가 확인한다.
+ * 영업점 지급 완료를 받을 때 환급 합계를 고객 계좌에 입금한다.
  */
 @Service
 public class RefundProgressService {
@@ -47,10 +52,12 @@ public class RefundProgressService {
     private final EntityManager em;
     private final RefundResultRecordRepository refundResults;
     private final TransactionRepository bankTransactions;
+    private final AccountRepository accounts;
 
     public RefundProgressService(EmployeeIncidentAccessService access, ApplicationRepository applications,
             StatusHistoryRepository histories, TransactionTemplate transactions, EntityManager em,
-            RefundResultRecordRepository refundResults, TransactionRepository bankTransactions) {
+            RefundResultRecordRepository refundResults, TransactionRepository bankTransactions,
+            AccountRepository accounts) {
         this.access = access;
         this.applications = applications;
         this.histories = histories;
@@ -58,6 +65,7 @@ public class RefundProgressService {
         this.em = em;
         this.refundResults = refundResults;
         this.bankTransactions = bankTransactions;
+        this.accounts = accounts;
     }
 
     @Transactional
@@ -86,7 +94,28 @@ public class RefundProgressService {
                     recordDecidedRefundAmountsForAssignee(application.getIncident());
                 }));
         applications.findRefundsDueForBranchPayment(delaySeconds)
-                .forEach(id -> advance(id, "REFUND_CONFIRMED", Application::receiveBranchPayment));
+                .forEach(id -> advance(id, "REFUND_CONFIRMED", application -> {
+                    // 입금이 실패하면 상태도 그대로 남도록 상태 변경보다 먼저 한다.
+                    depositRefund(application);
+                    application.receiveBranchPayment();
+                }));
+    }
+
+    /** 계좌별 환급액 합계를 고객 계좌에 입금한다. 이미 입금했거나 합계가 0원이면 하지 않는다. */
+    private void depositRefund(Application refund) {
+        if (bankTransactions.existsByApplicationId(refund.getId())) return;
+        Incident incident = refund.getIncident();
+        BigDecimal total = refundResults.findAllByIncident_IdOrderByVersionNoDesc(incident.getId()).stream()
+                .map(RefundResultRecord::getRefundAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (total.signum() <= 0) return;
+        Account account = accounts.findFirstByCustomer_IdAndActiveTrueOrderByIdAsc(incident.getCustomer().getId())
+                .orElseThrow(() -> new ReviewStateConflictException("고객의 입금 가능한 활성 계좌가 없습니다."));
+        em.refresh(account, LockModeType.PESSIMISTIC_WRITE);
+        if (!account.isActive()) throw new ReviewStateConflictException("지급 계좌가 비활성 상태입니다.");
+        bankTransactions.save(BankTransaction.refundPayout(account, refund.getId(), total, LocalDateTime.now()));
+        account.credit(total);
+        accounts.save(account);
     }
 
     /**
