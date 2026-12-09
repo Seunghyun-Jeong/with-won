@@ -182,6 +182,12 @@
   font-weight: 700;
 }
 
+.incidentNumber {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .right {
   text-align: right !important;
 }
