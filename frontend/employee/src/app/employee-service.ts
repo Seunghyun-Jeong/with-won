@@ -20,14 +20,20 @@ export function employeeAuthorization(): string | undefined {
   return token ? `Bearer ${token}` : undefined;
 }
 
+export function clearEmployeeSession() {
+  sessionStorage.removeItem(tokenKey);
+}
+
 async function employeeFetch(path: string, init: RequestInit) {
   const headers = new Headers(init.headers);
-  if (!NO_AUTH_PATHS.includes(path)) {
-    const authorization = employeeAuthorization();
-    if (authorization) headers.set("Authorization", authorization);
-  }
+  const authorization = NO_AUTH_PATHS.includes(path) ? undefined : employeeAuthorization();
+  if (authorization) headers.set("Authorization", authorization);
   const response = await fetch(`/api/v1/${path}`, { ...init, headers });
   if (!response.ok) {
+    if (response.status === 401 && authorization && authorization === employeeAuthorization()) {
+      clearEmployeeSession();
+      window.location.replace("/login");
+    }
     const body: unknown = await response.json().catch(() => undefined);
     const message = typeof body === "object" && body !== null && "message" in body ? body.message : undefined;
     const code = typeof body === "object" && body !== null && "code" in body ? body.code : undefined;
@@ -387,7 +393,7 @@ export async function logout() {
   try {
     if (!isDemo) await employeeRequest("auth/logout", { method: "POST" });
   } finally {
-    sessionStorage.removeItem(tokenKey);
+    clearEmployeeSession();
   }
 }
 
