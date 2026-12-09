@@ -17,6 +17,13 @@ const fraudTypes = [
   ["OTHER", "기타"],
 ];
 
+const seoulCalendar = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Seoul",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
 function formatDate(value: string | null) {
   return value ? value.slice(0, 10).replaceAll("-", ".") : "—";
 }
@@ -37,8 +44,8 @@ function ApplicationStatus({ item, type }: { item: EmployeeIncidentListItem; typ
 // 보완 기한은 고객이 아직 답하지 않은 보완 요청 중 가장 이른 기한이다(EMP-02 deadline).
 function deadlineBadge(deadline: string | null) {
   if (!deadline) return undefined;
-  const today = new Date();
-  const start = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+  const today = Object.fromEntries(seoulCalendar.formatToParts(new Date()).map(({ type, value }) => [type, value]));
+  const start = Date.UTC(Number(today.year), Number(today.month) - 1, Number(today.day));
   const [y, m, d] = deadline.slice(0, 10).split("-").map(Number);
   const days = Math.round((Date.UTC(y, m - 1, d) - start) / 86_400_000);
   const label = days >= 0 ? `D-${days}` : `D+${-days}`;
@@ -150,19 +157,23 @@ export function IncidentDashboard() {
       <div key={`${tab}:${keyword}:${fraudType}`} className={css.tableScroll} role="region" aria-label="사건 목록" tabIndex={0}>
         <table className={css.table}>
           <thead><tr>
-            <th scope="col">사건번호</th><th scope="col">접수일</th><th scope="col">보완기한</th><th scope="col">환급상태</th><th scope="col">피해구제 상태</th><th scope="col">담당자</th><th scope="col" className={css.center}>조치</th>
+            <th scope="col">사건번호</th><th scope="col">접수일</th><th scope="col">환급상태</th><th scope="col">피해구제 상태</th><th scope="col">담당자</th><th scope="col" className={css.center}>조치</th>
           </tr></thead>
           <tbody>
-            {loadError ? <tr><td colSpan={7} className={css.empty} role="alert">{loadError}</td></tr>
-              : !data ? <tr><td colSpan={7} className={css.empty} role="status">불러오는 중입니다.</td></tr>
-                : rows.length === 0 ? <tr><td colSpan={7} className={css.empty}>표시할 사건이 없습니다.</td></tr>
+            {loadError ? <tr><td colSpan={6} className={css.empty} role="alert">{loadError}</td></tr>
+              : !data ? <tr><td colSpan={6} className={css.empty} role="status">불러오는 중입니다.</td></tr>
+                : rows.length === 0 ? <tr><td colSpan={6} className={css.empty}>표시할 사건이 없습니다.</td></tr>
                   : rows.map((item) => {
                     const badge = deadlineBadge(item.deadline);
                     const assignee = item.assignment.assignedEmployeeName;
                     return <tr key={item.incidentId}>
-                      <th scope="row">{item.incidentNumber}</th>
+                      <th scope="row">
+                        <span className={css.incidentNumber}>
+                          {item.incidentNumber}
+                          {badge && <span className={css.badge} data-tone={badge.tone} aria-label={`보완기한 ${badge.label}`}>{badge.label}</span>}
+                        </span>
+                      </th>
                       <td>{formatDate(item.submittedAt)}</td>
-                      <td>{badge ? <span className={css.badge} data-tone={badge.tone}>{badge.label}</span> : "—"}</td>
                       <td><ApplicationStatus item={item} type="REFUND" /></td>
                       <td><ApplicationStatus item={item} type="COMPENSATION" /></td>
                       <td className={assignee ? undefined : css.muted}>{assignee ?? "미배정"}</td>
