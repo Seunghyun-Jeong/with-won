@@ -180,7 +180,7 @@ export function IncidentDashboard() {
                     const badge = deadlineBadge(item.deadline);
                     const fraudLabel = fraudTypes.find(([value]) => value === item.fraudType)?.[1];
                     const assignee = item.assignment.assignedEmployeeName;
-                    return <tr key={item.incidentId}>
+                    return <tr key={item.incidentId} className={css.incidentRow}>
                       <th scope="row">
                         <span className={css.incidentNumber}>
                           {item.incidentNumber}
