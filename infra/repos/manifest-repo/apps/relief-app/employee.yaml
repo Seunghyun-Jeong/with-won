@@ -49,6 +49,20 @@ spec:
           ports:
             - name: http
               containerPort: 3000
+          env:
+            - name: EMPLOYEE_SESSION_GATEWAY_ORIGIN
+              value: http://relief-gateway-istio
+            - name: EMPLOYEE_SESSION_GATEWAY_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: ingress-settings
+                  key: work_hostname
+            - name: LAW_OPEN_API_OC
+              valueFrom:
+                secretKeyRef:
+                  name: relief-employee-law-api
+                  key: LAW_OPEN_API_OC
+                  optional: true
           resources:
             requests:
               cpu: 100m

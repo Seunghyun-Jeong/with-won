@@ -14,7 +14,7 @@ source "$(dirname "$0")/lib.sh"
 
 REGION=$(tfvar region)
 SECRET_ID="$(tfvar team)-$(tfvar env)/relief/backend-api"
-KEYS=(OCR_API_URL OCR_API_KEY SPEECH_API_URL SPEECH_API_KEY ANTHROPIC_API_KEY)
+KEYS=(OCR_API_URL OCR_API_KEY SPEECH_API_URL SPEECH_API_KEY ANTHROPIC_API_KEY LAW_OPEN_API_OC)
 
 current=$(aws secretsmanager get-secret-value --region "$REGION" --secret-id "$SECRET_ID" \
   --query SecretString --output text 2>/dev/null) \
@@ -39,6 +39,7 @@ echo "$SECRET_ID — 그냥 Enter 는 기존 값 유지"
 echo "  OCR_API_URL    : CLOVA OCR > Domain > API Gateway 연동의 Invoke URL"
 echo "  SPEECH_API_URL : CLOVA Speech 빌더 > 연동 정보의 Invoke URL (끝에 /recognizer/upload 붙이지 않음)"
 echo "  *_KEY          : 각 콘솔의 Secret Key, Claude 는 platform.claude.com 의 API 키"
+echo "  LAW_OPEN_API_OC: 국가법령정보 Open API의 OC"
 echo
 
 tmp_in=$(mktemp); tmp_out=$(mktemp)
@@ -74,3 +75,4 @@ show_status "${KEYS[@]}"
 echo
 echo "쿠버네티스 반영: ./scripts/infra.sh up --yes"
 echo "  (백엔드가 이미 떠 있으면 그다음) kubectl argo rollouts restart relief-backend -n relief-app"
+echo "  (법령 API 설정을 바꿨으면) kubectl argo rollouts restart relief-employee -n relief-app"
