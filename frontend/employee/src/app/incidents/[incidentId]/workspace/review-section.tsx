@@ -8,6 +8,7 @@ import {
   type CheckItemLine, type CheckStatus, type CompensationCalculation, type DecisionSummary, type TransactionReviewData,
 } from "../../../employee-service";
 import { applicationStatusLabel } from "../../../incident-data";
+import { maskAccountNumber } from "../../account-number";
 import { CheckedText } from "../../review-ui/checked-text";
 import { caseSectionHref } from "./case-sections";
 import { SimilarRatePanel } from "./similar-rate-panel";
@@ -269,7 +270,7 @@ function RefundPanel({ data, review, accounts }: { data: CaseData; review?: Tran
     { label: "확정 피해 거래", value: review || summary.damageSummary
       ? `${review?.confirmedTransactions.length ?? summary.damageSummary?.confirmedCount ?? 0}건 · ${won(review?.confirmedDamageAmount ?? summary.damageSummary?.confirmedAmount ?? 0)}`
       : "불러오는 중" },
-    { label: "사기이용계좌", value: accounts.length ? accounts.map((account) => `${account.fraudBankCode} ${account.fraudAccountNumber}`).join(" · ") : "확인 중" },
+    { label: "사기이용계좌", value: accounts.length ? accounts.map((account) => `${account.fraudBankCode} ${maskAccountNumber(account.fraudAccountNumber)}`).join(" · ") : "확인 중" },
   ];
   const submissionLines: ReportLine[] = [
     ...reportBase,
