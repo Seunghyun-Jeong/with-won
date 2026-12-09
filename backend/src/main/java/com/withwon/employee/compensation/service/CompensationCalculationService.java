@@ -33,9 +33,9 @@ import org.springframework.transaction.annotation.Transactional;
  * 자율배상 배상액 계산(EMP-31, 직원-38). 계좌별 확정 피해 거래 합에서 환급금을 뗀 뒤, 직원이 정한 비율을 곱해 배상액을 낸다.
  * 계산일 뿐 심사 입력을 바꾸지 않아 사건 버전을 올리지 않는다(EMP-29/EMP-27과 달리 사건에 PESSIMISTIC_FORCE_INCREMENT를 쓰지 않음).
  *
- * <p>EMP-29 점검 결과(해당/비해당)는 계산에 쓰지 않는다(12-08 결정). 담당자가 점검 결과를 보고 배상비율로 직접 반영하며,
- * 점검 결과와 계산을 따로 다루게 하려는 것이다. 그래서 targetAmount는 늘 damageAmount와 같고, 판단이 덜 끝났어도 계산을 막지 않는다.
- * 계산 당시의 점검 결과는 참고 기록으로만 계산 행(check_results)에 남긴다.
+ * <p>EMP-29에서 담당자가 저장한 적용 제외 항목이 해당이면 그 거래 금액을 배상 대상에서 뺀다. 사건 범위 제외 항목이 해당이면 모든 거래를 뺀다(12-09 사용자 결정,
+ * 12-08 결정 변경). AI 제안은 쓰지 않는다. OCR이나 LLM 실수로 피해자 몫이 자동으로 깎이면 안 되고 결정은 사람이 해서다.
+ * 과실 항목은 담당자가 배상비율로 반영하므로 쓰지 않고, 비해당, 확인 필요, 저장 안 됨은 빼지도 계산을 막지도 않는다.
  */
 @Service
 public class CompensationCalculationService {
@@ -92,7 +92,7 @@ public class CompensationCalculationService {
             throw new ReviewRequestInvalidException("계좌별 환급액 자료가 확인되지 않아 배상액을 계산할 수 없습니다.");
         }
 
-        // 계산에는 쓰지 않고, 계산 당시 판단을 기록으로 남기려고만 읽는다(클래스 설명 참고).
+        // 제외 판단은 담당자가 저장한 점검 결과만 쓴다(클래스 설명 참고). 계산 행에도 그대로 남긴다.
         Map<String, CompJudgeService.Status> latest = CompensationCheckResults.latest(history, incident.getId());
 
         List<AccountCalculationResponse> accountResponses = new ArrayList<>();
@@ -102,7 +102,8 @@ public class CompensationCalculationService {
         for (var entry : byAccount.entrySet()) {
             List<CompensationTargetTransaction> accountTxs = entry.getValue();
             BigDecimal damage = sum(accountTxs);
-            BigDecimal target = damage;
+            BigDecimal target = sum(accountTxs.stream()
+                    .filter(tx -> !CompensationCheckResults.isExcluded(latest, tx.getIncidentTransactionId())).toList());
             RefundResultRecord refund = refundByAccount.get(entry.getKey());
             // 환급이 반려·철회로 끝났으면 실제 등록값과 상관없이 뗄 환급금이 없다(직원-37).
             BigDecimal refundAmount = refundEnded || refund == null ? BigDecimal.ZERO : refund.getRefundAmount();

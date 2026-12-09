@@ -467,8 +467,9 @@ function CompensationPanel({ data, review, accounts }: { data: CaseData; review?
   // 화면에 보이는 판단과 서버에 저장된 판단이 다른 항목. AI 제안을 그대로 둔 항목도 여기 들어가 처음 저장된다.
   const changedChecks = (items ?? []).filter((item) => judged(item) !== item.employeeStatus);
 
-  // 점검 결과(해당/비해당)와 배상액 계산은 서로 영향을 주지 않는다(12-08 결정). 판단은 점검 결과 저장 버튼으로만 저장하고,
-  // 계산은 확정 피해액·환급금·배상비율로만 한다. 담당자가 점검 결과를 보고 배상비율로 직접 반영한다.
+  // 배상액 계산에는 저장한 적용 제외 항목의 "해당"만 반영된다(12-09 결정). 해당이면 그 거래(사건 범위 항목이면 모든 거래)가 배상 대상에서 빠진다.
+  // 화면에만 보이는 AI 제안과 과실 항목은 계산에 영향이 없고, 과실은 담당자가 배상비율로 반영한다.
+  // 저장하면 사건 version이 올라가고 계산 효과가 summary.version을 보므로 계산이 다시 불린다.
   async function saveChecks() {
     const saved = await run(() => saveCompensationReview(application!.applicationId, {
       items: changedChecks.map((item) => ({ itemCode: item.itemCode, incidentTransactionId: item.incidentTransactionId, employeeResult: judged(item) })),
