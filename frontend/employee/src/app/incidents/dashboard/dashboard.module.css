@@ -63,13 +63,18 @@
   min-width: 0;
 }
 
-.search input {
+.search :is(input, select) {
   height: 42px;
   border: 1px solid #d7dde6;
   border-radius: 8px;
   padding: 0 14px;
   background: white;
   font: inherit;
+}
+
+@media (max-width: 700px) {
+  .search { flex-wrap: wrap; }
+  .search input { flex-basis: 100%; }
 }
 
 .primary, .secondary, .outline {
@@ -244,7 +249,7 @@
   .stat { padding-block: 12px; }
   .stat strong { font-size: 28px; margin-top: 6px; }
   .search { padding-block: 10px; }
-  .search input, .search button { height: 38px; min-height: 38px; }
+  .search :is(input, select, button) { height: 38px; min-height: 38px; }
   .tabs { margin-bottom: -14px; }
   .tabs a { padding-block: 9px; }
   .tableCard { padding-block: 12px; }

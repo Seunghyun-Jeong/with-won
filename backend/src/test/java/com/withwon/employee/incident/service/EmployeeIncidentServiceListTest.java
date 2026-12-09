@@ -96,7 +96,7 @@ class EmployeeIncidentServiceListTest {
         Incident first = incident(1L);
         Incident second = incident(2L);
         PageRequest pageable = PageRequest.of(0, 20);
-        when(incidents.search(any(), any(), any(), any(), any(), any(), any()))
+        when(incidents.search(any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new PageImpl<>(List.of(first, second), pageable, 2));
         // thenReturn 인자 안에서 다른 목을 스텁하면 Mockito가 거부해서 미리 만든다.
         var firstDamage = damage(1L, "1234000");
@@ -107,7 +107,7 @@ class EmployeeIncidentServiceListTest {
         when(analysis.analysisStatuses(List.of(1L, 2L)))
                 .thenReturn(Map.of(1L, AnalysisStatus.DONE, 2L, AnalysisStatus.PENDING));
 
-        var items = service.search(9L, null, null, null, null, null, null, pageable).content();
+        var items = service.search(9L, null, null, null, null, null, null, null, pageable).content();
 
         verify(transactions, times(1)).sumSelectedOutgoingByIncident(any());
         verify(applications, times(1)).findAllByIncident_IdInOrderByIdAsc(any());
@@ -128,10 +128,10 @@ class EmployeeIncidentServiceListTest {
     @Test
     void 빈_페이지면_세_조회를_부르지_않는다() {
         PageRequest pageable = PageRequest.of(0, 20);
-        when(incidents.search(any(), any(), any(), any(), any(), any(), any()))
+        when(incidents.search(any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new PageImpl<>(List.of(), pageable, 0));
 
-        service.search(9L, null, null, null, null, null, null, pageable);
+        service.search(9L, null, null, null, null, null, null, null, pageable);
 
         verify(transactions, never()).sumSelectedOutgoingByIncident(any());
         verify(applications, never()).findAllByIncident_IdInOrderByIdAsc(any());
@@ -146,10 +146,10 @@ class EmployeeIncidentServiceListTest {
         when(withCustomer.getCustomer()).thenReturn(customer);
         Incident withoutCustomer = incident(4L);
         PageRequest pageable = PageRequest.of(0, 20);
-        when(incidents.search(any(), any(), any(), any(), any(), any(), any()))
+        when(incidents.search(any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new PageImpl<>(List.of(withCustomer, withoutCustomer), pageable, 2));
 
-        var items = service.search(9L, null, null, null, null, null, null, pageable).content();
+        var items = service.search(9L, null, null, null, null, null, null, null, pageable).content();
 
         assertThat(itemOf(items, 3L).customerMaskedName()).isEqualTo("김○○");
         assertThat(itemOf(items, 4L).customerMaskedName()).isNull();

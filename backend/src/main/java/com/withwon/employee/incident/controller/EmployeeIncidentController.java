@@ -1,6 +1,7 @@
 package com.withwon.employee.incident.controller;
 
 import com.withwon.auth.AuthSessionService;
+import com.withwon.domain.incident.FraudType;
 import com.withwon.employee.incident.dto.EmployeeIncidentDetailResponse;
 import com.withwon.employee.incident.dto.EmployeeIncidentListResponse;
 import com.withwon.employee.incident.service.EmployeeIncidentService;
@@ -37,6 +38,7 @@ public class EmployeeIncidentController {
     public ResponseEntity<EmployeeIncidentListResponse> list(
             Authentication authentication,
             @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) FraudType fraudType,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String applicationType,
             @RequestParam(required = false) String assignmentStatus,
@@ -52,7 +54,7 @@ public class EmployeeIncidentController {
                 (AuthSessionService.SessionPrincipal) authentication.getPrincipal();
         var pageable = PageRequest.of(page, size, parseSort(sort));
         return ResponseEntity.ok(employeeIncidentService.search(
-                principal.userId(), keyword, status, applicationType, assignmentStatus,
+                principal.userId(), keyword, fraudType, status, applicationType, assignmentStatus,
                 startDate, endDate, pageable));
     }
 
