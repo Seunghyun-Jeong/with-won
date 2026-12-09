@@ -43,7 +43,7 @@ const blockedTitles: Record<string, string> = {
   WRONG_DOCUMENT: '잘못된 서류예요', UNREADABLE: '서류를 읽을 수 없어요', NOT_CONSENTED: 'AI 처리 동의가 필요해요',
 }
 
-export type BlockedDocument = { evidenceFileId: number; documentType: string; title: string; message?: string }
+export type BlockedDocument = { evidenceFileId: number; documentType: string; title: string }
 
 // 다시 올려야 하는 서류와 그 안내. 서류를 올린 칸에 붙여 보여 주려고 두 화면이 같이 쓴다.
 export function blockedDocuments(precheck?: Precheck): BlockedDocument[] {
@@ -58,20 +58,15 @@ export function blockedDocuments(precheck?: Precheck): BlockedDocument[] {
 
 // 확인한 값도 고객 정보나 고른 거래와 다른 서류. 점검 상태는 그대로라 막힌 서류와 달리 확인 창에서 값을 고칠 수 있다.
 export function mismatchedDocuments(precheck?: Precheck): BlockedDocument[] {
-  return (precheck?.evidences ?? []).flatMap((item) => {
-    const reason = item.reasons.find(({ code }) => code === 'CONFIRMED_MISMATCH')
-    return reason ? [{ evidenceFileId: item.evidenceFileId, documentType: item.documentType, title: '서류 내용이 달라요', message: reason.message }] : []
-  })
+  return (precheck?.evidences ?? []).filter((item) => item.reasons.some(({ code }) => code === 'CONFIRMED_MISMATCH'))
+    .map(({ evidenceFileId, documentType }) => ({ evidenceFileId, documentType, title: '서류 내용이 달라요' }))
 }
 
 export function BlockedNotice({ blocked, className = '' }: { blocked: BlockedDocument; className?: string }) {
-  return <div role="alert" className={`flex items-start gap-2 rounded-xl border border-[#f2d0c4] bg-[#fff4ef] p-3 text-sm text-[#8d321d] ${className}`}>
-    <span aria-hidden="true" className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-[#8d321d] text-xs text-white">!</span>
-    <div className="space-y-1">
-      <p className="font-bold">{blocked.title}</p>
-      {blocked.message && <p>{blocked.message}</p>}
-    </div>
-  </div>
+  return <p role="alert" className={`flex items-center gap-2 rounded-xl border border-[#f2d0c4] bg-[#fff4ef] p-3 text-sm font-bold text-[#8d321d] ${className}`}>
+    <span aria-hidden="true" className="grid size-5 shrink-0 place-items-center rounded-full bg-[#8d321d] text-xs text-white">!</span>
+    {blocked.title}
+  </p>
 }
 
 const isAmount = (key: string) => key === 'damageAmount' || key.endsWith('Amount')
