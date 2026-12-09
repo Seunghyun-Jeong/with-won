@@ -154,13 +154,11 @@ public class UploadPrecheckService {
         List<PrecheckMessage> notices = new ArrayList<>();
         if (type == DocumentType.RELIEF_APPLICATION) {
             ReliefFormFields form = FormFieldExtractor.reliefForm(lines);
-            compareName(notices, type, form.name(), app);
-            if (form.victimAccount() != null) {
-                compareVictimAccount(notices, type, form.victimAccount(), app);
-            }
+            compareName(notices, type, form.name() == null ? null : form.name().value(), app);
+            compareVictimAccount(notices, type, form.victimAccount() == null ? null : form.victimAccount().value(), app);
         } else if (type == DocumentType.INCIDENT_CONFIRMATION) {
             PoliceReportFields report = FormFieldExtractor.policeReport(lines);
-            compareName(notices, type, report.name(), app);
+            compareName(notices, type, report.name() == null ? null : report.name().value(), app);
         }
         return new Checked(new PrecheckVerdict(PrecheckStatus.PASSED, List.of(), List.copyOf(notices), found), calls);
     }
@@ -184,16 +182,19 @@ public class UploadPrecheckService {
         return uploaded.label() + " 서류로 올리셨지만 " + what + ". 맞는 서류를 다시 올려 주세요.";
     }
 
-    private static void compareName(List<PrecheckMessage> notices, DocumentType type, Found<String> name, PrecheckAppInput app) {
-        if (name != null && !name.value().replace(" ", "").equals(app.customerName().replace(" ", ""))) {
+    /** 읽은 값이든 고객이 확인한 값이든 같은 규칙으로 비교한다(조회가 확인한 서류에 다시 부른다). 값이 없거나 비면 비교하지 않는다. */
+    static void compareName(List<PrecheckMessage> notices, DocumentType type, String name, PrecheckAppInput app) {
+        if (name != null && !name.isBlank() && !name.replace(" ", "").equals(app.customerName().replace(" ", ""))) {
             notices.add(notice(PrecheckNotice.NAME_MISMATCH,
                     type.label() + "에 적힌 이름이 고객님 이름과 다릅니다. 본인 서류가 맞는지 확인해 주세요."));
         }
     }
 
-    private static void compareVictimAccount(List<PrecheckMessage> notices, DocumentType type, Found<String> account,
-            PrecheckAppInput app) {
-        String digits = AccountNumbers.digits(account.value());
+    static void compareVictimAccount(List<PrecheckMessage> notices, DocumentType type, String account, PrecheckAppInput app) {
+        if (account == null || account.isBlank()) {
+            return;
+        }
+        String digits = AccountNumbers.digits(account);
         if (app.customerAccounts().stream().noneMatch(a -> AccountNumbers.digits(a).equals(digits))) {
             notices.add(notice(PrecheckNotice.VICTIM_ACCOUNT_MISMATCH,
                     type.label() + "의 피해자 계좌가 고객님 계좌에 없습니다. 계좌번호를 확인해 주세요."));

@@ -54,7 +54,7 @@ class ReviewDataServiceTest {
     private final TransactionRepository transactions = mock(TransactionRepository.class);
     private final AiJobRepository jobs = mock(AiJobRepository.class);
     private final ReviewDataService service = new ReviewDataService(access, evidences, queries, transactions,
-            new UploadPrecheckQueryService(null, null, evidences, jobs, transactions));
+            new UploadPrecheckQueryService(null, null, evidences, jobs, transactions, null));
 
     private EvidenceVersion latestVersion(long fileId, long versionId, String documentType, String source) {
         EvidenceFile file = withId(new EvidenceFile(mock(Incident.class), documentType, true, true, "UPLOADED", source), fileId);
