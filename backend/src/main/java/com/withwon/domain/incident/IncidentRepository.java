@@ -95,6 +95,15 @@ public interface IncidentRepository extends JpaRepository<Incident, Long> {
               AND (:status IS NULL OR i.status = :status)
               AND (:keyword IS NULL OR i.incidentNumber LIKE CONCAT('%', :keyword, '%')
                    OR c.name LIKE CONCAT('%', :keyword, '%'))
+              AND (:fraudType IS NULL OR EXISTS (
+                      SELECT 1 FROM AiAnalysisVersion a
+                      WHERE a.incidentId = i.id
+                        AND CAST(FUNCTION('json_unquote', FUNCTION('json_extract', a.analysisData, '$.fraudType')) AS String) = :fraudType
+                        AND a.aiJobId = (
+                            SELECT MAX(result.aiJobId) FROM AiAnalysisVersion result
+                            JOIN AiJob job ON job.id = result.aiJobId
+                            WHERE result.incidentId = i.id
+                              AND job.jobType = com.withwon.domain.ai.JobType.FRAUD_TYPE)))
               AND (:applicationType IS NULL OR EXISTS (
                       SELECT 1 FROM Application a
                       WHERE a.incident = i AND a.applicationType = :applicationType))
@@ -106,6 +115,7 @@ public interface IncidentRepository extends JpaRepository<Incident, Long> {
             """)
     Page<Incident> search(
             @Param("keyword") String keyword,
+            @Param("fraudType") String fraudType,
             @Param("status") String status,
             @Param("applicationType") String applicationType,
             @Param("assigned") Boolean assigned,

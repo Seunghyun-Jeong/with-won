@@ -10,6 +10,14 @@ import { AccessRequestDialog } from "./access-request-dialog";
 import { dashboardTabHref, dashboardTabs, parseDashboardTab, type DashboardTab } from "./dashboard-tabs";
 import css from "./dashboard.module.css";
 
+const fraudTypes = [
+  ["AGENCY_IMPERSONATION", "기관 사칭"],
+  ["FAMILY_IMPERSONATION", "가족·지인 사칭"],
+  ["LOAN_SCAM", "대출 빙자"],
+  ["SMISHING", "스미싱"],
+  ["OTHER", "기타"],
+];
+
 function formatDate(value: string | null) {
   return value ? value.slice(0, 10).replaceAll("-", ".") : "—";
 }
@@ -49,9 +57,10 @@ function deadlineBadge(deadline: string | null) {
   return { label, tone };
 }
 
-function queryFor(tab: DashboardTab, keyword: string) {
+function queryFor(tab: DashboardTab, keyword: string, fraudType: string) {
   const query = new URLSearchParams();
   if (keyword) query.set("keyword", keyword);
+  if (fraudType) query.set("fraudType", fraudType);
   if (tab === "mine") query.set("assignmentStatus", "ASSIGNED");
   if (tab === "unassigned") query.set("assignmentStatus", "UNASSIGNED");
   return query;
@@ -61,6 +70,7 @@ export function IncidentDashboard() {
   const router = useRouter();
   const tab = parseDashboardTab(useSearchParams().get("tab"));
   const [keyword, setKeyword] = useState("");
+  const [fraudType, setFraudType] = useState("");
   const [data, setData] = useState<EmployeeIncidentListResponse>();
   const [loadError, setLoadError] = useState("");
   const [assigning, setAssigning] = useState<number>();
@@ -70,7 +80,7 @@ export function IncidentDashboard() {
 
   useEffect(() => {
     const controller = new AbortController();
-    listEmployeeIncidents(queryFor(tab, keyword), controller.signal)
+    listEmployeeIncidents(queryFor(tab, keyword, fraudType), controller.signal)
       .then((result) => { setData(result); setLoadError(""); })
       .catch((problem: unknown) => {
         if (controller.signal.aborted) return;
@@ -79,7 +89,7 @@ export function IncidentDashboard() {
         else setLoadError("사건 목록을 불러오지 못했습니다.");
       });
     return () => controller.abort();
-  }, [tab, keyword, revision, router]);
+  }, [tab, keyword, fraudType, revision, router]);
 
   const me = data?.employeeProfile.employeeId;
   const rows = (data?.content ?? []).filter((item) =>
@@ -99,6 +109,7 @@ export function IncidentDashboard() {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     setKeyword(String(form.get("keyword") ?? "").trim());
+    setFraudType(String(form.get("fraudType") ?? ""));
   }
 
   async function assign(item: EmployeeIncidentListItem) {
@@ -130,8 +141,15 @@ export function IncidentDashboard() {
         <strong data-urgent={stat.urgent && !!stat.value || undefined}>{stat.value ?? "—"}</strong>
       </div>)}
     </section>
-    <form key={keyword} className={css.search} onSubmit={search} onReset={() => setKeyword("")}>
+    <form key={`${keyword}:${fraudType}`} className={css.search} onSubmit={search} onReset={() => {
+      setKeyword("");
+      setFraudType("");
+    }}>
       <input name="keyword" type="search" placeholder="🔍 사건번호, 고객명 검색" aria-label="사건번호, 고객명 검색" defaultValue={keyword} />
+      <select name="fraudType" aria-label="사기 수법" defaultValue={fraudType}>
+        <option value="">사기 수법 전체</option>
+        {fraudTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select>
       <button type="submit" className={css.primary}>검색</button>
       <button type="reset" className={css.secondary}>초기화</button>
     </form>
@@ -140,7 +158,7 @@ export function IncidentDashboard() {
     </nav>
     <section className={css.tableCard}>
       {notice && <p role="alert" className={css.notice}>{notice}</p>}
-      <div key={`${tab}:${keyword}`} className={css.tableScroll} role="region" aria-label="사건 목록" tabIndex={0}>
+      <div key={`${tab}:${keyword}:${fraudType}`} className={css.tableScroll} role="region" aria-label="사건 목록" tabIndex={0}>
         <table className={css.table}>
           <thead><tr>
             <th scope="col">사건번호</th><th scope="col">접수일</th><th scope="col">보완기한</th><th scope="col">환급 상태</th><th scope="col">자율배상 심사 상태</th><th scope="col">담당자</th><th scope="col" className={css.center}>조치</th>
