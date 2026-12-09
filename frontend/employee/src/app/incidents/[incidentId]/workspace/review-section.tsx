@@ -504,7 +504,7 @@ function CompensationPanel({ data, review, accounts }: { data: CaseData; review?
       <thead><tr><th>점검 항목</th><th>참고 근거</th><th>AI 제안</th><th>직원 판단</th></tr></thead>
       <tbody>{rows.length === 0 ? <tr><td colSpan={4} className={css.empty}>해당 항목이 없습니다.</td></tr> : rows.map((item) => {
         const references = item.references.length
-          ? item.references.map((reference, index) => <div key={index}><CheckedText text={reference.text} check={reference} incidentId={incidentId} /></div>)
+          ? item.references.map((reference, index) => <div key={index}><CheckedText text={reference.displayText} check={reference} incidentId={incidentId} /></div>)
           : "—";
         return <tr key={keyOf(item)}>
           <td>{item.name}{item.scope === "TX" && <div className={css.note}>거래 #{item.transactionId}</div>}</td>
