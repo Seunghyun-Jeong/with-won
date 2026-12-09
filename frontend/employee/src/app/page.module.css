@@ -752,6 +752,9 @@
 .loginCard input::placeholder {
   color: #64748a;
 }
+.loginCard input[aria-invalid="true"] {
+  border-color: #b92323;
+}
 .loginCard button {
   background: var(--blue);
   color: white;
