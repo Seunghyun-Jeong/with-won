@@ -1,9 +1,10 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { customerApiMessage, type ApiEvidence, type ApiFormVersion, type ApiIncidentDetail, type CustomerApi } from '@/customerApi'
+import type { ReactNode } from 'react'
+import { type ApiEvidence, type ApiFormVersion, type ApiIncidentDetail, type CustomerApi } from '@/customerApi'
 import { procedureFor } from '@/customerApplication'
 import { ReviewedPdfActions } from '../application/DocumentSubmissionFlow'
 import { isGeneratedApplication, submittedEvidencePacket } from '../application/evidenceApplication'
 import { documentNames } from '../application/submissionDocuments'
+import { useMaskedEvidence } from './useMaskedEvidence'
 import { caseDate, caseTimestamp, type ReliefCase } from './caseHistory'
 import { evidenceTitle, formInfo } from './customerCaseHistory'
 import { CaseFacts, HistoryButton, HistoryFacts, HistoryLayout, HistoryLink, HistoryNotice, historyCard, historyCopy, historySecondary, historySubheading } from './HistoryLayout'
@@ -142,21 +143,6 @@ type EvidencePreviewProps = {
   file: ApiEvidence
 }
 
-function decodeEvidenceText(bytes: Uint8Array) {
-  const [first, second] = bytes
-  const encodings = first === 0xff && second === 0xfe ? ['utf-16le']
-    : first === 0xfe && second === 0xff ? ['utf-16be']
-      : ['utf-8', 'euc-kr']
-  for (const encoding of encodings) {
-    try {
-      return new TextDecoder(encoding, { fatal: true }).decode(bytes)
-    } catch {
-      // KakaoTalk exports can use UTF-8 or the Windows Korean code page.
-    }
-  }
-  return null
-}
-
 export function CustomerEvidenceScreen({ api, incidentId, file, onBack }: EvidencePreviewProps & { onBack: () => void }) {
   const title = evidenceTitle(file)
   return (
@@ -168,56 +154,55 @@ export function CustomerEvidenceScreen({ api, incidentId, file, onBack }: Eviden
 }
 
 export function CustomerEvidencePreview({ api, incidentId, file, title }: EvidencePreviewProps & { title: string }) {
-  const [source, setSource] = useState<{ url: string; type: string; text?: string | null }>()
-  const [error, setError] = useState('')
-  const [attempt, setAttempt] = useState(0)
-  useEffect(() => {
-    let active = true
-    let url: string | undefined
-    const controller = new AbortController()
-    void api.download(incidentId, file.evidenceFileId, controller.signal).then(async (blob) => {
-      if (!active) return
-      const type = file.mimeType || blob.type
-      const isText = type.startsWith('text/plain') || /\.txt$/i.test(file.originalName ?? '')
-      const text = isText ? decodeEvidenceText(new Uint8Array(await blob.arrayBuffer())) : undefined
-      if (!active) return
-      url = URL.createObjectURL(blob)
-      setSource({ url, type, text })
-    }).catch((error: unknown) => {
-      if (active) setError(customerApiMessage(error))
-    })
-    return () => { active = false; controller.abort(); if (url) URL.revokeObjectURL(url) }
-  }, [api, incidentId, file, attempt])
+  const { state, retry } = useMaskedEvidence(api, incidentId, file)
 
-  if (error) return (
+  if (state.status === 'error') return (
     <div className={`${historyCard} space-y-2`} role="alert">
-      <p>{error}</p>
-      <button type="button" className={historySecondary} onClick={() => { setError(''); setAttempt((value) => value + 1) }}>다시 조회</button>
+      <p>{state.message}</p>
+      <button type="button" className={historySecondary} onClick={retry}>다시 조회</button>
     </div>
   )
-  if (!source) return <p role="status" className={historyCopy}>첨부 파일을 불러오고 있어요.</p>
+  if (state.status === 'reading') return (
+    <div className={`${historyCard} space-y-2`} role="status">
+      <p>{state.stopped ? '아직 개인정보를 가리는 중이에요. 잠시 뒤에 다시 확인해 주세요.'
+        : '개인정보를 가리는 중이에요. 잠시 뒤 자동으로 보여 드려요.'}</p>
+      {state.stopped && <button type="button" className={historySecondary} onClick={retry}>다시 확인</button>}
+    </div>
+  )
+  if (state.status === 'unavailable') return (
+    <p role="status" className={`${historyCard} ${historyCopy}`}>
+      이 서류는 개인정보를 가린 사본을 만들지 못해 미리보기를 보여 드릴 수 없어요.
+    </p>
+  )
+  if (state.status === 'loading') return <p role="status" className={historyCopy}>첨부 파일을 불러오고 있어요.</p>
 
-  const isPdf = source.type === 'application/pdf'
+  const isPdf = state.type === 'application/pdf'
+  // 사본은 원본과 형식이 다를 수 있어(jpg 원본의 사본은 png) 받은 파일 형식으로 내려받는 이름을 맞춘다.
+  const baseName = file.originalName ?? title
+  const downloadName = state.masked ? `masked_${baseName.replace(/\.[^./]+$/, '')}.${state.type.split('/')[1]}` : baseName
   return (
     <div className="space-y-3">
-      {source.text === null ? (
+      {state.masked && (
+        <p className={historyCopy}>주민등록번호 뒷자리, 계좌번호, 휴대전화 번호, 주소는 가려서 보여 드려요.</p>
+      )}
+      {state.text === null ? (
         <p className={historyCopy}>텍스트 형식을 읽을 수 없어요. 원본 파일을 다운로드할 수 있어요.</p>
-      ) : source.text !== undefined ? (
+      ) : state.text !== undefined ? (
         <pre tabIndex={0} aria-label={`${title} 텍스트 미리보기`}
           className="max-h-[55dvh] overflow-auto rounded-lg border border-[#e0e8ef] bg-[#f8fafc] p-3 font-sans text-sm leading-relaxed whitespace-pre-wrap text-[#203b57] [overflow-wrap:anywhere]">
-          {source.text}
+          {state.text}
         </pre>
       ) : isPdf ? (
-        <iframe title={`${title} PDF 미리보기`} src={source.url} className="h-[55dvh] w-full rounded-lg border border-[#e0e8ef]" />
-      ) : source.type.startsWith('image/') ? (
-        <img alt={`${title} 미리보기`} src={source.url} className="mx-auto max-h-[55dvh] max-w-full rounded-lg object-contain" />
-      ) : source.type.startsWith('audio/') ? <audio controls src={source.url} className="w-full" /> :
+        <iframe title={`${title} PDF 미리보기`} src={state.url} className="h-[55dvh] w-full rounded-lg border border-[#e0e8ef]" />
+      ) : state.type.startsWith('image/') ? (
+        <img alt={`${title} 미리보기`} src={state.url} className="mx-auto max-h-[55dvh] max-w-full rounded-lg object-contain" />
+      ) : state.type.startsWith('audio/') ? <audio controls src={state.url} className="w-full" /> :
         <p className={historyCopy}>이 파일은 다운로드해서 열 수 있어요.</p>}
       <div className="flex flex-wrap gap-3">
-        <a className="min-h-11 font-bold text-[#0864ba] underline" href={source.url}
-          download={file.originalName ?? title}>{isPdf ? 'PDF 다운로드' : '파일 다운로드'}</a>
+        <a className="min-h-11 font-bold text-[#0864ba] underline" href={state.url}
+          download={downloadName}>{isPdf ? 'PDF 다운로드' : '파일 다운로드'}</a>
         {isPdf && (
-          <a className="min-h-11 font-bold text-[#0864ba] underline" href={source.url}
+          <a className="min-h-11 font-bold text-[#0864ba] underline" href={state.url}
             target="_blank" rel="noreferrer">새 탭에서 열기</a>
         )}
       </div>

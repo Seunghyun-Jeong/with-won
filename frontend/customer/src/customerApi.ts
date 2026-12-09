@@ -210,6 +210,10 @@ export function customerApi(accessToken: string, onExpired: () => void) {
     deleteEvidence: (id: number, evidenceId: number) => write<void>('DELETE', incident(id) + `/evidences/${evidenceId}`),
     download: (id: number, evidenceId: number, signal?: AbortSignal) => http
       .get<Blob>(incident(id) + `/evidences/${evidenceId}/content`, { responseType: 'blob', signal }).then(({ data }) => data),
+    // 개인정보를 가린 사본만 받는다. 사본을 만들지 않는 형식은 원본이 오고 masked가 false다.
+    maskedContent: (id: number, evidenceId: number, signal?: AbortSignal) => http
+      .get<Blob>(incident(id) + `/evidences/${evidenceId}/masked-content`, { responseType: 'blob', signal })
+      .then(({ data, headers }) => ({ blob: data, masked: headers['x-evidence-copy'] === 'MASKED' })),
     prechecks: (id: number, signal?: AbortSignal) => get<Precheck>(incident(id) + '/evidences/prechecks', undefined, signal),
     prepareFromEvidence: (id: number) =>
       write<EvidenceApplication>('POST', incident(id) + '/evidences/application-preview', undefined, undefined, 120_000),
@@ -240,6 +244,20 @@ export function evidenceDocumentIssues(error: unknown): EvidenceDocumentIssue[] 
   const response = error.response
   return response?.status === 422 && response.data?.code === 'INVALID_APPLICATION_DOCUMENTS' && Array.isArray(response.data.issues)
     ? response.data.issues : []
+}
+
+export type MaskedCopyReason = 'READING' | 'UNAVAILABLE'
+
+// responseType이 blob이라 오류 본문도 Blob으로 오므로 텍스트로 읽어 JSON으로 푼다.
+export async function maskedCopyReason(error: unknown): Promise<MaskedCopyReason | undefined> {
+  if (!axios.isAxiosError(error) || error.response?.status !== 409 || !(error.response.data instanceof Blob)) return undefined
+  try {
+    const body = JSON.parse(await error.response.data.text()) as { code?: string; reason?: string }
+    return body.code === 'MASKED_COPY_NOT_READY' && (body.reason === 'READING' || body.reason === 'UNAVAILABLE')
+      ? body.reason : undefined
+  } catch {
+    return undefined
+  }
 }
 
 export function customerApiCode(error: unknown) {

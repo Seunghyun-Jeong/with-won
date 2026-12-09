@@ -15,6 +15,7 @@ import com.withwon.auth.JwtAccessDeniedHandler;
 import com.withwon.auth.JwtAuthenticationEntryPoint;
 import com.withwon.auth.JwtAuthenticationFilter;
 import com.withwon.auth.SecurityConfig;
+import com.withwon.domain.evidence.MaskedCopyNotReadyException;
 import com.withwon.domain.incident.IncidentNotAssignedException;
 import com.withwon.employee.evidence.service.EmployeeEvidenceLineService;
 import com.withwon.integration.ai.dto.Bbox;
@@ -83,7 +84,7 @@ class EmployeeEvidenceLineControllerTest {
 
     @Test
     void 쪽_그림은_사본이_없으면_409와_MASKED_COPY_NOT_READY_코드() throws Exception {
-        when(service.pagePng(7L, 1L, 5L, 1)).thenThrow(new MaskedCopyNotReadyException());
+        when(service.pagePng(7L, 1L, 5L, 1)).thenThrow(new MaskedCopyNotReadyException(MaskedCopyNotReadyException.Reason.READING));
 
         mvc.perform(get(BASE + "/pages/1").header("Authorization", EMPLOYEE))
                 .andExpect(status().isConflict())

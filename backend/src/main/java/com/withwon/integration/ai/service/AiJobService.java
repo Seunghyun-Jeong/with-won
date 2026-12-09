@@ -141,7 +141,7 @@ public class AiJobService {
 
     private static final Logger log = LoggerFactory.getLogger(AiJobService.class);
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    static final List<String> READABLE_MIME_TYPES = List.of("application/pdf", "image/png", "image/jpeg");
+    public static final List<String> READABLE_MIME_TYPES = List.of("application/pdf", "image/png", "image/jpeg");
 
     private final AiJobRepository jobs;
     private final AiEvidenceRepository evidences;
