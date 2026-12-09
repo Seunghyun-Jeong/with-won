@@ -10,7 +10,6 @@ import com.withwon.domain.supplement.SupplementRequest;
 import com.withwon.domain.supplement.SupplementRequestRepository;
 import com.withwon.domain.amendment.AmendmentRequest;
 import com.withwon.domain.amendment.AmendmentRequestRepository;
-import com.withwon.domain.refund.RefundCompletionService;
 import com.withwon.domain.refund.RefundResultRecord;
 import com.withwon.domain.refund.RefundResultRecordRepository;
 import org.springframework.data.domain.Page;
@@ -36,7 +35,6 @@ public class CustomerIncidentService {
     private final RefundResultRecordRepository refundResultRecordRepository;
     private final IncidentTransactionRepository incidentTransactionRepository;
     private final ApplicationFormVersionRepository applicationFormVersionRepository;
-    private final RefundCompletionService refundCompletionService;
 
     public CustomerIncidentService(IncidentRepository incidentRepository,
                                    ApplicationRepository applicationRepository,
@@ -45,8 +43,7 @@ public class CustomerIncidentService {
                                    AmendmentRequestRepository amendmentRequestRepository,
                                    RefundResultRecordRepository refundResultRecordRepository,
                                    IncidentTransactionRepository incidentTransactionRepository,
-                                   ApplicationFormVersionRepository applicationFormVersionRepository,
-                                   RefundCompletionService refundCompletionService) {
+                                   ApplicationFormVersionRepository applicationFormVersionRepository) {
         this.incidentRepository = incidentRepository;
         this.applicationRepository = applicationRepository;
         this.applicationConsentRepository = applicationConsentRepository;
@@ -55,7 +52,6 @@ public class CustomerIncidentService {
         this.refundResultRecordRepository = refundResultRecordRepository;
         this.incidentTransactionRepository = incidentTransactionRepository;
         this.applicationFormVersionRepository = applicationFormVersionRepository;
-        this.refundCompletionService = refundCompletionService;
     }
 
     public List<Incident> findCustomerIncidents(Long customerId) {
@@ -93,18 +89,15 @@ public class CustomerIncidentService {
         return applicationRepository.findAllByIncident_Customer_IdAndIncident_IdInOrderByIdAsc(customerId, incidentIds)
                 .stream().collect(Collectors.groupingBy(application -> application.getIncident().getId()))
                 .entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey,
-                        entry -> customerApplicationStatuses(entry.getKey(), entry.getValue())));
+                        entry -> customerApplicationStatuses(entry.getValue())));
     }
 
-    public Map<String, String> customerApplicationStatuses(Long incidentId, List<Application> applications) {
+    // 고객에게도 실제 상태값만 보낸다. 금감원 제출 때 계좌별 모의 환급액이 먼저 저장되므로(DecisionService),
+    // 환급액 등록 여부로 상태를 앞당기면 직원 웹보다 먼저 "환급금 확정"이 보인다.
+    public Map<String, String> customerApplicationStatuses(List<Application> applications) {
         Map<String, String> statuses = new LinkedHashMap<>();
         for (Application application : applications) {
-            String status = application.getStatus();
-            if ("REFUND".equals(application.getApplicationType()) && "FSS_SUBMITTED".equals(status)
-                    && refundCompletionService.isCompleted(incidentId)) {
-                status = "REFUND_CONFIRMED";
-            }
-            statuses.put(application.getApplicationType(), status);
+            statuses.put(application.getApplicationType(), application.getStatus());
         }
         return statuses;
     }
