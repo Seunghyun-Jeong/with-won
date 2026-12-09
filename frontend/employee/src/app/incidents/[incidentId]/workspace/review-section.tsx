@@ -259,10 +259,13 @@ function RefundPanel({ data, review, accounts }: { data: CaseData; review?: Tran
   // 모의 금융감독원 결정은 계좌별 확정 피해액의 30%(원 미만 버림)로 고정되어 있다. DB 저장값을 우선 쓰되,
   // 외부에서 DB를 보정해 사건 API에 아직 반영되지 않은 경우에도 결정 수신 뒤에는 같은 정책 금액을 보여 준다.
   const mockRefundTotal = accounts.reduce((sum, account) => sum + Math.floor(account.inflow * 0.3), 0);
-  const displayedRefundTotal = refundAmountsAvailable
-    ? recordedRefundTotal
-    : reached(status, "REFUND_CONFIRMED") && accounts.length > 0 ? mockRefundTotal : undefined;
-  const refundAmountText = displayedRefundTotal === undefined ? "금액 자료 미수신" : won(displayedRefundTotal);
+  // 환급금은 금융감독원 결정을 받은 뒤에만 보여 준다. 서버는 시연용 모의 환급액(30%)을 제출할 때 미리 저장해 두므로(RefundProgressService.recordMockRefundAmounts)
+  // 기록 유무로만 가리면 결정 전에도 금액이 보여 이미 정해진 것으로 읽힌다.
+  const decisionReceived = reached(status, "REFUND_CONFIRMED");
+  const displayedRefundTotal = !decisionReceived ? undefined
+    : refundAmountsAvailable ? recordedRefundTotal : accounts.length > 0 ? mockRefundTotal : undefined;
+  const refundAmountText = !decisionReceived ? "금융감독원 결정 전"
+    : displayedRefundTotal === undefined ? "금액 자료 미수신" : won(displayedRefundTotal);
   const submittedDecision = (summary.decisions ?? []).find((decision) => decision.applicationId === application.applicationId && decision.decisionType === "SUBMIT_TO_FSS");
   const reportBase: ReportLine[] = [
     { label: "사건번호", value: summary.incident.incidentNumber },
