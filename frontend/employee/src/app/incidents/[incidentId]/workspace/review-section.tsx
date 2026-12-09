@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  calculateCompensation, completeCompensationPayout, completeRefund, decideApplication, EmployeeApiError, errorState,
+  calculateCompensation, completeCompensationPayout, completeRefund, conflictMessage, decideApplication, EmployeeApiError, errorState,
   getCompensationCheckItems, getEmployeeIncident, getTransactionReviewData, notifyRefundBranch, queueCompensationPayout, saveCompensationReview,
   type CheckItemLine, type CheckStatus, type CompensationCalculation, type DecisionSummary, type TransactionReviewData,
 } from "../../../employee-service";
@@ -19,6 +19,8 @@ type Account = { fraudBankCode: string; fraudAccountNumber: string; inflow: numb
 type StepState = "done" | "current" | "todo";
 
 const checkLabels: Record<CheckStatus, string> = { APPLIES: "해당", NOT_APPLIES: "비해당", NEEDS_CHECK: "확인 필요" };
+// 배상비율 막대를 멈춘 뒤 서버 계산을 부르기까지 기다리는 시간. 끄는 중에는 부르지 않으려는 값이다.
+const CALC_DELAY_MS = 300;
 const accountKey = (account: { fraudBankCode: string; fraudAccountNumber: string }) => `${account.fraudBankCode}:${account.fraudAccountNumber}`;
 
 // 사기이용계좌는 담당자가 확정한 피해 거래의 수취 계좌다(직원-37).
@@ -386,6 +388,7 @@ function CompensationPanel({ data, review, accounts }: { data: CaseData; review?
   const [loadError, setLoadError] = useState("");
   const [edits, setEdits] = useState<Record<string, CheckStatus>>({});
   const [rate, setRate] = useState(30);
+  // 서버가 마지막으로 계산해 저장한 결과. 승인은 이 계산 id로 하므로 비율(rate)과 같은 비율로 계산된 것이어야 한다.
   const [calculation, setCalculation] = useState<CompensationCalculation>();
   const [revision, setRevision] = useState(0);
   const [historyStep, setHistoryStep] = useState<number | null>(() =>
@@ -419,14 +422,42 @@ function CompensationPanel({ data, review, accounts }: { data: CaseData; review?
     return () => controller.abort();
   }, [applicationId, revision, router]);
 
-  if (!application) return <p className={css.note}>이 사건에는 자율배상 신청이 없습니다.</p>;
-
   // 신청서 검토 및 심사(1단계)는 결정 전까지만 고칠 수 있다. 승인·반려·철회 뒤에는 읽기 전용이다.
   const decided = ended || approved;
   const registered = new Set((summary.refund ?? []).map(accountKey));
   const refundStatus = applicationOf(summary, "REFUND")?.status;
   const refundsDone = ["REJECTED", "WITHDRAWN"].includes(refundStatus ?? "")
     || (accounts.length > 0 && accounts.every((account) => registered.has(accountKey(account))));
+  // 피해 거래(review)를 읽기 전에는 사기이용계좌를 몰라 환급 자료가 다 왔는지 판단할 수 없으니 계산을 부르지 않는다.
+  const canCalculate = canEdit && !decided && applicationId !== undefined && review !== undefined && (accounts.length === 0 || refundsDone);
+
+  // 비율을 바꾸고 CALC_DELAY_MS 동안 더 바꾸지 않으면(막대를 놓으면) 서버(EMP-31)가 계산해 저장한다.
+  // 끄는 동안 매번 부르면 계산 기록이 비율마다 쌓이므로 멈췄을 때 한 번만 부른다. 늦게 온 옛 비율 응답은 버린다.
+  const [calculating, setCalculating] = useState(false);
+  const calcRequest = useRef(0);
+  useEffect(() => {
+    if (!canCalculate) return;
+    const request = ++calcRequest.current;
+    const timer = setTimeout(() => {
+      setCalculating(true);
+      calculateCompensation(applicationId, { rate, version: summary.version }).then((result) => {
+        if (request === calcRequest.current) setCalculation(result);
+      }).catch((problem: unknown) => {
+        if (request !== calcRequest.current) return;
+        if (problem instanceof EmployeeApiError && problem.status === 409) {
+          setMessage({ text: conflictMessage, error: true });
+          reloadAll();
+        } else if (errorState(problem) === "session") router.replace("/incidents/status?state=session");
+        else setMessage({ text: "배상액을 계산하지 못했습니다. 잠시 뒤 배상비율을 다시 움직여 주세요.", error: true });
+      }).finally(() => { if (request === calcRequest.current) setCalculating(false); });
+    }, CALC_DELAY_MS);
+    return () => clearTimeout(timer);
+    // reloadAll, setMessage는 렌더마다 새로 만들어져 넣으면 계산이 반복된다. 계산 입력은 비율, 사건 version, 계산 가능 여부뿐이다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canCalculate, applicationId, rate, summary.version]);
+
+  if (!application) return <p className={css.note}>이 사건에는 자율배상 신청이 없습니다.</p>;
+
   const keyOf = (item: CheckItemLine) => `${item.itemCode}:${item.incidentTransactionId ?? ""}`;
   // 아직 저장한 판단이 없으면 AI 제안을 초기값으로 보여 준다. 직원은 다른 항목만 바꾸면 된다.
   const judged = (item: CheckItemLine) => edits[keyOf(item)] ?? item.employeeStatus ?? item.suggestedStatus;
@@ -449,19 +480,18 @@ function CompensationPanel({ data, review, accounts }: { data: CaseData; review?
     }
   }
 
-  async function calculate() {
-    const saved = await run(async () => {
-      setCalculation(await calculateCompensation(application!.applicationId, { rate, version: summary.version }));
-    }, "");
-    // 계산 결과는 아래 산정 배상액에 바로 보이므로 성공 안내는 띄우지 않는다. 실패 안내만 남긴다.
-    if (saved) setMessage(undefined);
-  }
+  // 막대를 끄는 동안은 서버 응답을 기다리지 않고 마지막 서버 계산의 배상 기준 금액으로 바로 보여 준다.
+  // 서버 식(CompensationCalculationService: 기준 금액 x 비율 / 100, 원 미만 버림)의 미리보기 사본이고, 막대를 놓으면 서버 값으로 바뀐다.
+  // 기준 금액과 비율이 정수라 곱한 값도 정수여서 나눗셈 한 번의 버림만 있다.
+  const previewAmount = calculation ? Math.floor(calculation.baseAmount * rate / 100) : undefined;
+  // 화면 비율로 서버가 계산을 끝냈을 때만 승인할 수 있다. 그 전에 승인하면 다른 비율의 계산이 저장된다.
+  const confirmedCalculation = calculation && calculation.rate === rate && !calculating ? calculation : undefined;
 
   async function decide(decisionType: string, reason: string, publicReason: string) {
     idempotency.current ??= crypto.randomUUID();
     const key = idempotency.current;
     const saved = await run(() => decideApplication(application!.applicationId, key, {
-      decisionType: decisionType as "APPROVE" | "REJECT", calculationId: decisionType === "APPROVE" ? calculation?.calculationId : undefined,
+      decisionType: decisionType as "APPROVE" | "REJECT", calculationId: decisionType === "APPROVE" ? confirmedCalculation?.calculationId : undefined,
       reason, publicReason, version: summary.version,
     }), decisionType === "APPROVE" ? "자율배상을 승인했습니다." : "자율배상을 반려했습니다.");
     idempotency.current = undefined;
@@ -624,15 +654,14 @@ function CompensationPanel({ data, review, accounts }: { data: CaseData; review?
         <div><span>직원 입력 배상비율</span><b style={{ color: "var(--blue)" }}>{rate}%</b></div>
       </div>
       <input className={css.slider} type="range" min={0} max={100} step={1} value={rate} disabled={!canEdit || decided}
-        aria-label="배상비율" onChange={(event) => { setRate(Number(event.target.value)); setCalculation(undefined); }} />
+        aria-label="배상비율" onChange={(event) => setRate(Number(event.target.value))} />
       <div className={css.rows}><div className={css.note}><span>0%</span><span>50%</span><span>100%</span></div></div>
-      {canEdit && !decided && <div className={css.actions}>
-        <button type="button" className={css.outline} disabled={busy || (accounts.length > 0 && !refundsDone)} onClick={() => void calculate()}>배상액 계산</button>
-      </div>}
       <div className={css.bigAmount}>
         <p>산정 배상액</p>
-        <strong>{calculation ? won(calculation.compensationAmount) : "—"}</strong>
-        {/* 계산 버튼이 막힌 이유라 환급액 자료가 없을 때만 알린다. */}
+        <strong>{previewAmount !== undefined ? won(previewAmount) : "—"}</strong>
+        {/* 미리보기 숫자는 승인에 쓸 수 없으므로 서버 확정 전이라는 것을 알린다. */}
+        {previewAmount !== undefined && !confirmedCalculation && canCalculate && <p role="status">서버에서 배상액을 확정하는 중입니다</p>}
+        {/* 계산이 막힌 이유라 환급액 자료가 없을 때만 알린다. */}
         {!refundsDone && <p>계좌별 환급액 자료를 기다리고 있습니다</p>}
       </div>
       {calculation && calculation.accountCalculations.length > 0 && <table className={css.table}>
@@ -644,16 +673,16 @@ function CompensationPanel({ data, review, accounts }: { data: CaseData; review?
           <td className={css.right}>{won(account.baseAmount)}</td>
         </tr>)}</tbody>
       </table>}
-      {/* 계산 결과 아래에서 비슷한 과거 사건의 확정 결정을 참고한다. 적용하면 위 슬라이더만 옮기고 계산은 직원이 다시 누른다. */}
+      {/* 계산 결과 아래에서 비슷한 과거 사건의 확정 결정을 참고한다. 적용하면 위 슬라이더를 옮기고 서버가 그 비율로 다시 계산한다. */}
       <SimilarRatePanel incidentId={incidentId} version={summary.version} canApply={canEdit && !decided} currentRate={rate}
-        onApply={(value) => { setRate(value); setCalculation(undefined); }} />
+        onApply={setRate} />
     </section>
     <section className={css.card} aria-label="자율배상 최종 결정">
       <div className={css.cardHead}><div>
         <h2>자율배상 최종 결정</h2>
       </div></div>
       {canEdit && <DecisionForm busy={busy} disabled={decided}
-        options={[{ value: "APPROVE", label: "승인", disabled: !calculation || calculation.compensationAmount === 0 }, { value: "REJECT", label: "반려" }]}
+        options={[{ value: "APPROVE", label: "승인", disabled: !confirmedCalculation || confirmedCalculation.compensationAmount === 0 }, { value: "REJECT", label: "반려" }]}
         onSubmit={decide} />}
     </section>
     </>;
