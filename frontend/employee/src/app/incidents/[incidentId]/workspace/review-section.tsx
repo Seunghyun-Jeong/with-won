@@ -668,7 +668,7 @@ function CompensationPanel({ data, review, accounts }: { data: CaseData; review?
       {calculation && calculation.accountCalculations.length > 0 && <table className={css.table}>
         <thead><tr><th>사기이용계좌</th><th className={css.right}>피해 거래 합</th><th className={css.right}>배상 대상 합</th><th className={css.right}>계좌 환급금</th><th className={css.right}>차감 환급금</th><th className={css.right}>배상 기준</th></tr></thead>
         <tbody>{calculation.accountCalculations.map((account) => <tr key={accountKey(account)}>
-          <th scope="row">{account.fraudBankCode} {account.fraudAccountNumber}</th>
+          <th scope="row">{account.fraudBankCode} {maskAccountNumber(account.fraudAccountNumber)}</th>
           <td className={css.right}>{won(account.damageAmount)}</td><td className={css.right}>{won(account.targetAmount)}</td>
           <td className={css.right}>{won(account.refundAmount)}</td><td className={css.right}>− {won(account.allocatedRefund)}</td>
           <td className={css.right}>{won(account.baseAmount)}</td>
