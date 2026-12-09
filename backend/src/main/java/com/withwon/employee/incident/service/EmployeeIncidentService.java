@@ -14,6 +14,7 @@ import com.withwon.domain.application.ApplicationRepository;
 import com.withwon.domain.decision.DecisionRepository;
 import com.withwon.domain.employee.Employee;
 import com.withwon.domain.employee.EmployeeRepository;
+import com.withwon.domain.incident.FraudType;
 import com.withwon.domain.incident.Incident;
 import com.withwon.domain.incident.IncidentRepository;
 import com.withwon.domain.refund.RefundResultRecordRepository;
@@ -124,6 +125,7 @@ public class EmployeeIncidentService {
     public EmployeeIncidentListResponse search(
             Long requesterEmployeeId,
             String keyword,
+            FraudType fraudType,
             String status,
             String applicationType,
             String assignmentStatus,
@@ -134,7 +136,8 @@ public class EmployeeIncidentService {
                 .orElseThrow(() -> new IllegalStateException("Authenticated employee not found."));
 
         Page<Incident> page = incidentRepository.search(
-                blankToNull(keyword), blankToNull(status), blankToNull(applicationType),
+                blankToNull(keyword), fraudType == null ? null : fraudType.name(),
+                blankToNull(status), blankToNull(applicationType),
                 toAssignedFlag(assignmentStatus), startDate, endDate, pageable);
 
         // deadline은 건별 조회라 N+1이다(페이지 크기가 작아 당장은 괜찮지만 느려지면 배치 조회로 바꿀 것).
