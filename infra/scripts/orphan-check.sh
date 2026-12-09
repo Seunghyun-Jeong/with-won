@@ -27,9 +27,10 @@ show "NAT Gateway" "$(aws ec2 describe-nat-gateways --region "$REGION" \
   --filter "Name=tag:Team,Values=$TEAM_TAG" "Name=state,Values=pending,available" \
   --query 'NatGateways[].NatGatewayId' --output text)"
 
+# NAT 용 EIP(a3-dev-nat-*)는 고정 IP 로 일부러 남겨둠 (2026-12-09, 법제처 서버 IP 등록) → 제외
 show "놀고 있는 Elastic IP" "$(aws ec2 describe-addresses --region "$REGION" \
   --filters "Name=tag:Team,Values=$TEAM_TAG" \
-  --query 'Addresses[?AssociationId==null].PublicIp' --output text)"
+  --query 'Addresses[?AssociationId==null && !contains(join(``, Tags[?Key==`Name`].Value || `[]`), `-nat-`)].PublicIp' --output text)"
 
 show "로드밸런서 (Terraform)" "$(aws resourcegroupstaggingapi get-resources --region "$REGION" \
   --resource-type-filters elasticloadbalancing:loadbalancer \

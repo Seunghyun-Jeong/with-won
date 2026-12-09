@@ -1,6 +1,9 @@
 locals {
   az_count  = length(var.azs)
   nat_count = var.power ? (var.nat_per_az ? local.az_count : 1) : 0
+  # EIP 는 power 와 상관없이 유지 (2026-12-09) → down/up 해도 나가는 IP 가 안 바뀜
+  #   외부 서비스(법제처 OPEN API)가 서버 IP 등록을 요구해서. 쉬는 EIP 는 개당 시간당 약 0.005달러
+  eip_count = var.nat_per_az ? local.az_count : 1
 }
 
 resource "aws_vpc" "this" {
@@ -104,10 +107,10 @@ resource "aws_route_table_association" "data" {
 }
 
 # ---------------------------------------------------------------------------
-# NAT (power=false 면 EIP 까지 같이 삭제 → idle EIP 과금 없음)
+# NAT (power=false 면 NAT 만 삭제, EIP 는 남김 → 고정 IP. 2026-12-09 전에는 EIP 도 삭제했음)
 # ---------------------------------------------------------------------------
 resource "aws_eip" "nat" {
-  count  = local.nat_count
+  count  = local.eip_count
   domain = "vpc"
   tags   = { Name = "${var.name}-nat-${count.index}" }
 }
