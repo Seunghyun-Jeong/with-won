@@ -8,8 +8,10 @@ import com.withwon.integration.ai.dto.MaskLabel;
 import com.withwon.integration.ai.dto.MaskLabel.Kind;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -35,16 +37,19 @@ public class MaskLabelStore {
         this.jobs = jobs;
     }
 
-    /** 사건의 지금까지 매긴 라벨 전체 */
+    /**
+     * 사건의 지금까지 매긴 라벨 전체. 서버가 여러 대라 같은 사건의 READ 작업이 동시에 돌면 서로의 결과를 못 보고 같은 라벨([피해자] 등)을
+     * 각자 새 라벨로 저장한다. 라벨과 값이 모두 같은 것은 하나로 읽는다. 같은 라벨에 값이 다른 것은 남겨서 LabelLinker가 드러내게 한다.
+     */
     public List<MaskLabel> labels(long incidentId) {
-        List<MaskLabel> labels = new ArrayList<>();
+        Set<MaskLabel> labels = new LinkedHashSet<>();
         for (AiJob job : jobs.findAllByIncidentIdAndJobTypeAndStatusOrderByIdAsc(incidentId, JobType.READ, JobStatus.DONE)) {
             for (JsonNode label : JSON.readTree(job.getResultData()).path("newLabels")) {
                 labels.add(new MaskLabel(label.path("label").stringValue(),
                         Kind.valueOf(label.path("kind").stringValue()), label.path("value").stringValue()));
             }
         }
-        return labels;
+        return List.copyOf(labels);
     }
 
     /** READ 작업 result_data에 저장할 JSON 문자열. newLabels는 이 작업이 새로 매긴 라벨만이다. */
