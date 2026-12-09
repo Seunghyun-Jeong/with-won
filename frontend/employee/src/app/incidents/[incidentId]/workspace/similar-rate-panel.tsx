@@ -39,7 +39,7 @@ function rowsOf(data: SimilarCases): { rows: Row[]; picked: boolean } {
 }
 
 // 자율배상 배상비율을 정할 때 비슷한 과거 사건의 확정 결정을 참고로 보여 준다.
-// 과거 배상비율은 그 사건의 확정 결정일 뿐 이 사건의 추천값이 아니다. "이 비율 적용"은 슬라이더만 옮기고 계산·결정은 직원이 한다.
+// 과거 배상비율은 그 사건의 확정 결정일 뿐 이 사건의 추천값이 아니다. "이 비율 적용"은 슬라이더만 옮기고(서버가 그 비율로 다시 계산한다) 결정은 직원이 한다.
 export function SimilarRatePanel({ incidentId, version, canApply, currentRate, onApply }: {
   incidentId: string; version: number; canApply: boolean; currentRate: number; onApply: (rate: number) => void;
 }) {
