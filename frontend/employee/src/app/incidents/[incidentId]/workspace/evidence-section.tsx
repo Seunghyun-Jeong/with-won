@@ -13,7 +13,7 @@ const requiredDocuments = [
   { type: "ID_CARD", label: "신분증 사본" },
 ] as const;
 
-// 직원이 고객이 낸 원본을 그대로 확인하는 화면이다. AI 분류·불일치 검토와 보완 요청은 각자의 메뉴(AI 분석 종합, 보완 요청)에서 다룬다.
+// 직원이 고객이 낸 서류를 개인정보를 가린 사본으로 확인하는 화면이다. AI 분류·불일치 검토와 보완 요청은 각자의 메뉴(AI 분석 종합, 보완 요청)에서 다룬다.
 export function EvidenceSection({ data }: { data: CaseData }) {
   const { incidentId, documents, analysisError } = data;
   const files = documents?.evidenceFiles ?? [];
@@ -21,7 +21,7 @@ export function EvidenceSection({ data }: { data: CaseData }) {
   const selected = files.find((file) => file.evidenceFileId === selectedId) ?? files[0];
 
   return <>
-    <PageTitle title="증빙자료 검토" description="고객이 제출한 원본 파일을 확인합니다." />
+    <PageTitle title="증빙자료 검토" description="고객이 제출한 서류를 개인정보를 가린 사본으로 확인합니다." />
     <section className={css.card}>
       <div className={css.cardHead}>
         <div>
@@ -47,7 +47,8 @@ export function EvidenceSection({ data }: { data: CaseData }) {
               </button>)}
             </div>
             <div className={css.viewer}>
-              <header><span>{selected?.fileName}</span><span>{selected?.mimeType}</span></header>
+              {/* 보이는 파일은 원본이 아니라 서버가 만든 사본(형식도 원본과 다를 수 있음)이라 원본 mime 대신 사본임을 적는다. */}
+              <header><span>{selected?.fileName}</span><span>개인정보 가린 사본</span></header>
               {selected && <OriginalPane key={`${selected.evidenceFileId}-${selected.evidenceVersionId}`} incidentId={incidentId} file={selected} />}
             </div>
           </div>}

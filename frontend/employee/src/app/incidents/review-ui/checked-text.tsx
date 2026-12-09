@@ -28,10 +28,11 @@ export function EvidenceQuotes({ evidence }: { evidence: NonNullable<EvidenceChe
 
 // 팝업과 펼친 목록(승인 화면)이 같이 쓰는 근거 상세: 이유, 인용문, 원본 줄 미리보기.
 // incidentId가 없으면 인용문만 보이고 원본 미리보기는 그리지 않는다.
+// 근거가 확인된(VERIFIED) 항목은 확인이 필요한 이유가 없으니 이유 줄을 그리지 않는다(사건 상세 타임라인 근거 모달이 VERIFIED에도 이 컴포넌트를 쓴다).
 export function CheckDetails({ check, incidentId }: { check: Partial<EvidenceCheck>; incidentId?: string }) {
   const evidence = check.evidence ?? [];
   return <>
-    <span className={css.checkReasons}>{reasonsOf(check).map((reason) => <span key={reason}>{reason}</span>)}</span>
+    {check.status !== "VERIFIED" && <span className={css.checkReasons}>{reasonsOf(check).map((reason) => <span key={reason}>{reason}</span>)}</span>}
     <EvidenceQuotes evidence={evidence} />
     {incidentId && evidence.length > 0 && <EvidencePreviews incidentId={incidentId} evidence={evidence} />}
   </>;
