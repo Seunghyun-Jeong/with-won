@@ -14,6 +14,8 @@ const filters: { value: Filter; label: string }[] = [
   { value: "all", label: "전체" }, { value: "law", label: "현행법령" }, { value: "case", label: "판례" },
 ];
 const labels = { law: "현행법령", case: "판례" };
+// 처음 화면의 예시 검색어 (누르면 바로 검색)
+const examples = ["전기통신금융사기", "전기통신금융사기 제4조", "지급정지", "보이스피싱 손해배상"];
 const messages: Record<string, string> = {
   invalid: "검색어나 조회 조건을 확인해 주세요.",
   login: "직원 계정으로 로그인한 후 법령·판례를 조회해 주세요.",
@@ -41,6 +43,26 @@ function textBlocks(text: string) {
   return text.split(/\n\s*\n|\n(?=\s*\[\d+\])/).map((block) => block.trim()).filter(Boolean);
 }
 
+// "제4조의2 지급정지" → 번호(제4조의2) + 이름(지급정지)
+function splitHeading(title: string) {
+  const match = /^(제\d+조(?:의\d+)?)\s*(.*)$/.exec(title);
+  return match ? { no: match[1], name: match[2] } : { no: "", name: title };
+}
+
+// 문단 앞 번호(①, 1., 가., [1])를 떼어 내어쓰기로 보여 준다. 조문 첫 줄의 "제4조(지급정지)"는 제목과 겹쳐 뺀다
+function splitMarker(text: string) {
+  const body = text.replace(/^제\d+조(?:의\d+)?\([^)]*\)\s*/, "");
+  const match = /^(\[\d+\]|[\u2460-\u2473]|\d{1,2}\.|[가-하]\.)\s*/.exec(body);
+  return match ? { marker: match[1], body: body.slice(match[0].length) } : { marker: "", body };
+}
+
+// 로딩 자리 표시 (회색 막대)
+function Skeleton({ lines }: { lines: number[] }) {
+  return <div className={lawCss.skeleton} aria-hidden="true">
+    {lines.map((width, index) => <span key={index} style={{ width: width + "%" }} />)}
+  </div>;
+}
+
 async function lookup<T>(parameters: URLSearchParams, signal: AbortSignal): Promise<T> {
   const headers = new Headers();
   const authorization = employeeAuthorization();
@@ -66,6 +88,7 @@ export function LawReference() {
   const [page, setPage] = useState(1);
   const [results, setResults] = useState<LegalResult[]>([]);
   const [total, setTotal] = useState(0);
+  const [totals, setTotals] = useState<Partial<Record<LegalKind, number>>>({});
   const [lastPage, setLastPage] = useState(1);
   const [searching, setSearching] = useState(false);
   const [searchErrors, setSearchErrors] = useState<string[]>([]);
@@ -74,6 +97,7 @@ export function LawReference() {
   const [sectionId, setSectionId] = useState("");
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [detailError, setDetailError] = useState("");
+  const [copied, setCopied] = useState(false);
   const searchRequest = useRef<AbortController | null>(null);
   const detailRequest = useRef<AbortController | null>(null);
 
@@ -120,6 +144,7 @@ export function LawReference() {
     setSearching(true);
     setResults([]);
     setTotal(0);
+    setTotals({});
     setLastPage(1);
     setSelected(undefined);
     setDetail(undefined);
@@ -136,10 +161,31 @@ export function LawReference() {
     const nextResults = items.flatMap(({ results }) => results);
     setResults(nextResults);
     setTotal(items.reduce((sum, item) => sum + item.total, 0));
+    setTotals(Object.fromEntries(responses.flatMap((response, index) =>
+      response.status === "fulfilled" ? [[kinds[index], response.value.total]] : [])));
     setLastPage(Math.max(1, ...items.map(({ total }) => Math.ceil(total / legalPageSize))));
     setSearchErrors(errors);
     setSearching(false);
     if (nextResults[0]) void selectResult(nextResults[0], nextQuery);
+  }
+
+  function searchExample(example: string) {
+    setInput(example);
+    void runSearch(example, filter, 1);
+  }
+
+  // 지금 보고 있는 조문·항목을 "법령명 제N조 …\n본문" 형태로 복사 (심사 메모·보고서 인용용)
+  async function copySection() {
+    if (!detail || !section || !selected) return;
+    const body = section.paragraphs.flatMap(({ text }) => textBlocks(text)).join("\n");
+    const source = selected.kind === "law" ? "" : "\n(" + (detail.subtitle || selected.subtitle) + ")";
+    try {
+      await navigator.clipboard.writeText(detail.title + " " + section.title + "\n" + body + source);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCopied(false);
+    }
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -156,6 +202,7 @@ export function LawReference() {
     setPage(1);
     setResults([]);
     setTotal(0);
+    setTotals({});
     setLastPage(1);
     setSearching(false);
     setSearchErrors([]);
@@ -197,20 +244,32 @@ export function LawReference() {
           {searchErrors.map((error) => <p key={error}>{error}</p>)}
           <SupportLink href="https://www.law.go.kr/" icon="external" external>국가법령정보센터에서 검색</SupportLink>
         </div>}
-        {!query && <p className={lawCss.status}>검색어를 입력하고 검색을 눌러 주세요.</p>}
+        {!query && <div className={lawCss.empty}>
+          <p>법령명, 조문 번호, 판례 사건번호나 키워드로 찾아보세요.</p>
+          <div className={lawCss.examples}>
+            {examples.map((example) => <button key={example} type="button" onClick={() => searchExample(example)}>{example}</button>)}
+          </div>
+        </div>}
+        {searching && <Skeleton lines={[92, 60, 85, 55, 90, 62]} />}
         {query && !searching && !results.length && !searchErrors.length && <p className={lawCss.status}>검색 결과가 없습니다.</p>}
-        {results.length > 0 && <ul className={lawCss.results}>{results.map((result) => {
-          const active = selected?.id === result.id && selected.kind === result.kind;
-          return <li key={result.kind + ":" + result.id}>
-            <button type="button" aria-pressed={active} aria-controls="legal-reference-detail" onClick={() => { void selectResult(result, query); }}>
-              <span className={lawCss.resultHead}>
-                <span className={lawCss.kind} data-kind={result.kind}>{labels[result.kind]}</span>
-                <strong><Highlight text={result.title} terms={terms} /></strong>
-              </span>
-              {result.subtitle && <small>{result.subtitle}</small>}
-            </button>
-          </li>;
-        })}</ul>}
+        {(["law", "case"] as LegalKind[]).map((kind) => {
+          const group = results.filter((result) => result.kind === kind);
+          if (!group.length) return null;
+          return <div key={kind} className={lawCss.group}>
+            <h3 className={lawCss.groupTitle} data-kind={kind}>{labels[kind]}
+              <small>{(totals[kind] ?? group.length).toLocaleString("ko-KR")}건</small></h3>
+            <ul className={lawCss.results}>{group.map((result) => {
+              const active = selected?.id === result.id && selected.kind === result.kind;
+              return <li key={result.kind + ":" + result.id}>
+                <button type="button" data-kind={result.kind} aria-pressed={active} aria-controls="legal-reference-detail"
+                  onClick={() => { void selectResult(result, query); }}>
+                  <strong><Highlight text={result.title} terms={terms} /></strong>
+                  {result.subtitle && <small>{result.subtitle}</small>}
+                </button>
+              </li>;
+            })}</ul>
+          </div>;
+        })}
         {!searching && query && (page > 1 || lastPage > 1) && <nav className={lawCss.pagination} aria-label="검색 결과 페이지">
           <button type="button" className={styles.button} disabled={page <= 1} onClick={() => { void runSearch(query, filter, page - 1); }}>이전</button>
           <span>{page}쪽</span>
@@ -224,34 +283,63 @@ export function LawReference() {
               <p>{detail?.subtitle || selected.subtitle}</p></div>
             <SupportLink href={selected.url} icon="external" external>공식 원문</SupportLink>
           </div>
-          {loadingDetail && <p role="status" className={lawCss.status}>본문을 불러오는 중입니다.</p>}
+          {loadingDetail && <div role="status" aria-label="본문을 불러오는 중입니다.">
+            <Skeleton lines={[40, 100, 96, 100, 70, 100, 88]} />
+          </div>}
           {detailError && <p role="alert" className={lawCss.status}>{detailError}</p>}
           {detail && !detail.sections.length && <p className={lawCss.status}>표시할 본문이 없습니다. 공식 원문을 확인해 주세요.</p>}
-          {section && <div className={lawCss.reading}>
-            <div className={lawCss.sectionBar}>
-              <label className={lawCss.sectionPicker}>{selected.kind === "law" ? "조문 목차" : "판례 목차"}
-                <select value={sectionId} onChange={(event) => setSectionId(event.target.value)}>
-                  {detail?.sections.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
-                </select>
-              </label>
-              {detail && detail.sections.length > 1 && <div className={lawCss.sectionNav}>
-                <button type="button" className={styles.button} disabled={sectionIndex <= 0} onClick={() => moveSection(-1)}>이전</button>
-                <span>{sectionIndex + 1} / {detail.sections.length}</span>
-                <button type="button" className={styles.button} disabled={sectionIndex >= detail.sections.length - 1} onClick={() => moveSection(1)}>다음</button>
-              </div>}
-            </div>
+          {section && detail && <div className={lawCss.reading} data-kind={selected.kind}>
+            {selected.kind === "case"
+              ? <div className={lawCss.tabs} role="tablist" aria-label="판례 목차">
+                {detail.sections.map((item) => <button key={item.id} type="button" role="tab"
+                  aria-selected={item.id === sectionId} onClick={() => setSectionId(item.id)}>{item.title}</button>)}
+              </div>
+              : <nav className={lawCss.toc} aria-label="조문 목차">
+                <p className={lawCss.tocTitle}>조문 목차 <small>{detail.sections.length}개</small></p>
+                <ol>{detail.sections.map((item) => {
+                  const heading = splitHeading(item.title);
+                  return <li key={item.id}>
+                    <button type="button" aria-current={item.id === sectionId ? "true" : undefined} onClick={() => setSectionId(item.id)}>
+                      <span className={lawCss.tocNo}>{heading.no}</span><span>{heading.name}</span>
+                    </button>
+                  </li>;
+                })}</ol>
+              </nav>}
             <article className={lawCss.document}>
               <header className={lawCss.documentHeader}>
-                <h3>{section.title}</h3>
-                {section.date && selected.kind === "law" && <small>조문 시행일 {section.date}</small>}
+                {selected.kind === "law" && splitHeading(section.title).no
+                  ? <h3><span className={lawCss.articleNo}>{splitHeading(section.title).no}</span>{splitHeading(section.title).name}</h3>
+                  : <h3>{section.title}</h3>}
+                <div className={lawCss.documentMeta}>
+                  {section.date && selected.kind === "law" ? <small>시행 {section.date}</small> : <span />}
+                  <button type="button" className={lawCss.copy} data-copied={copied ? "true" : undefined} onClick={() => { void copySection(); }}>
+                    {copied ? "복사했어요" : "인용 복사"}</button>
+                </div>
               </header>
-              {section.paragraphs.flatMap(({ text, level }, index) => textBlocks(text).map((block, part) =>
-                <p key={index + "-" + part} className={lawCss.paragraph} data-level={Math.min(level, 3)}>
-                  <Highlight text={block} terms={terms} />
-                </p>))}
+              <div className={lawCss.body}>
+                {section.paragraphs.flatMap(({ text, level }, index) => textBlocks(text).map((block, part) => {
+                  const { marker, body } = splitMarker(block);
+                  return <p key={index + "-" + part} className={lawCss.paragraph} data-level={Math.min(level, 3)} data-marked={marker ? "true" : undefined}>
+                    {marker && <span className={lawCss.marker}>{marker}</span>}
+                    <span><Highlight text={body} terms={terms} /></span>
+                  </p>;
+                }))}
+              </div>
+              {detail.sections.length > 1 && <footer className={lawCss.pager}>
+                <button type="button" disabled={sectionIndex <= 0} onClick={() => moveSection(-1)}>
+                  <small>이전</small>{detail.sections[sectionIndex - 1]?.title ?? "처음입니다"}</button>
+                <span>{sectionIndex + 1} / {detail.sections.length}</span>
+                <button type="button" disabled={sectionIndex >= detail.sections.length - 1} onClick={() => moveSection(1)}>
+                  <small>다음</small>{detail.sections[sectionIndex + 1]?.title ?? "마지막입니다"}</button>
+              </footer>}
             </article>
           </div>}
-        </> : <p className={lawCss.status}>검색 결과를 선택하면 이곳에 본문이 표시됩니다.</p>}
+        </> : searching
+          ? <Skeleton lines={[30, 70, 100, 96, 100, 80]} />
+          : <div className={lawCss.placeholder}>
+            <strong>{query ? "왼쪽 검색 결과를 선택하세요" : "법령·판례 본문이 여기에 표시됩니다"}</strong>
+            <p>현행법령은 조문 목차로, 판례는 판시사항·판결요지 탭으로 나눠 보여 드립니다.</p>
+          </div>}
       </section>
     </div>
   </SupportPage>;
