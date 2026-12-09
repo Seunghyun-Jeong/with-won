@@ -3,6 +3,7 @@ package com.withwon.integration.ai.service;
 import com.withwon.integration.ai.dto.Bbox;
 import com.withwon.integration.ai.dto.ReadLine;
 import com.withwon.integration.ai.dto.ReadWord;
+import com.withwon.integration.ai.service.PersonalInfoMask.Range;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
@@ -11,12 +12,10 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.imageio.ImageIO;
 import org.apache.pdfbox.Loader;
@@ -35,14 +34,9 @@ import org.springframework.stereotype.Component;
  * <p>사본은 쪽을 그림으로 그려 담는다. 전자 PDF는 박스만 덮으면 텍스트 레이어가 그대로 남아 복사하면 나오므로,
  * PDF는 쪽마다 150 DPI 그림으로 렌더링해 칠한 뒤 그림만 담은 새 PDF(JPEG 압축)로 만든다. PNG/JPG는 PNG로 낸다.
  *
- * <p>가리는 규칙(정규식은 이 클래스가 유일한 주인이다). 놓치는 것보다 더 가리는 쪽을 택했다. 사본에서 정상 값이 조금
- * 더 가려지는 것은 원본을 열면 되지만, 새어 나간 개인정보는 되돌릴 수 없기 때문이다.
+ * <p>가리는 규칙. 번호(주민번호, 계좌, 휴대전화) 규칙은 PersonalInfoMask가 주인이고 여기서는 주소 규칙과 칠하기를 맡는다.
+ * 놓치는 것보다 더 가리는 쪽을 택했다.
  * <ul>
- *   <li>주민등록번호, 외국인등록번호: 뒷자리 첫 숫자(성별)는 남기고 나머지 6자리. 뒷자리 첫 숫자가 1~8이 아니면
- *       주민번호로 보지 않고 계좌번호 규칙으로 넘긴다.</li>
- *   <li>계좌번호: 하이픈이나 공백이 섞인 숫자 10~16자리에서 마지막 4자리만 남기고 가린다.
- *       날짜, 시각, 쉼표 금액, "숫자+원", 일반 전화번호는 먼저 걸러 계좌로 오인하지 않는다.</li>
- *   <li>휴대전화 01X: 가운데 자리.</li>
  *   <li>주소: 시·도까지 포함해 값 전체를 가린다. 시·도와 시·군·구만 남아도 이름, 생년월일과 합치면 사람을 좁힐 수 있고,
  *       직원은 필요하면 원본 보기로 확인할 수 있기 때문이다.
  *     <ul>
@@ -75,23 +69,11 @@ public class DocumentMasker {
     private static final double TEXT_PADDING = 0.15;
     private static final int ID_TITLE_MAX_LENGTH = 12;
 
-    private static final Pattern DATE = Pattern.compile("(?<!\\d)\\d{4}\\s?[-./]\\s?\\d{1,2}\\s?[-./]\\s?\\d{1,2}(?!\\d)");
-    private static final Pattern TIME = Pattern.compile("(?<!\\d)\\d{1,2}:\\d{2}(:\\d{2})?(?!\\d)");
-    private static final Pattern AMOUNT = Pattern.compile("(?<![\\d,])\\d{1,3}(,\\d{3})+(?!\\d)|(?<!\\d)\\d+\\s*원");
-    private static final Pattern LANDLINE = Pattern.compile("(?<!\\d)0(?:2|[3-6]\\d)-\\d{3,4}-\\d{4}(?!\\d)");
-    private static final Pattern RESIDENT_NUMBER = Pattern.compile("(?<!\\d)\\d{6}\\s*-?\\s*[1-8](\\d{6})(?!\\d)");
-    private static final Pattern MOBILE = Pattern.compile("(?<!\\d)01\\d[- ]?(\\d{3,4})[- ]?\\d{4}(?!\\d)");
-    private static final Pattern ACCOUNT = Pattern.compile("(?<![\\d,.-])\\d(?:[ -]?\\d){9,15}(?![\\d-])");
-
     private static final List<String> ADDRESS_LABELS = List.of("주소지", "현주소", "거주지", "주소");
     private static final List<String> REGIONS = List.of("서울", "부산", "대구", "인천", "광주", "대전", "울산", "세종", "경기", "강원",
             "충북", "충남", "전북", "전남", "경북", "경남", "제주", "충청북도", "충청남도", "전라북도", "전라남도", "경상북도", "경상남도");
     private static final List<String> ISSUER_ENDINGS = List.of("청장", "시장", "군수", "지사");
     private static final Pattern ADDRESS_CONTINUATION = Pattern.compile("[동호층로길(（]|번지");
-
-    // 줄 text 안의 [start, end) 글자 범위
-    private record Range(int start, int end) {
-    }
 
     // 줄 text 안의 [start, end) 글자들이 쪽 위에서 차지하는 박스
     private record Piece(int start, int end, Bbox bbox) {
@@ -120,7 +102,7 @@ public class DocumentMasker {
             List<Bbox> pageCovers = covers.computeIfAbsent(page, key -> new ArrayList<>());
             List<List<Range>> ranges = new ArrayList<>();
             for (ReadLine line : pageLines) {
-                ranges.add(new ArrayList<>(sensitiveRanges(line.text())));
+                ranges.add(new ArrayList<>(PersonalInfoMask.ranges(line.text())));
             }
             addAddressRanges(pageLines, ranges);
             for (int i = 0; i < pageLines.size(); i++) {
@@ -187,48 +169,7 @@ public class DocumentMasker {
     }
 
     private static boolean continuesAddress(String text) {
-        return ADDRESS_CONTINUATION.matcher(text).find() && !DATE.matcher(text).find() && !isIdAddressStart(text);
-    }
-
-    private static List<Range> sensitiveRanges(String text) {
-        // 같은 글자를 두 규칙이 겹쳐 잡지 않게, 먼저 걸러낼 것과 잡은 것을 '#'로 지워 가며 규칙을 순서대로 적용한다.
-        char[] scan = text.toCharArray();
-        for (Pattern notPersonal : List.of(DATE, TIME, AMOUNT, LANDLINE)) {
-            blank(notPersonal, scan);
-        }
-        List<Range> ranges = new ArrayList<>();
-        for (Matcher m = RESIDENT_NUMBER.matcher(new String(scan)); m.find(); ) {
-            ranges.add(new Range(m.start(1), m.end(1)));
-            Arrays.fill(scan, m.start(), m.end(), '#');
-        }
-        for (Matcher m = MOBILE.matcher(new String(scan)); m.find(); ) {
-            ranges.add(new Range(m.start(1), m.end(1)));
-            Arrays.fill(scan, m.start(), m.end(), '#');
-        }
-        for (Matcher m = ACCOUNT.matcher(new String(scan)); m.find(); ) {
-            accountPrefix(text, m.start(), m.end()).ifPresent(ranges::add);
-        }
-        return ranges;
-    }
-
-    // 마지막 4자리를 뺀 범위. 숫자가 10~16자리가 아니면 계좌로 보지 않는다.
-    private static Optional<Range> accountPrefix(String text, int start, int end) {
-        List<Integer> digits = new ArrayList<>();
-        for (int i = start; i < end; i++) {
-            if (Character.isDigit(text.charAt(i))) {
-                digits.add(i);
-            }
-        }
-        if (digits.size() < 10 || digits.size() > 16) {
-            return Optional.empty();
-        }
-        return Optional.of(new Range(digits.getFirst(), digits.get(digits.size() - 5) + 1));
-    }
-
-    private static void blank(Pattern pattern, char[] scan) {
-        for (Matcher m = pattern.matcher(new String(scan)); m.find(); ) {
-            Arrays.fill(scan, m.start(), m.end(), '#');
-        }
+        return ADDRESS_CONTINUATION.matcher(text).find() && !PersonalInfoMask.DATE.matcher(text).find() && !isIdAddressStart(text);
     }
 
     // 단어를 줄 text 안에서 앞에서부터 차례로 찾아 위치를 맞춘다. 하나라도 못 찾으면 줄 전체를 한 덩어리로 본다.

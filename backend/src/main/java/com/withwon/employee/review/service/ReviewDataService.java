@@ -16,6 +16,7 @@ import com.withwon.integration.ai.service.AnalysisQueryService;
 import com.withwon.integration.ai.service.AnalysisQueryService.Classified;
 import com.withwon.integration.ai.service.AnalysisQueryService.DocChecked;
 import com.withwon.integration.ai.service.ConfirmationFields;
+import com.withwon.integration.ai.service.PersonalInfoMask;
 import com.withwon.integration.ai.service.UploadPrecheckService;
 import java.math.BigDecimal;
 import java.util.HashMap;
@@ -67,8 +68,8 @@ public class ReviewDataService {
                 latest.stream().filter(v -> classified.containsKey(v.getId())).map(v -> {
                     Classified c = classified.get(v.getId());
                     return new ReviewDataResponse.Classification(v.getEvidenceFile().getId(), v.getId(), c.version().getId(),
-                            c.suggestion().documentType(), c.suggestion().reason(), c.suggestion().status(),
-                            c.suggestion().evidence(), EvidenceFile.CLASSIFICATION_SOURCE_EMPLOYEE
+                            c.suggestion().documentType(), PersonalInfoMask.mask(c.suggestion().reason()), c.suggestion().status(),
+                            PersonalInfoMask.maskJson(c.suggestion().evidence()), EvidenceFile.CLASSIFICATION_SOURCE_EMPLOYEE
                                     .equals(v.getEvidenceFile().getClassificationSource()));
                 }).toList(),
                 documentChecks(incidentId, latest), List.of(), List.of(), null);
@@ -89,7 +90,8 @@ public class ReviewDataService {
             ConfirmationFields.of(DocumentType.valueOf(type), version.getExtractedChunks()).forEach(f -> ocr.put(f.key(), f.value()));
         }
         return new ReviewDataResponse.CustomerConfirmation(confirmation.confirmedAt(), confirmation.fields().stream()
-                .map(f -> new ReviewDataResponse.ConfirmedField(f.key(), f.label(), f.value(), f.edited(), ocr.get(f.key()))).toList());
+                .map(f -> new ReviewDataResponse.ConfirmedField(f.key(), f.label(), PersonalInfoMask.mask(f.value()), f.edited(),
+                        PersonalInfoMask.mask(ocr.get(f.key())))).toList());
     }
 
     private ReviewDataResponse transactionSection(Incident incident, Long incidentId) {
@@ -126,7 +128,8 @@ public class ReviewDataService {
             }
             boolean outdated = !checked.latestJob() || latestVersionByFile.get(fileId) != d.evidenceVersionId();
             return new ReviewDataResponse.DocumentCheckItem(fileId, d.evidenceVersionId(), checked.version().getId(), d.needsSupplement(),
-                    d.issues().stream().map(i -> new ReviewDataResponse.DocumentIssue(i.text(), i.status(), i.evidence())).toList(),
+                    d.issues().stream().map(i -> new ReviewDataResponse.DocumentIssue(PersonalInfoMask.mask(i.text()), i.status(),
+                            PersonalInfoMask.maskJson(i.evidence()))).toList(),
                     outdated);
         }).toList();
     }

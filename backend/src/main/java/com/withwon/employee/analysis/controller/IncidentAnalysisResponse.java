@@ -11,11 +11,15 @@ import com.withwon.domain.timeline.VisibleTimeline.Visible;
 import com.withwon.employee.review.service.DiscrepancyReviewService;
 import com.withwon.integration.ai.dto.EvidenceStatus;
 import com.withwon.integration.ai.dto.IncidentAnalysis;
+import com.withwon.integration.ai.service.PersonalInfoMask;
 import java.time.LocalDateTime;
 import java.util.List;
 import tools.jackson.databind.json.JsonMapper;
 
-/** 분석 결과 조회 응답(직원-8, 명세 EMP-05). data/evidenceData는 저장된 JSON을 그대로 내보낸다(모양의 주인은 AnalysisRows). */
+/**
+ * 분석 결과 조회 응답(직원-8, 명세 EMP-05). data/evidenceData는 저장된 JSON을 내보낸다(모양의 주인은 AnalysisRows).
+ * AI가 쓴 글은 응답을 만들 때만 개인정보를 가리고 DB 값은 그대로다. 담당자가 입력한 confirmedValue, reason은 가리지 않는다.
+ */
 public record IncidentAnalysisResponse(List<Job> jobs, List<Version> versions, Summary summary, List<Discrepancy> discrepancies,
                                        List<Change> changes, List<BankEvent> bankSecurityEvents, List<Event> events,
                                        String verificationStatus, FraudClassification fraudType) {
@@ -65,15 +69,16 @@ public record IncidentAnalysisResponse(List<Job> jobs, List<Version> versions, S
 
     public static IncidentAnalysisResponse from(IncidentAnalysis source, List<DiscrepancyReviewService.Discrepancy> discrepancies,
             List<BankSecurityEvent> bankSecurityEvents) {
-        List<Discrepancy> discrepancyRows = discrepancies.stream().map(d -> new Discrepancy(d.discrepancyId(), d.aiValue(),
-                d.aiStatus(), d.aiEvidence(), d.reviewStatus(), d.confirmedValue(), d.reason(), d.resolvedBy(),
+        List<Discrepancy> discrepancyRows = discrepancies.stream().map(d -> new Discrepancy(d.discrepancyId(), PersonalInfoMask.mask(d.aiValue()),
+                d.aiStatus(), PersonalInfoMask.maskJson(d.aiEvidence()), d.reviewStatus(), d.confirmedValue(), d.reason(), d.resolvedBy(),
                 d.resolvedAt())).toList();
         List<Event> eventRows = source.events().stream().map(IncidentAnalysisResponse::event).toList();
         return new IncidentAnalysisResponse(
                 source.jobs().stream().map(j -> job(j.job(), j.evidenceVersionId())).toList(),
                 source.versions().stream().map(IncidentAnalysisResponse::version).toList(),
                 source.summary() == null ? null
-                        : new Summary(source.summary().version().getId(), source.summary().version().getAnalysisData()),
+                        : new Summary(source.summary().version().getId(),
+                                PersonalInfoMask.maskJson(source.summary().version().getAnalysisData())),
                 discrepancyRows,
                 source.changes().stream().map(c -> new Change(c.version().getId(), c.job().getJobType(), c.job().getId(),
                         c.beforeVersionId(), c.version().getCreatedAt())).toList(),
@@ -88,7 +93,8 @@ public record IncidentAnalysisResponse(List<Job> jobs, List<Version> versions, S
             return null;
         }
         var type = source.stored().fraudType();
-        return new FraudClassification(type.name(), type.label(), source.stored().reason(), source.stored().finding(),
+        return new FraudClassification(type.name(), type.label(), PersonalInfoMask.mask(source.stored().reason()),
+                PersonalInfoMask.maskJson(source.stored().finding()),
                 source.methods().stream().map(m -> new Method(m.name(), m.label())).toList(), source.outdated());
     }
 
@@ -149,9 +155,10 @@ public record IncidentAnalysisResponse(List<Job> jobs, List<Version> versions, S
         TimelineEvent e = visible.event();
         TimelineEvent original = visible.aiOriginal();
         return new Event(e.getId(), e.getAnalysisVersionId(), e.getOccurredAt(), e.getTimePrecision().name(),
-                e.getDescription(), e.isExcluded(), e.getEvidenceData(), e.getSourceType(), e.getPreviousEventId(),
+                PersonalInfoMask.mask(e.getDescription()), e.isExcluded(), PersonalInfoMask.maskJson(e.getEvidenceData()), e.getSourceType(), e.getPreviousEventId(),
                 e.getEditReason(), original == null ? null : new AiOriginal(original.getOccurredAt(),
-                        original.getTimePrecision().name(), original.getDescription(), original.getEvidenceData()));
+                        original.getTimePrecision().name(), PersonalInfoMask.mask(original.getDescription()),
+                        PersonalInfoMask.maskJson(original.getEvidenceData())));
     }
 
     // 일시적 실패로 대기가 된 작업에도 앞 시도의 error_code가 남아 있어 상태와 상관없이 실패 사유를 내려준다.

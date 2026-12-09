@@ -4,6 +4,7 @@ import com.withwon.domain.evidence.EvidenceVersion;
 import com.withwon.employee.evidence.controller.EvidenceNotFoundException;
 import com.withwon.integration.ai.dto.EvidenceLine;
 import com.withwon.integration.ai.service.EvidenceLineService;
+import com.withwon.integration.ai.service.PersonalInfoMask;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -50,7 +51,8 @@ public class EmployeeEvidenceLineService {
     public Lines lines(Long employeeId, Long incidentId, Long evidenceVersionId, List<Integer> seqs) {
         EvidenceVersion version = accessService.findVersion(employeeId, incidentId, evidenceVersionId);
         return new Lines(version.getEvidenceFile().getId(), version.getMimeType(),
-                lineService.lines(version.getExtractedChunks(), seqs));
+                lineService.lines(version.getExtractedChunks(), seqs).stream()
+                        .map(l -> new EvidenceLine(l.seq(), l.page(), l.bbox(), PersonalInfoMask.mask(l.text()))).toList());
     }
 
     /** 개인정보를 가린 사본에서 그린다(없으면 409). 사본이 PDF가 아니거나 쪽 번호(1부터)가 범위 밖이면 404. */

@@ -1,6 +1,7 @@
 package com.withwon.employee.compensation.controller;
 
 import com.withwon.integration.ai.dto.TagItem;
+import com.withwon.integration.ai.service.PersonalInfoMask;
 
 import java.util.List;
 
@@ -17,8 +18,8 @@ public record CheckItemReferenceResponse(
     public static CheckItemReferenceResponse from(TagItem tag) {
         var finding = tag.finding();
         return new CheckItemReferenceResponse(
-                finding.text(), finding.displayText(), finding.status().name(),
-                finding.evidence().stream().map(e -> new EvidenceQuoteResponse(e.quote(), e.verified())).toList(),
+                PersonalInfoMask.mask(finding.text()), PersonalInfoMask.mask(finding.displayText()), finding.status().name(),
+                finding.evidence().stream().map(e -> new EvidenceQuoteResponse(PersonalInfoMask.mask(e.quote()), e.verified())).toList(),
                 finding.unknownLabels(), finding.unverifiedAmounts());
     }
 }

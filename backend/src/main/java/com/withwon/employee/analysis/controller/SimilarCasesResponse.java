@@ -11,6 +11,7 @@ import com.withwon.integration.ai.dto.SimilarFacts;
 import com.withwon.integration.ai.dto.SimilarScore;
 import com.withwon.integration.ai.dto.StoredSimilarPick;
 import com.withwon.integration.ai.service.AnalysisQueryService;
+import com.withwon.integration.ai.service.PersonalInfoMask;
 import com.withwon.integration.ai.service.SimilarCaseFinder;
 import java.math.BigDecimal;
 import java.util.List;
@@ -87,7 +88,8 @@ public record SimilarCasesResponse(Status status, Current current, List<Case> ca
     public static Pick pick(StoredSimilarPick pick, SimilarCaseFinder.DecidedCase decided) {
         CaseDecision d = decided.decision();
         return new Pick(pick.caseNo(), pick.incidentId(), decided.incidentNumber(), pick.contrast(),
-                new Decision(d.kind(), d.rate(), d.amount(), d.rejectKind()), pick.reason(), pick.differences());
+                new Decision(d.kind(), d.rate(), d.amount(), d.rejectKind()), PersonalInfoMask.maskJson(pick.reason()),
+                PersonalInfoMask.maskJson(pick.differences()));
     }
 
     private static Current current(SimilarFacts facts, String incidentNumber) {

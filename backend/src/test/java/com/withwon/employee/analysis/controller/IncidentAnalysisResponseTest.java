@@ -39,4 +39,15 @@ class IncidentAnalysisResponseTest {
     void 사건_분류_결과가_없으면_null이다() {
         assertThat(from(null).fraudType()).isNull();
     }
+
+    @Test
+    void 분류_이유와_근거_JSON의_계좌번호를_가린다() {
+        var response = from(new IncidentAnalysis.FraudResult(
+                new StoredFraudType(FraudType.AGENCY_IMPERSONATION, "1002-123-456789로 보냈다",
+                        "{\"status\":\"VERIFIED\",\"quote\":\"1002-123-456789\"}"),
+                List.of(), false));
+
+        assertThat(response.fraudType().reason()).isEqualTo("****-***-**6789로 보냈다");
+        assertThat(response.fraudType().finding()).isEqualTo("{\"status\":\"VERIFIED\",\"quote\":\"****-***-**6789\"}");
+    }
 }
