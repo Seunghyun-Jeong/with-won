@@ -1,0 +1,135 @@
+/* 한 주기: 줄마다 0.75초(이동 0.2초 + 읽기 0.55초) x 4 = 3.0초, 이어서 막대가 옅어지고 눈을 깜빡이는 쉬는 구간 0.6초.
+   아래 keyframe의 %는 이 시간표에서 나온 값이라, 주기를 바꾸면 %도 다시 계산해야 한다. */
+.wibi-reading {
+  --wibi-reading-cycle: 3.6s;
+}
+
+.wibi-reading-bar {
+  transform-box: fill-box;
+  transform-origin: left center;
+  transform: scaleX(0);
+  animation-duration: var(--wibi-reading-cycle);
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+.wibi-reading-bar-1 { animation-name: wibi-reading-fill-1; }
+.wibi-reading-bar-2 { animation-name: wibi-reading-fill-2; }
+.wibi-reading-bar-3 { animation-name: wibi-reading-fill-3; }
+.wibi-reading-bar-4 { animation-name: wibi-reading-fill-4; }
+
+@keyframes wibi-reading-fill-1 {
+  0%, 5.556% { transform: scaleX(0); opacity: 1; }
+  20.833% { transform: scaleX(1); opacity: 1; }
+  83.333% { transform: scaleX(1); opacity: 1; }
+  91.667%, 100% { transform: scaleX(1); opacity: 0; }
+}
+@keyframes wibi-reading-fill-2 {
+  0%, 26.389% { transform: scaleX(0); opacity: 1; }
+  41.667% { transform: scaleX(1); opacity: 1; }
+  83.333% { transform: scaleX(1); opacity: 1; }
+  91.667%, 100% { transform: scaleX(1); opacity: 0; }
+}
+@keyframes wibi-reading-fill-3 {
+  0%, 47.222% { transform: scaleX(0); opacity: 1; }
+  62.5% { transform: scaleX(1); opacity: 1; }
+  83.333% { transform: scaleX(1); opacity: 1; }
+  91.667%, 100% { transform: scaleX(1); opacity: 0; }
+}
+@keyframes wibi-reading-fill-4 {
+  0%, 68.056% { transform: scaleX(0); opacity: 1; }
+  83.333% { transform: scaleX(1); opacity: 1; }
+  91.667%, 100% { transform: scaleX(1); opacity: 0; }
+}
+
+/*
+  돋보기: 어깨(그룹 원점)를 회전축으로 렌즈 중심이 각 줄 높이에 오도록 줄마다 각도(θ)를 구했고,
+  가로 훑기는 각도를 바꾸지 않고 어깨를 옆으로 밀어서(X) 낸다.
+  줄 1~4 θ: -4.83, 7.08, 18.73, 30.64deg / X: 줄 시작 37.05, 36.01, 36.01, 37.05 -> 줄 끝 +5.5.
+  translate, rotate 순서를 모든 keyframe에서 같게 써야 보간이 맞는다.
+*/
+.wibi-reading-magnifier {
+  transform-origin: 0 0;
+  transform: translate(37.05px, 30.4px) rotate(-4.83deg);
+  animation: wibi-reading-scan var(--wibi-reading-cycle) linear infinite;
+}
+@keyframes wibi-reading-scan {
+  0%, 5.556% { transform: translate(37.05px, 30.4px) rotate(-4.83deg); }
+  20.833% { transform: translate(42.55px, 30.4px) rotate(-4.83deg); animation-timing-function: ease-in-out; }
+  26.389% { transform: translate(36.01px, 30.4px) rotate(7.08deg); animation-timing-function: linear; }
+  41.667% { transform: translate(41.51px, 30.4px) rotate(7.08deg); animation-timing-function: ease-in-out; }
+  47.222% { transform: translate(36.01px, 30.4px) rotate(18.73deg); animation-timing-function: linear; }
+  62.5% { transform: translate(41.51px, 30.4px) rotate(18.73deg); animation-timing-function: ease-in-out; }
+  68.056% { transform: translate(37.05px, 30.4px) rotate(30.64deg); animation-timing-function: linear; }
+  83.333% { transform: translate(42.55px, 30.4px) rotate(30.64deg); animation-timing-function: ease-in-out; }
+  100% { transform: translate(37.05px, 30.4px) rotate(-4.83deg); }
+}
+
+/* 읽기 구간에 눈동자가 줄을 따라가고, 줄이 바뀌면 80ms 만에 되돌아와 다음 읽기까지 머문다. */
+.wibi-reading-pupils {
+  transform: translate(0.5px, 0.2px);
+  animation: wibi-reading-gaze var(--wibi-reading-cycle) linear infinite;
+}
+@keyframes wibi-reading-gaze {
+  0%, 5.556% { transform: translate(0.5px, 0.2px); }
+  20.833% { transform: translate(2.5px, 0.2px); }
+  23.056%, 26.389% { transform: translate(0.5px, 0.4px); }
+  41.667% { transform: translate(2.5px, 0.4px); }
+  43.889%, 47.222% { transform: translate(0.5px, 0.6px); }
+  62.5% { transform: translate(2.5px, 0.6px); }
+  64.722%, 68.056% { transform: translate(0.5px, 0.8px); }
+  83.333% { transform: translate(2.5px, 0.8px); }
+  85.556%, 100% { transform: translate(0.5px, 0.2px); }
+}
+
+/* 눈이 먼저 가고 고개가 뒤따른다. 회전 기준은 허리 아래이고, 그림자와 다리는 제자리에 둔다. */
+.wibi-reading-lean {
+  transform-origin: 28px 46px;
+  animation: wibi-reading-lean var(--wibi-reading-cycle) linear infinite;
+}
+@keyframes wibi-reading-lean {
+  0%, 5.556% { transform: rotate(-1.5deg); }
+  20.833% { transform: rotate(1.5deg); animation-timing-function: ease-out; }
+  26.389% { transform: rotate(-1.5deg); animation-timing-function: linear; }
+  41.667% { transform: rotate(1.5deg); animation-timing-function: ease-out; }
+  47.222% { transform: rotate(-1.5deg); animation-timing-function: linear; }
+  62.5% { transform: rotate(1.5deg); animation-timing-function: ease-out; }
+  68.056% { transform: rotate(-1.5deg); animation-timing-function: linear; }
+  83.333% { transform: rotate(1.5deg); animation-timing-function: ease-in-out; }
+  100% { transform: rotate(-1.5deg); }
+}
+
+.wibi-reading-blink {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: wibi-reading-blink var(--wibi-reading-cycle) linear infinite;
+}
+@keyframes wibi-reading-blink {
+  0%, 91.667% { transform: scaleY(1); }
+  93.611% { transform: scaleY(0.1); }
+  95.556%, 100% { transform: scaleY(1); }
+}
+
+.wibi-reading-antenna { animation: wibi-reading-sway 1.7s ease-in-out infinite; }
+.wibi-reading-antenna-left { transform-origin: 23.7778px 11.2778px; }
+.wibi-reading-antenna-right { transform-origin: 33.8472px 11.1167px; }
+@keyframes wibi-reading-sway {
+  0%, 100% { transform: rotate(-4deg); }
+  50% { transform: rotate(4deg); }
+}
+
+/* 움직임을 줄인 환경: 돋보기는 2줄 가운데, 눈은 서류를 보는 자리에 두고, 막대는 다 찬 채 옅어졌다 짙어져 진행 중임만 남긴다. */
+@keyframes wibi-reading-pulse {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 0.8; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wibi-reading-magnifier { animation: none; transform: translate(38.76px, 30.4px) rotate(7.08deg); }
+  .wibi-reading-pupils { animation: none; transform: translate(1.5px, 0.5px); }
+  .wibi-reading-lean { animation: none; }
+  .wibi-reading-blink,
+  .wibi-reading-antenna { animation: none; }
+  .wibi-reading-bar {
+    transform: scaleX(1);
+    animation: wibi-reading-pulse 1.6s ease-in-out infinite;
+  }
+}
