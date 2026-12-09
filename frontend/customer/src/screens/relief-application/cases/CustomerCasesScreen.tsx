@@ -12,7 +12,7 @@ import { CustomerCaseForm, CustomerCaseMaterials, CustomerEvidenceScreen, Submit
 import { CaseFacts, HistoryButton, HistoryFacts, HistoryLayout, HistoryLink, HistoryNotice, historyCard, historyCopy, historySecondary } from './HistoryLayout'
 import { SubmissionHistoryScreen } from './SubmissionHistoryScreen'
 import { caseDate, type ReliefCase } from './caseHistory'
-import { caseProgress, evidenceTitle, historyRecord, isAwaitingEmployeeReview, procedureStatusLabel, statusLabel, supplementTargets } from './customerCaseHistory'
+import { caseProgress, evidenceTitle, historyRecord, procedureStatusLabel, statusLabel, supplementTargets } from './customerCaseHistory'
 
 const additionalEvidenceTypes = ['EVIDENCE', 'TRANSFER_HISTORY', 'PHOTO', 'CALL_RECORDING', 'TRANSCRIPT']
 const amendmentNames = { CORRECT: '신청 내용 정정', ADD_TRANSACTION: '피해 거래 추가', REPLACE: '첨부 파일 교체', WITHDRAW: '절차 철회' }
@@ -26,6 +26,23 @@ type CaseView = { page: 'materials' | 'requests' }
 
 const field = 'min-h-11 w-full rounded-xl border border-[#cfdfed] bg-white px-3 py-2 text-base focus:outline-2 focus:outline-[#126ac0]'
 const emptyActivities = {}
+
+// 처음 열 때와 실시간 갱신이 같이 쓴다. 서류와 결과는 일부 실패해도 상세는 보여 주므로 실패 여부만 따로 돌려준다.
+async function fetchCase(api: CustomerApi, incidentId: number, signal: AbortSignal) {
+  const attachmentsAndResults = Promise.allSettled([api.evidence(incidentId, signal), api.results(incidentId, signal)])
+  const detail = await api.detail(incidentId, signal)
+  if (detail.incidentStatus === 'DRAFT') return { detail }
+  const [files, results] = await attachmentsAndResults
+  return {
+    detail,
+    loaded: {
+      detail,
+      files: files.status === 'fulfilled' ? files.value : [],
+      results: results.status === 'fulfilled' ? results.value : [],
+    },
+    partial: files.status === 'rejected' || results.status === 'rejected',
+  }
+}
 
 export default function CustomerCasesScreen({ api, initialIncident, onResume, busy }: {
   api: CustomerApi
@@ -47,8 +64,7 @@ export default function CustomerCasesScreen({ api, initialIncident, onResume, bu
   const listFocus = useRef<HTMLElement | null>(null)
   const selectedCase = selected === loaded?.detail.incidentId ? loaded : undefined
   const view = path.at(-1)
-  const waitingIncident = !view && selected !== missingIncident && selectedCase && isAwaitingEmployeeReview(selectedCase.detail.incidentStatus)
-    ? selectedCase.detail.incidentId : undefined
+  const watchedIncident = selectedCase && selectedCase.detail.incidentStatus !== 'CLOSED' ? selectedCase.detail.incidentId : undefined
 
   useEffect(() => {
     const controller = new AbortController()
@@ -67,26 +83,15 @@ export default function CustomerCasesScreen({ api, initialIncident, onResume, bu
     setLoaded(undefined)
     setError('')
     setMissingIncident(undefined)
-    const attachmentsAndResults = Promise.allSettled([
-      api.evidence(selected, controller.signal), api.results(selected, controller.signal),
-    ])
-    void api.detail(selected, controller.signal).then(async (detail) => {
+    void fetchCase(api, selected, controller.signal).then((result) => {
       if (controller.signal.aborted) return
-      if (detail.incidentStatus === 'DRAFT') {
+      if (!result.loaded) {
         setPath([])
         setSelected(undefined)
         return
       }
-      const [files, results] = await attachmentsAndResults
-      if (controller.signal.aborted) return
-      setLoaded({
-        detail,
-        files: files.status === 'fulfilled' ? files.value : [],
-        results: results.status === 'fulfilled' ? results.value : [],
-      })
-      if (files.status === 'rejected' || results.status === 'rejected') {
-        setError('일부 서류나 결과를 불러오지 못했어요.')
-      }
+      setLoaded(result.loaded)
+      if (result.partial) setError('일부 서류나 결과를 불러오지 못했어요.')
     }).catch((problem: unknown) => {
       if (controller.signal.aborted) return
       if (isAxiosError(problem) && problem.response?.status === 404) {
@@ -104,36 +109,20 @@ export default function CustomerCasesScreen({ api, initialIncident, onResume, bu
   }, [selected])
 
   useEffect(() => {
-    if (waitingIncident === undefined) return
+    if (watchedIncident === undefined) return
     const controller = new AbortController()
-    let checking = false
-
-    async function checkReviewStart(incidentId: number) {
-      if (checking || document.hidden || controller.signal.aborted) return
-      checking = true
+    // 로딩 화면이 깜빡이지 않게 revision을 올리지 않고 받은 값으로 바로 바꾼다. 실패는 다음 신호나 재연결 때 다시 받는다.
+    async function refreshQuietly(incidentId: number) {
       try {
-        const detail = await api.detail(incidentId, controller.signal)
-        if (!controller.signal.aborted && !isAwaitingEmployeeReview(detail.incidentStatus)) {
-          setRevision((value) => value + 1)
-        }
-      } catch (problem: unknown) {
-        if (!controller.signal.aborted && isAxiosError(problem) && problem.response?.status === 404) {
-          setMissingIncident(incidentId)
-        }
-      } finally {
-        checking = false
-      }
+        const [result, items] = await Promise.all([fetchCase(api, incidentId, controller.signal), api.incidents(controller.signal)])
+        if (controller.signal.aborted || !result.loaded || result.partial) return
+        setLoaded(result.loaded)
+        setIncidents(items)
+      } catch { /* 위 설명대로 다음에 다시 받는다 */ }
     }
-
-    const check = () => void checkReviewStart(waitingIncident)
-    const timer = window.setInterval(check, 10_000)
-    window.addEventListener('focus', check)
-    return () => {
-      controller.abort()
-      window.clearInterval(timer)
-      window.removeEventListener('focus', check)
-    }
-  }, [api, waitingIncident, revision])
+    void api.progressStream(watchedIncident, () => void refreshQuietly(watchedIncident), controller.signal)
+    return () => controller.abort()
+  }, [api, watchedIncident])
 
   function retry() {
     setRevision((value) => value + 1)
