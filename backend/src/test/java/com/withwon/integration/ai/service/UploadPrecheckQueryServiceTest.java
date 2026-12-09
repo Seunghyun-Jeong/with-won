@@ -28,6 +28,7 @@ import com.withwon.domain.transaction.OutgoingTransactionProjection;
 import com.withwon.domain.transaction.TransactionRepository;
 import com.withwon.integration.ai.dto.ConfirmationField;
 import com.withwon.integration.ai.dto.CustomerConfirmation;
+import com.withwon.integration.ai.dto.FoundTransfer;
 import com.withwon.integration.ai.dto.Bbox;
 import com.withwon.integration.ai.dto.PrecheckMessage;
 import com.withwon.integration.ai.dto.PrecheckVerdict;
@@ -462,6 +463,74 @@ class UploadPrecheckQueryServiceTest {
 
         policeRead(102, "220-456-789012", "4,000,000");
         assertThat(policeItem().notices()).extracting(PrecheckMessage::code).containsExactly(MISMATCH, "NAME_MISMATCH");
+    }
+
+    /** 확인원 사고개요에 이체 셋이 적혀 있다. 코드는 앞의 둘만 읽고 카카오뱅크는 놓친다. */
+    private void policeReadTwoOfThree(long versionId) {
+        String[] texts = {"피해금액 금14,700,000원", "(신고내용)",
+                "피해자 명의 우리은행 계좌(1002-829-146375)에서 국민은행 941802-00-275816(예금주 변상철)로 6,700,000원, 하나은",
+                "행 620-308815-27507(예금주 주예린)로 5,000,000원을 이체하고, 금융회사 직원을 사칭하여 대출 취소",
+                "상환 명목으로 카카오뱅크 3333-27-9014462(예금주 석동훈)로 3,000,000원을 이체하게 하여 편취하였다는 신고임."};
+        List<ReadLine> lines = new ArrayList<>();
+        for (int i = 0; i < texts.length; i++) {
+            lines.add(new ReadLine(1, new Bbox(0.10, 0.20 + i * 0.05, 0.8, 0.02), texts[i]));
+        }
+        when(byId.get(versionId).getExtractedChunks()).thenReturn(ChunkJson.extracted(new ReadResult(lines, "PDF_TEXT", 0)));
+    }
+
+    private void threeSelected() {
+        selectedTransfer("국민은행", "941802-00-275816", 6_700_000L);
+        selectedTransfer("하나은행", "620-308815-27507", 5_000_000L);
+        selectedTransfer("카카오뱅크", "3333-27-9014462", 3_000_000L);
+    }
+
+    @Test
+    void PRECHECK_결과에_LLM이_찾은_이체가_있으면_칸에_보이고_거래_불일치_안내가_없어진다() {
+        threeSelected();
+        version(2, 102, "INCIDENT_CONFIRMATION", "DONE", PDF);
+        policeReadTwoOfThree(102);
+        precheckDone(102, new PrecheckVerdict(PrecheckStatus.PASSED, List.of(), List.of()));
+        assertThat(policeItem().notices()).extracting(PrecheckMessage::code).containsExactly(MISMATCH);
+
+        jobs.clear();
+        precheckDone(102, new PrecheckVerdict(PrecheckStatus.PASSED, List.of(), List.of(),
+                List.of(new FoundTransfer("카카오뱅크", "3333-27-9014462", 3_000_000L, 5))));
+
+        Item item = policeItem();
+        assertThat(item.fields()).extracting(ConfirmationField::key, ConfirmationField::value).contains(
+                tuple("transfer2Account", "620-308815-27507"), tuple("transfer3Bank", "카카오뱅크"),
+                tuple("transfer3Account", "3333-27-9014462"), tuple("transfer3Amount", "3000000"));
+        assertThat(item.notices()).isEmpty();
+    }
+
+    @Test
+    void 담당자_화면용_확인_칸도_같은_PRECHECK_결과의_LLM_이체를_쓴다() {
+        threeSelected();
+        version(2, 102, "INCIDENT_CONFIRMATION", "DONE", PDF);
+        policeReadTwoOfThree(102);
+        precheckDone(102, new PrecheckVerdict(PrecheckStatus.PASSED, List.of(), List.of(),
+                List.of(new FoundTransfer("카카오뱅크", "3333-27-9014462", 3_000_000L, 5))));
+        when(jobRepository.findByRequestKey(any())).thenAnswer(call -> jobs.stream()
+                .filter(j -> j.getRequestKey().equals(call.getArgument(0))).findFirst());
+
+        assertThat(service.fieldsOf(byId.get(102L))).isEqualTo(policeItem().fields());
+    }
+
+    @Test
+    void 옛_결과에는_이체_필드가_없어도_빈_목록으로_읽는다() {
+        threeSelected();
+        version(2, 102, "INCIDENT_CONFIRMATION", "DONE", PDF);
+        policeReadTwoOfThree(102);
+        completedPrecheckWithRawResult(102, "{\"status\":\"PASSED\",\"reasons\":[],\"notices\":[]}");
+
+        assertThat(policeItem().status()).isEqualTo(PrecheckStatus.PASSED);
+        assertThat(policeItem().fields()).extracting(ConfirmationField::key).doesNotContain("transfer3Account");
+    }
+
+    private AiJob completedPrecheckWithRawResult(long versionId, String resultData) {
+        AiJob job = precheckJob(versionId);
+        job.complete(MaskingStatus.DONE, null, resultData, LocalDateTime.now());
+        return job;
     }
 
     @Test

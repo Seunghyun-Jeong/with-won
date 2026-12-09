@@ -13,6 +13,7 @@ import com.withwon.integration.ai.dto.ClassifyResult;
 import com.withwon.integration.ai.dto.EvidenceFragment;
 import com.withwon.integration.ai.dto.EvidenceStatus;
 import com.withwon.integration.ai.dto.Found;
+import com.withwon.integration.ai.dto.FoundTransfer;
 import com.withwon.integration.ai.dto.LlmCall;
 import com.withwon.integration.ai.dto.LlmFailure;
 import com.withwon.integration.ai.dto.MaskLabel;
@@ -23,15 +24,18 @@ import com.withwon.integration.ai.dto.PrecheckMessage;
 import com.withwon.integration.ai.dto.PrecheckVerdict;
 import com.withwon.integration.ai.dto.ReadLine;
 import com.withwon.integration.ai.dto.ReliefFormFields;
+import com.withwon.integration.ai.dto.TransferFindResult;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
 
 /**
@@ -55,22 +59,29 @@ import org.springframework.stereotype.Service;
  * 신청서는 사기이용계좌마다, 또는 쪽마다 따로 올라와 한 장에 고른 거래가 모두 있지 않아서다. 신청서의 시각은 그 계좌로 처음 보낸 거래와 분까지 맞춘다. 고른 거래가 없으면 이체와 피해금액 비교를 하지 않는다.
  * 서류에서 못 읽은 값(금액, 계좌, 이체 전체)은 비교에서 빼고, 못 읽은 계좌가 있거나 이체를 못 읽은 서류가 있으면 어느 거래가 빠졌는지 알 수 없어 "서류에 없음" 안내도 하지 않는다.
  * 은행 이름 규칙은 BankNames(거래 대조와 같음)다.
+ *
+ * <p>신청서와 확인원의 이체는 코드(FormFieldExtractor)가 먼저 읽고, 코드가 놓친 것으로 보일 때만 LLM(TransferFindService)이 찾아 코드가 검증한 이체를 더한다.
+ * 놓친 것으로 보는 때는 고른 거래의 받는 계좌 가운데 이 서류 글에는 적혀 있는데 코드가 읽은 이체에는 없는 것이 있을 때다. LLM에는 계좌가
+ * 가명 라벨([받은계좌n])로만 나가서 돌려줄 수 있는 것은 고른 거래의 계좌뿐이다. 그래서 그 계좌가 글에 없는 서류(쪽마다 따로 올린 신청서의 다른 쪽)는
+ * 불러도 찾을 것이 없어 부르지 않는다. 글에 적혔는지는 줄을 구분자 없이 이어 붙여 본다(OCR이 계좌를 줄 가운데서 끊기도 해서).
  */
 @Service
 public class UploadPrecheckService {
 
     /** 점검 규칙이 바뀌면 올린다. 작업 fingerprint에 들어가 옛 결과가 새 규칙으로 다시 돈다. */
-    static final String RULES_VERSION = "precheck-v4";
+    static final String RULES_VERSION = "precheck-v5";
     private static final List<DocumentType> TARGETS = CustomerApplicationPreviewService.REQUIRED_DOCUMENTS;
 
     private final ClassifyService classifier;
+    private final TransferFindService transferFinder;
 
-    public UploadPrecheckService(ClassifyService classifier) {
+    public UploadPrecheckService(ClassifyService classifier, TransferFindService transferFinder) {
         this.classifier = classifier;
+        this.transferFinder = transferFinder;
     }
 
     /**
-     * 판정과, 분류를 불렀으면 그 호출 기록. transientFailure는 LLM 호출이 일시적으로 실패해 점검하지 못한 경우의
+     * 판정과, 분류와 이체 찾기를 불렀으면 그 호출 기록. transientFailure는 LLM 호출이 일시적으로 실패해 점검하지 못한 경우의
      * 실패다(이때 verdict는 UNAVAILABLE). 큐가 재시도 횟수까지 작업을 다시 돌리고, 다 쓴 뒤에는 이 verdict로 끝낸다.
      */
     public record Checked(PrecheckVerdict verdict, List<LlmCall> calls, LlmFailure transientFailure) {
@@ -103,12 +114,12 @@ public class UploadPrecheckService {
         return TARGETS.stream().map(DocumentType::name).toList();
     }
 
-    /** 작업 fingerprint에 넣는 값. 점검 규칙과 분류 프롬프트가 바뀌면 달라진다. */
+    /** 작업 fingerprint에 넣는 값. 점검 규칙과 분류, 이체 찾기 프롬프트가 바뀌면 달라진다. */
     static String inputVersion() {
-        return RULES_VERSION + "\n" + ClassifyService.inputVersion();
+        return RULES_VERSION + "\n" + ClassifyService.inputVersion() + "\n" + TransferFindService.PROMPT_VERSION;
     }
 
-    /** lines는 OCR 원문 줄이고 fragments는 그 줄을 마스킹한 것(분류에만 보낸다). type은 isTarget인 종류여야 한다. */
+    /** lines는 OCR 원문 줄이고 fragments는 그 줄을 마스킹한 것(분류와 이체 찾기에만 보낸다). type은 isTarget인 종류여야 한다. */
     public Checked check(DocumentType type, List<ReadLine> lines, List<EvidenceFragment> fragments, List<MaskLabel> labels,
             PrecheckAppInput app) {
         List<LlmCall> calls = List.of();
@@ -129,6 +140,17 @@ public class UploadPrecheckService {
             }
         }
 
+        List<FoundTransfer> found = List.of();
+        if ((type == DocumentType.RELIEF_APPLICATION || type == DocumentType.INCIDENT_CONFIRMATION)
+                && fragments.stream().anyMatch(f -> f.maskedText() != null) && transferMissed(type, lines, app.selected())) {
+            TransferFindResult result = transferFinder.find(fragments, labels, app.selected());
+            calls = Stream.concat(calls.stream(), result.calls().stream()).toList();
+            if (result.failure() != null && result.failure().retryable()) {
+                return new Checked(PrecheckVerdict.unavailable(), calls, result.failure());
+            }
+            found = result.transfers();
+        }
+
         List<PrecheckMessage> notices = new ArrayList<>();
         if (type == DocumentType.RELIEF_APPLICATION) {
             ReliefFormFields form = FormFieldExtractor.reliefForm(lines);
@@ -140,7 +162,17 @@ public class UploadPrecheckService {
             PoliceReportFields report = FormFieldExtractor.policeReport(lines);
             compareName(notices, type, report.name(), app);
         }
-        return new Checked(new PrecheckVerdict(PrecheckStatus.PASSED, List.of(), List.copyOf(notices)), calls);
+        return new Checked(new PrecheckVerdict(PrecheckStatus.PASSED, List.of(), List.copyOf(notices), found), calls);
+    }
+
+    /** 고른 거래의 받는 계좌가 이 서류 글에는 적혀 있는데 코드가 읽은 이체에는 없는가(클래스 주석). */
+    private static boolean transferMissed(DocumentType type, List<ReadLine> lines, List<SelectedTransfer> selected) {
+        Map<String, String> values = new HashMap<>();
+        ConfirmationFields.of(type, lines).forEach(f -> values.put(f.key(), f.value()));
+        Set<String> read = transfersOf(values).stream().map(DocTransfer::account).filter(a -> a != null)
+                .map(AccountNumbers::digits).collect(Collectors.toSet());
+        Set<String> written = FormFieldExtractor.accountsIn(lines);
+        return byAccount(selected).keySet().stream().anyMatch(a -> written.contains(a) && !read.contains(a));
     }
 
     private static PrecheckVerdict blocked(PrecheckReason reason, String message) {

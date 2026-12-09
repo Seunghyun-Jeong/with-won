@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.withwon.domain.evidence.DocumentType;
 import com.withwon.integration.ai.dto.Bbox;
 import com.withwon.integration.ai.dto.ConfirmationField;
+import com.withwon.integration.ai.dto.FoundTransfer;
 import com.withwon.integration.ai.dto.ReadLine;
 import com.withwon.integration.ai.service.FormLines.Lines;
 import java.util.ArrayList;
@@ -137,6 +138,49 @@ class ConfirmationFieldsTest {
 
     @Test
     void 추출한_줄_JSON이_없으면_줄이_없는_것으로_읽는다() {
-        assertThat(ConfirmationFields.of(DocumentType.ID_CARD, (String) null)).extracting(ConfirmationField::value).containsOnlyNulls();
+        assertThat(ConfirmationFields.of(DocumentType.ID_CARD, (String) null, List.of())).extracting(ConfirmationField::value).containsOnlyNulls();
+    }
+
+    private static final FoundTransfer HANA = new FoundTransfer("하나은행", "62030881527507", 5_000_000L, 5);
+
+    @Test
+    void 확인원은_LLM이_찾은_이체를_코드가_읽은_이체_다음_번호_칸으로_붙인다() {
+        var fields = ConfirmationFields.of(DocumentType.INCIDENT_CONFIRMATION, police(), List.of(HANA));
+
+        assertThat(fields).extracting(ConfirmationField::key).containsExactly("caseNumber", "issuer", "name", "damageAmount",
+                "transfer1Bank", "transfer1Account", "transfer1Amount", "transfer2Bank", "transfer2Account", "transfer2Amount");
+        assertThat(field(fields, "transfer2Bank")).isEqualTo(new ConfirmationField("transfer2Bank", "이체 2 받는 은행", "하나은행", false, 5));
+        assertThat(field(fields, "transfer2Account").value()).isEqualTo("62030881527507");
+        assertThat(field(fields, "transfer2Amount")).isEqualTo(new ConfirmationField("transfer2Amount", "이체 2 금액", "5000000", false, 5));
+    }
+
+    @Test
+    void 코드가_읽은_계좌와_같은_계좌나_LLM이_두_번_찾은_계좌는_붙이지_않는다() {
+        var sameAsRead = new FoundTransfer("다라은행", "220456789012", 3_000_000L, 6);
+
+        var fields = ConfirmationFields.of(DocumentType.INCIDENT_CONFIRMATION, police(), List.of(sameAsRead, HANA, HANA));
+
+        assertThat(fields).extracting(ConfirmationField::key).contains("transfer2Account").doesNotContain("transfer3Account");
+        assertThat(field(fields, "transfer1Account").value()).isEqualTo("220-456-789012");
+        assertThat(field(fields, "transfer2Account").value()).isEqualTo("62030881527507");
+    }
+
+    @Test
+    void 신청서는_LLM_이체를_이체_시각_칸_포함해_다음_번호로_붙이고_시각은_값이_없다() {
+        var fields = ConfirmationFields.of(DocumentType.RELIEF_APPLICATION, reliefOk(), List.of(HANA));
+
+        assertThat(fields).extracting(ConfirmationField::key).containsSubsequence("transfer1At", "transfer2Bank", "transfer2Account",
+                "transfer2Amount", "transfer2At");
+        assertThat(field(fields, "transfer2Amount")).isEqualTo(new ConfirmationField("transfer2Amount", "이체 2 금액", "5000000", true, 5));
+        assertThat(field(fields, "transfer2At")).isEqualTo(new ConfirmationField("transfer2At", "이체 2 이체 시각", null, false, null));
+    }
+
+    @Test
+    void 신청서에서_코드가_이체를_하나도_못_읽으면_빈_첫_칸_대신_LLM_이체를_쓴다() {
+        var fields = ConfirmationFields.of(DocumentType.RELIEF_APPLICATION, List.of(), List.of(HANA));
+
+        assertThat(field(fields, "transfer1Account").value()).isEqualTo("62030881527507");
+        assertThat(field(fields, "transfer1Amount").value()).isEqualTo("5000000");
+        assertThat(fields).extracting(ConfirmationField::key).doesNotContain("transfer2Account");
     }
 }
