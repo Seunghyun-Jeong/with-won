@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { EmployeeApiError, employeeRequest, isDemo, login, logout } from "./employee-service";
+import { EmployeeApiError, login, logout } from "./employee-service";
 import styles from "./page.module.css";
 import { supportContactsHref, supportHref } from "./support-routes";
 
@@ -17,19 +17,6 @@ export function LogoutButton() {
       router.replace("/login");
     }
   }}>로그아웃</button>;
-}
-
-export function EmployeeName() {
-  const [name, setName] = useState("");
-  useEffect(() => {
-    if (isDemo) return;
-    const controller = new AbortController();
-    employeeRequest<{ profile: { name: string } }>("auth/session", { signal: controller.signal })
-      .then(({ profile }) => setName(profile.name))
-      .catch(() => {});
-    return () => controller.abort();
-  }, []);
-  return <span>{isDemo ? "김다은 님" : name ? `${name} 님` : "직원"}</span>;
 }
 
 export function LoginForm() {
