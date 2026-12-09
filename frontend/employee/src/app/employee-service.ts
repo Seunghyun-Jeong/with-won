@@ -284,6 +284,10 @@ export type SimilarCases = {
 // 덜 비슷한 사례가 섞이면 참고값이 흐려져서 유사사례 화면과 자율배상 참고 칸이 같이 이 기준을 쓴다. 서버 후보 추리기와는 별개다.
 export const similarMinScore = 50;
 
+// 고르기 결과의 caseNo는 고를 당시 순위라 재분석 후 다른 사건을 가리킬 수 있어, 지금 후보의 점수는 incidentId로 찾는다.
+// 지금 후보에 없는 사건이면 undefined다.
+export const currentScoreOf = (cases: SimilarCase[], incidentId: number) => cases.find((item) => item.incidentId === incidentId)?.score;
+
 export function getSimilarCases(incidentId: string, signal: AbortSignal) {
   return employeeRequest<SimilarCases>(`employee/incidents/${encodeURIComponent(incidentId)}/similar-cases`, { signal, cache: "no-store" });
 }

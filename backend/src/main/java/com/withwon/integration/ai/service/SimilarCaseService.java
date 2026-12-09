@@ -28,7 +28,7 @@ import tools.jackson.databind.JsonNode;
 @Service
 public class SimilarCaseService {
 
-    public static final String PROMPT_VERSION = "similar-v2";
+    public static final String PROMPT_VERSION = "similar-v3";
     /** 고르는 수. 후보가 {@value #MIN_PICKS}건보다 적으면 후보 전부를 고른다. */
     static final int MIN_PICKS = 3;
     static final int MAX_PICKS = 5;
@@ -39,7 +39,12 @@ public class SimilarCaseService {
             - 후보 번호(caseNo)는 입력의 "후보 N"의 N이다. 같은 후보를 두 번 고르지 마라.
             - 수법, 태그, 해당 항목은 겹치는 정도를 알려 주는 참고 값이다. 흐름이 다르면 겹쳐도 고르지 말고, 겹침이 적어도 흐름이 같으면 골라라.
             - 후보에 지급과 반려가 둘 다 있으면, 고른 사례 중 흐름은 현재 사건과 비슷한데 결정이 갈린 사례를 정확히 1건 contrast를 true로 하라. 나머지는 false다. 고른 사례의 결정이 모두 같으면 안 된다. 후보의 결정이 한 종류뿐이면 contrast는 모두 false다.
-            - 사례마다 reason에 그 사례를 고른 이유를, differences에 현재 사건과 다른 점을 0~3개 써라. contrast 사례는 결정이 갈렸을 수 있는 이유가 되는 차이를 differences에 써라. 문장 하나는 한 가지만 쓴다.
+            - 사례마다 reason에 현재 사건과 그 사례에 공통으로 있는 사실만 구체적으로 쓰고, differences에 현재 사건과 다른 점을 0~3개 써라. 예: "두 사건 모두 검사를 사칭했습니다. 피해자가 안내받은 계좌로 직접 이체했습니다." contrast 사례는 결정이 갈렸을 수 있는 이유가 되는 차이를 differences에 쓰되, 문장에는 사실의 차이만 쓴다. 문장 하나는 한 가지만 쓴다.
+            - "두 사건 모두"는 reason의 첫 문장에만 쓰고, 이어지는 문장은 그 말 없이 사실부터 써라.
+            - "비슷하다", "유사하다", "같다", "닮았다", "가깝다"처럼 견주어 평가하는 말로 문장을 맺지 마라.
+            - 결정(승인, 반려)이나 결정이 갈렸다는 말은 reason과 differences에 쓰지 마라. 그것은 contrast로만 표시한다.
+            - 문장에 후보 번호("후보 1")를 쓰지 마라. 그 사례는 "이 사례", 현재 사건은 "현재 사건"이라고 써라.
+            - reason과 differences는 모두 "~했습니다", "~입니다"로 끝나는 높임말로 써라.
             - 조각은 사건별로 묶여 있고 각 줄 앞의 #숫자가 조각 ID다. 조각은 사건 요약 문장이다. reason과 differences는 모두 근거가 있어야 하고, 근거 없는 것은 쓰지 마라.
             - [피해자], [받은계좌1] 같은 대괄호는 사람과 계좌를 바꾼 이름표다. 이름표는 사건마다 따로 매겨서, 서로 다른 사건의 같은 이름표는 서로 다른 사람이나 계좌다. 이름표를 그대로 쓰되 다른 사건의 이름표와 같은 사람으로 보지 마라.
             - 근거는 조각 ID와, 그 조각 글에서 그대로 옮긴 짧은 인용문으로 대라. 글자를 고치지 마라. 현재 사건과 후보를 견주는 문장은 양쪽 사건의 조각을 함께 근거로 대라.
