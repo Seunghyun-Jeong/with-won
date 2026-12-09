@@ -46,11 +46,11 @@ export function SimilarRatePanel({ incidentId, version, canApply, currentRate, o
   const [data, setData] = useState<SimilarCases>();
   const [error, setError] = useState("");
   const sectionRef = useRef<HTMLElement>(null);
-  // 담당이 아닌 과거 사건을 누르면 사건 상세로 넘어가지 않고 여기서 열람 제한 팝업을 띄운다.
+  // 열람할 수 없는 과거 사건을 누르면 사건 상세로 넘어가지 않고 여기서 열람 제한 팝업을 띄운다.
   const [restricted, setRestricted] = useState<{ incidentId: number; number: string; assignee: string }>();
   const [checking, setChecking] = useState<number>();
 
-  // 누른 사건의 담당 여부를 먼저 묻는다. 내 담당이면 사건 상세로 가고, 다른 직원 담당이면 팝업으로 안내한다.
+  // 누른 사건을 열 수 있는지 서버 응답(permissions.canView)으로 먼저 묻는다. 담당자이거나 승인된 열람 권한이 있으면 사건 상세로 가고, 아니면 팝업으로 안내한다.
   // 담당자가 없는 사건은 사건 상세의 "담당하기" 흐름을 쓰도록 그대로 이동한다.
   async function openCase(row: Row) {
     if (checking !== undefined) return;
@@ -58,7 +58,7 @@ export function SimilarRatePanel({ incidentId, version, canApply, currentRate, o
     try {
       const target = await getEmployeeIncident(String(row.incidentId), new AbortController().signal, []);
       const assignee = target.assignment?.assignedEmployeeName;
-      if (target.permissions.assignedToMe || !assignee) router.push(`/incidents/${row.incidentId}`);
+      if (target.permissions.canView || !assignee) router.push(`/incidents/${row.incidentId}`);
       else setRestricted({ incidentId: row.incidentId, number: target.incident.incidentNumber, assignee });
     } catch (problem) {
       // 담당 여부를 못 읽었으면 사건 상세로 보낸다. 그 화면이 권한에 맞는 안내를 다시 한다.
@@ -137,6 +137,6 @@ export function SimilarRatePanel({ incidentId, version, canApply, currentRate, o
                 </li>;
               })}</ul>
             </>}
-    {restricted && <AccessRequestDialog key={restricted.incidentId} {...restricted} onClose={() => setRestricted(undefined)} />}
+    {restricted && <AccessRequestDialog key={restricted.incidentId} {...restricted} onApproved={() => setRestricted(undefined)} onClose={() => setRestricted(undefined)} />}
   </section>;
 }

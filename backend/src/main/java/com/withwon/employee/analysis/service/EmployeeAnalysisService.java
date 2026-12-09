@@ -47,7 +47,7 @@ public class EmployeeAnalysisService {
     }
 
     public IncidentAnalysisResponse get(Long employeeId, Long incidentId, Long versionId) {
-        Incident incident = access.getAssignedIncident(employeeId, incidentId);
+        Incident incident = access.getViewableIncident(employeeId, incidentId);
         IncidentAnalysis analysis = queries.find(incidentId, versionId);
         return IncidentAnalysisResponse.from(analysis,
                 analysis.summary() == null ? List.of() : discrepancies.view(incidentId, analysis.summary().version()),
@@ -76,10 +76,10 @@ public class EmployeeAnalysisService {
         return new AiJobResponse(job.getId(), job.getJobType(), job.getStatus());
     }
 
-    /** 작업이 속한 사건의 담당자만 상태를 본다(직원-22, EMP-07). 실패한 작업도 예외 없이 상태로 준다. */
+    /** 작업이 속한 사건의 담당자나 열람 권한자만 상태를 본다(직원-22, EMP-07). 실패한 작업도 예외 없이 상태로 준다. */
     public AiJobStatusResponse getJob(Long employeeId, Long jobId) {
         AiJob job = jobs.findById(jobId).orElseThrow(() -> new AiJobNotFoundException(jobId));
-        access.getAssignedIncident(employeeId, job.getIncidentId());
+        access.getViewableIncident(employeeId, job.getIncidentId());
         return new AiJobStatusResponse(job.getId(), job.getJobType(), job.getStatus(), result(job),
                 JobError.reasonOf(job.getErrorCode()));
     }

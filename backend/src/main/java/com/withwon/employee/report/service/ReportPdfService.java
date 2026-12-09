@@ -36,7 +36,7 @@ public class ReportPdfService {
         if (!REVIEW_TYPE_REPORT.equals(report.getReviewType())) {
             throw new ReviewTargetNotFoundException("보고서가 아닙니다: " + reportId);
         }
-        access.getAssignedIncident(employeeId, report.getIncidentId());
+        access.getViewableIncident(employeeId, report.getIncidentId());
 
         List<ReportSectionRequest> sections = readSections(report.getReviewData());
         return renderer.render(sections);

@@ -14,9 +14,11 @@ import com.withwon.domain.application.ApplicationRepository;
 import com.withwon.domain.decision.DecisionRepository;
 import com.withwon.domain.employee.Employee;
 import com.withwon.domain.employee.EmployeeRepository;
+import com.withwon.domain.incident.EmployeeIncidentAccessService;
 import com.withwon.domain.incident.FraudType;
 import com.withwon.domain.incident.Incident;
 import com.withwon.domain.incident.IncidentRepository;
+import com.withwon.domain.incident.IncidentViewGrant;
 import com.withwon.domain.refund.RefundResultRecordRepository;
 import com.withwon.domain.review.ApplicationReviewRepository;
 import com.withwon.domain.evidence.EvidenceVersion;
@@ -60,6 +62,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -87,6 +90,7 @@ public class EmployeeIncidentService {
     private final DecisionRepository decisionRepository;
     private final StatusHistoryRepository statusHistoryRepository;
     private final ObjectMapper objectMapper;
+    private final EmployeeIncidentAccessService incidentAccess;
 
     public EmployeeIncidentService(EmployeeRepository employeeRepository,
                                    IncidentRepository incidentRepository,
@@ -104,7 +108,8 @@ public class EmployeeIncidentService {
                                    EvidenceVersionRepository evidenceVersionRepository,
                                    DecisionRepository decisionRepository,
                                    StatusHistoryRepository statusHistoryRepository,
-                                   ObjectMapper objectMapper) {
+                                   ObjectMapper objectMapper,
+                                   EmployeeIncidentAccessService incidentAccess) {
         this.employeeRepository = employeeRepository;
         this.incidentRepository = incidentRepository;
         this.applicationRepository = applicationRepository;
@@ -122,6 +127,7 @@ public class EmployeeIncidentService {
         this.decisionRepository = decisionRepository;
         this.statusHistoryRepository = statusHistoryRepository;
         this.objectMapper = objectMapper;
+        this.incidentAccess = incidentAccess;
     }
 
     public EmployeeIncidentListResponse search(
@@ -179,7 +185,7 @@ public class EmployeeIncidentService {
                 page);
     }
 
-    // 담당 직원이 아니면 사건 요약·권한 정보만 내려주고 고객 정보/신청서/기한/이력은 비운다.
+    // 담당 직원도, 열람 권한이 있는 직원도 아니면 사건 요약·권한 정보만 내려주고 고객 정보/신청서/기한/이력은 비운다.
     @Transactional
     public EmployeeIncidentDetailResponse getDetail(Long incidentId, Long requesterEmployeeId,
                                                     Set<String> includes, Long applicationId, Long versionId,
@@ -189,12 +195,14 @@ public class EmployeeIncidentService {
         auditLogRepository.save(AuditLog.of(incidentId, requesterEmployeeId, "VIEW", "INCIDENT", incidentId));
         boolean assignedToMe = incident.getAssignedEmployee() != null
                 && incident.getAssignedEmployee().getId().equals(requesterEmployeeId);
+        var viewGrant = assignedToMe ? Optional.<IncidentViewGrant>empty()
+                : incidentAccess.findActiveGrant(requesterEmployeeId, incidentId);
 
         IncidentSummaryResponse summary = IncidentSummaryResponse.from(incident);
-        if (!assignedToMe) {
+        if (!assignedToMe && viewGrant.isEmpty()) {
             return new EmployeeIncidentDetailResponse(
                     summary, AssignmentResponse.from(incident), null, List.of(), null, null, PermissionsResponse.notAssigned(),
-                    List.of(), List.of(), List.of(), List.of(), List.of(), null, null, List.of(),
+                    null, List.of(), List.of(), List.of(), List.of(), List.of(), null, null, List.of(),
                     List.of(), false, false, incident.getVersion());
         }
 
@@ -261,7 +269,8 @@ public class EmployeeIncidentService {
 
         return new EmployeeIncidentDetailResponse(
                 summary, AssignmentResponse.from(incident), customerProfile, applications, deadline, damageSummary,
-                PermissionsResponse.assigned(),
+                assignedToMe ? PermissionsResponse.assigned() : PermissionsResponse.viewer(),
+                viewGrant.map(IncidentViewGrant::getViewUntil).orElse(null),
                 applicationFormVersions, supplementRequests, amendmentRequests,
                 notes, reports, reportDetail, analysisSummary, refund, decisionSummaries,
                 applications.stream().filter(a -> "REFUND".equals(a.applicationType()))

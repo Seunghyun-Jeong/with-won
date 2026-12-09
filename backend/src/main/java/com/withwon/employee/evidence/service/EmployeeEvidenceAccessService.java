@@ -43,7 +43,12 @@ public class EmployeeEvidenceAccessService {
     @Transactional
     public DownloadedEvidence load(Long employeeId, Long incidentId, Long evidenceFileId, Long evidenceVersionId,
                                    boolean original) {
-        incidentAccess.getAssignedIncident(employeeId, incidentId);
+        // 마스킹 사본은 열람 권한자도 열고, 원본은 담당자만 연다.
+        if (original) {
+            incidentAccess.getAssignedIncident(employeeId, incidentId);
+        } else {
+            incidentAccess.getViewableIncident(employeeId, incidentId);
+        }
 
         EvidenceFile evidenceFile = evidenceFileRepository.findByIdAndIncident_Id(evidenceFileId, incidentId)
                 .orElseThrow(EvidenceNotFoundException::new);
@@ -65,10 +70,10 @@ public class EmployeeEvidenceAccessService {
         return new DownloadedEvidence(copy.resource(), copy.mimeType(), copy.fileName(), copy.sizeBytes());
     }
 
-    // 담당자만, 그 사건의 서류 버전만 돌려준다(다른 사건이거나 없으면 404).
+    // 담당자나 열람 권한자에게, 그 사건의 서류 버전만 돌려준다(다른 사건이거나 없으면 404).
     @Transactional(readOnly = true)
     public EvidenceVersion findVersion(Long employeeId, Long incidentId, Long evidenceVersionId) {
-        incidentAccess.getAssignedIncident(employeeId, incidentId);
+        incidentAccess.getViewableIncident(employeeId, incidentId);
         return evidenceVersionRepository.findByIdAndEvidenceFile_Incident_Id(evidenceVersionId, incidentId)
                 .orElseThrow(EvidenceNotFoundException::new);
     }

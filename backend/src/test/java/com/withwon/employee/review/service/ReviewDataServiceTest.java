@@ -63,7 +63,7 @@ class ReviewDataServiceTest {
 
     @Test
     void 담당자가_아니면_거절하고_자료를_읽지_않는다() {
-        when(access.getAssignedIncident(7L, INCIDENT)).thenThrow(new IncidentNotAssignedException());
+        when(access.getViewableIncident(7L, INCIDENT)).thenThrow(new IncidentNotAssignedException());
 
         assertThatThrownBy(() -> service.get(7L, INCIDENT, "EVIDENCE")).isInstanceOf(IncidentNotAssignedException.class);
         verifyNoInteractions(evidences, queries, transactions);
@@ -237,7 +237,7 @@ class ReviewDataServiceTest {
         Customer customer = mock(Customer.class);
         when(customer.getId()).thenReturn(CUSTOMER);
         when(incident.getCustomer()).thenReturn(customer);
-        when(access.getAssignedIncident(7L, INCIDENT)).thenReturn(incident);
+        when(access.getViewableIncident(7L, INCIDENT)).thenReturn(incident);
     }
 
     private static TransactionReviewProjection candidate(long id, String amount, String reviewStatus, int reservedByOther) {

@@ -59,7 +59,7 @@ class CompensationCheckItemServiceTest {
         when(application.getApplicationType()).thenReturn("COMPENSATION");
         when(applications.findById(APPLICATION)).thenReturn(Optional.of(application));
         when(applications.findAllByIncident_IdOrderByIdAsc(INCIDENT)).thenReturn(List.of(application));
-        when(access.getAssignedIncident(EMPLOYEE, INCIDENT)).thenReturn(incident);
+        when(access.getViewableIncident(EMPLOYEE, INCIDENT)).thenReturn(incident);
         when(formVersions.findTopByApplication_IdOrderByVersionNoDesc(APPLICATION)).thenReturn(Optional.empty());
         when(analysisQuery.tags(INCIDENT)).thenReturn(List.of());
         when(maskLabels.labels(INCIDENT)).thenReturn(List.of());

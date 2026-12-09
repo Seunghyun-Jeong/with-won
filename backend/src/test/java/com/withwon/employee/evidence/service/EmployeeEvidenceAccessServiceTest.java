@@ -62,6 +62,19 @@ class EmployeeEvidenceAccessServiceTest {
     }
 
     @Test
+    void 열람_권한자는_마스킹_사본만_열고_원본은_담당자_확인에서_막힌다() {
+        withMaskedCopy();
+        var access = mock(EmployeeIncidentAccessService.class);
+        when(access.getAssignedIncident(9L, 1L)).thenThrow(new com.withwon.domain.incident.IncidentNotAssignedException());
+        var viewerService = new EmployeeEvidenceAccessService(access, files, versions, storage, audit,
+                new MaskedEvidenceCopies(storage));
+
+        assertThat(viewerService.load(9L, 1L, 3L, 5L, false).mimeType()).isEqualTo("image/png");
+        assertThatThrownBy(() -> viewerService.load(9L, 1L, 3L, 5L, true))
+                .isInstanceOf(com.withwon.domain.incident.IncidentNotAssignedException.class);
+    }
+
+    @Test
     void 기본은_마스킹_사본을_내려주고_VIEW로_남긴다() {
         withMaskedCopy();
 

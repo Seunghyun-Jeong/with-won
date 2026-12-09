@@ -87,7 +87,7 @@ public class CompensationCheckItemService {
     public CompensationCheckItemsResponse get(Long employeeId, Long applicationId) {
         Application application = applications.findById(applicationId)
                 .orElseThrow(() -> new ReviewTargetNotFoundException("신청서를 찾을 수 없습니다: " + applicationId));
-        Incident incident = access.getAssignedIncident(employeeId, application.getIncident().getId());
+        Incident incident = access.getViewableIncident(employeeId, application.getIncident().getId());
 
         Judged judged = judge(incident, applicationId);
         List<CheckItemLineResponse> checkItems = judged.result().lines().stream()
