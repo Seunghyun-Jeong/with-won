@@ -13,7 +13,7 @@ import com.withwon.domain.evidence.EvidenceFile;
 import com.withwon.domain.evidence.EvidenceVersion;
 import com.withwon.domain.incident.IncidentNotAssignedException;
 import com.withwon.employee.evidence.controller.EvidenceNotFoundException;
-import com.withwon.employee.evidence.controller.MaskedCopyNotReadyException;
+import com.withwon.domain.evidence.MaskedCopyNotReadyException;
 import com.withwon.integration.ai.dto.Bbox;
 import com.withwon.integration.ai.service.EvidenceLineService;
 import java.awt.image.BufferedImage;
@@ -105,7 +105,7 @@ class EmployeeEvidenceLineServiceTest {
     @Test
     void 마스킹_사본이_없으면_원본으로_그리지_않고_409() {
         var version = version("application/pdf", null);
-        when(access.openMaskedCopy(version)).thenThrow(new MaskedCopyNotReadyException());
+        when(access.openMaskedCopy(version)).thenThrow(new MaskedCopyNotReadyException(MaskedCopyNotReadyException.Reason.READING));
 
         assertThatThrownBy(() -> service.pagePng(7L, 1L, 5L, 1)).isInstanceOf(MaskedCopyNotReadyException.class);
         verify(access, never()).open(any());

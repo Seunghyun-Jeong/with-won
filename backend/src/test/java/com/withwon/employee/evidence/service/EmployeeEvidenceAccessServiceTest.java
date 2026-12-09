@@ -15,8 +15,9 @@ import com.withwon.domain.evidence.EvidenceFile;
 import com.withwon.domain.evidence.EvidenceFileRepository;
 import com.withwon.domain.evidence.EvidenceVersion;
 import com.withwon.domain.evidence.EvidenceVersionRepository;
+import com.withwon.domain.evidence.MaskedEvidenceCopies;
 import com.withwon.domain.incident.EmployeeIncidentAccessService;
-import com.withwon.employee.evidence.controller.MaskedCopyNotReadyException;
+import com.withwon.domain.evidence.MaskedCopyNotReadyException;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,7 +32,8 @@ class EmployeeEvidenceAccessServiceTest {
     private final EvidenceStorage storage = mock(EvidenceStorage.class);
     private final AuditLogRepository audit = mock(AuditLogRepository.class);
     private final EmployeeEvidenceAccessService service =
-            new EmployeeEvidenceAccessService(mock(EmployeeIncidentAccessService.class), files, versions, storage, audit);
+            new EmployeeEvidenceAccessService(mock(EmployeeIncidentAccessService.class), files, versions, storage, audit,
+                    new MaskedEvidenceCopies(storage));
     private EvidenceVersion version;
 
     @BeforeEach

@@ -110,20 +110,41 @@ public class CustomerEvidenceController {
         AuthSessionService.SessionPrincipal principal =
                 (AuthSessionService.SessionPrincipal) authentication.getPrincipal();
         var downloaded = accessService.load(principal.userId(), incidentId, evidenceFileId);
-        MediaType mediaType = MediaType.parseMediaType(downloaded.version().getMimeType());
+        return fileResponse(downloaded.version().getMimeType(), downloaded.version().getOriginalName(),
+                downloaded.version().getSizeBytes(), preview).body(downloaded.resource());
+    }
+
+    // 개인정보를 가린 사본만 준다. 사본을 만들지 않는 형식(녹음, txt)은 원본을 주고, X-Evidence-Copy로 어느 쪽인지 알린다.
+    @GetMapping("/{evidenceFileId}/masked-content")
+    @PreAuthorize("hasRole('CUSTOMER')")
+    public ResponseEntity<Resource> maskedContent(
+            Authentication authentication,
+            @PathVariable Long incidentId,
+            @PathVariable Long evidenceFileId,
+            @RequestParam(name = "preview", defaultValue = "false") boolean preview) {
+        AuthSessionService.SessionPrincipal principal =
+                (AuthSessionService.SessionPrincipal) authentication.getPrincipal();
+        var shown = accessService.loadPreview(principal.userId(), incidentId, evidenceFileId);
+        return fileResponse(shown.mimeType(), shown.fileName(), shown.sizeBytes(), preview)
+                .header("X-Evidence-Copy", shown.masked() ? "MASKED" : "ORIGINAL")
+                .body(shown.resource());
+    }
+
+    private static ResponseEntity.BodyBuilder fileResponse(String mimeType, String fileName, long sizeBytes,
+                                                           boolean preview) {
+        MediaType mediaType = MediaType.parseMediaType(mimeType);
         boolean inline = preview && (mediaType.getType().equals("image")
                 || mediaType.getType().equals("audio")
                 || mediaType.equals(MediaType.APPLICATION_PDF)
                 || mediaType.equals(MediaType.TEXT_PLAIN));
         ContentDisposition disposition = inline
-                ? ContentDisposition.inline().filename(downloaded.version().getOriginalName(), StandardCharsets.UTF_8).build()
-                : ContentDisposition.attachment().filename(downloaded.version().getOriginalName(), StandardCharsets.UTF_8).build();
+                ? ContentDisposition.inline().filename(fileName, StandardCharsets.UTF_8).build()
+                : ContentDisposition.attachment().filename(fileName, StandardCharsets.UTF_8).build();
         return ResponseEntity.ok()
                 .contentType(mediaType)
-                .contentLength(downloaded.version().getSizeBytes())
+                .contentLength(sizeBytes)
                 .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
-                .header("X-Content-Type-Options", "nosniff")
-                .body(downloaded.resource());
+                .header("X-Content-Type-Options", "nosniff");
     }
 
     @DeleteMapping("/{evidenceFileId}")

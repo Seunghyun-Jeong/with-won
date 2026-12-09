@@ -18,6 +18,7 @@ import com.withwon.auth.JwtAccessDeniedHandler;
 import com.withwon.auth.JwtAuthenticationEntryPoint;
 import com.withwon.auth.JwtAuthenticationFilter;
 import com.withwon.auth.SecurityConfig;
+import com.withwon.domain.evidence.MaskedCopyNotReadyException;
 import com.withwon.employee.evidence.service.EmployeeEvidenceAccessService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -87,10 +88,11 @@ class EmployeeEvidenceControllerTest {
 
     @Test
     void 사본이_없으면_409와_MASKED_COPY_NOT_READY_코드() throws Exception {
-        when(service.load(eq(9L), eq(1L), eq(3L), any(), anyBoolean())).thenThrow(new MaskedCopyNotReadyException());
+        when(service.load(eq(9L), eq(1L), eq(3L), any(), anyBoolean())).thenThrow(new MaskedCopyNotReadyException(MaskedCopyNotReadyException.Reason.READING));
 
         mvc.perform(get(CONTENT).header("Authorization", EMPLOYEE))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("MASKED_COPY_NOT_READY"));
+                .andExpect(jsonPath("$.code").value("MASKED_COPY_NOT_READY"))
+                .andExpect(jsonPath("$.reason").value("READING"));
     }
 }
