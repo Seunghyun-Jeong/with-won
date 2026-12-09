@@ -6,6 +6,7 @@ import com.withwon.domain.application.Application;
 import com.withwon.domain.application.ApplicationFormVersion;
 import com.withwon.domain.application.ApplicationFormVersionRepository;
 import com.withwon.domain.application.ApplicationRepository;
+import com.withwon.domain.bank.BankSecurityEventRepository;
 import com.withwon.domain.incident.EmployeeIncidentAccessService;
 import com.withwon.domain.incident.Incident;
 import com.withwon.domain.incident.IncidentRepository;
@@ -38,9 +39,9 @@ import org.springframework.stereotype.Service;
 /**
  * 자율배상 점검 항목 및 근거 조회(EMP-28, 직원-35, 36). CompJudgeService(판정 규칙)는 이미 있고 이 서비스가 실 데이터를 모아 넘기는 입구다.
  *
- * <p>access(기기/원격 접속 기록)와 warning(의심거래 안내 응답)은 bank_security_events(직원-20)에서 와야 하는데 그 표를 읽는 코드가
- * 아직 없어(BE-1 쪽, 엔티티조차 없음) 전부 UNKNOWN으로 둔다. CompJudgeService는 이미 UNKNOWN을 "아직 모름 → NEEDS_CHECK"로
- * 다루게 설계돼 있어 거짓 판정을 내지 않는다 — bank_security_events가 생기면 이 둘만 실제 값으로 바꿔 넣으면 된다.
+ * <p>access(기기/원격 접속 기록)는 bank_security_events(직원-20)에서 {@link AccessRecords}로 읽는다. 기록이 없는 거래는 UNKNOWN이다.
+ * warning(의심거래 안내 응답)은 아직 읽지 않아 UNKNOWN으로 둔다. CompJudgeService는 UNKNOWN을 "아직 모름 → NEEDS_CHECK"로
+ * 다뤄 거짓 판정을 내지 않는다.
  *
  * <p>customerAnswers는 고객이 점검 항목별로 답하는 화면/스키마가 아직 없어서, 신청서 제출본(form_data)의 키 중
  * 점검 항목 코드와 같은 키만 뽑아 답으로 쓴다. 지금은 그런 키가 없을 사건이 대부분이라 보통 빈 맵이 된다.
@@ -58,6 +59,7 @@ public class CompensationCheckItemService {
     private final CompJudgeService judge;
     private final ObjectMapper objectMapper;
     private final ReviewHistory history;
+    private final BankSecurityEventRepository securityEvents;
 
     private static final String APPLICATION_TYPE_COMPENSATION = "COMPENSATION";
     private static final Set<String> CODES = CheckItems.ALL.stream().map(CheckItem::code).collect(java.util.stream.Collectors.toSet());
@@ -67,7 +69,7 @@ public class CompensationCheckItemService {
     public CompensationCheckItemService(ApplicationRepository applications, ApplicationFormVersionRepository formVersions,
             EmployeeIncidentAccessService access, IncidentRepository incidents, TransactionRepository transactions,
             AnalysisQueryService analysisQuery, MaskLabelStore maskLabels, CompJudgeService judge, ObjectMapper objectMapper,
-            ReviewHistory history) {
+            ReviewHistory history, BankSecurityEventRepository securityEvents) {
         this.applications = applications;
         this.formVersions = formVersions;
         this.access = access;
@@ -78,6 +80,7 @@ public class CompensationCheckItemService {
         this.judge = judge;
         this.objectMapper = objectMapper;
         this.history = history;
+        this.securityEvents = securityEvents;
     }
 
     @Transactional
@@ -133,7 +136,11 @@ public class CompensationCheckItemService {
         List<TagItem> tags = analysisQuery.tags(incident.getId());
         List<MaskLabel> labels = maskLabels.labels(incident.getId());
         List<CompensationTransactionProjection> confirmed = transactions.findConfirmedForCompensation(incident.getId());
-        List<CaseTx> txs = confirmed.stream().map(this::toCaseTx).toList();
+        Map<Long, AccessRecord> accessRecords = AccessRecords.byTransaction(
+                securityEvents.findAllByCustomerIdOrderByOccurredAtAsc(incident.getCustomer().getId()));
+        List<CaseTx> txs = confirmed.stream()
+                .map(projection -> toCaseTx(projection, accessRecords.getOrDefault(projection.getTransactionId(), AccessRecord.UNKNOWN)))
+                .toList();
         Map<Long, Long> incidentTransactionIds = confirmed.stream().collect(java.util.stream.Collectors.toMap(
                 CompensationTransactionProjection::getTransactionId, CompensationTransactionProjection::getIncidentTransactionId));
         Map<String, CompJudgeService.Status> saved = CompensationCheckResults.latest(history, incident.getId());
@@ -161,18 +168,18 @@ public class CompensationCheckItemService {
      * 판정 규칙(CompJudgeService)은 "서류에 없음 ≠ 하지 않음"이라 NEEDS_CHECK를 내지만, 화면 제안에서는 근거가 없으면 비해당으로 본다.
      * 담당자 판단 항목(소송, 화해, 수사 결과 등)처럼 AI가 볼 자료가 없는 항목도 비해당으로 시작하고 담당자가 바꾼다.
      * 배상액 계산은 해당(APPLIES)만 제외하므로 NEEDS_CHECK를 비해당으로 보여도 계산 결과는 같다.
-     * 직접 이체 지시(DOC_RECORD)는 접속 기록을 아직 못 읽어 판정이 늘 NEEDS_CHECK라, 검증된 서류 근거가 있으면 해당으로 본다.
+     * 직접 이체 지시(DOC_RECORD)도 예외 없이 같다. 원격 기록이 있거나 기록이 없는 거래는 근거가 있어도 비해당으로 시작하고 담당자가 바꾼다.
+     * 직접 이체가 아닌데 해당으로 제안되면 피해자가 억울해지기 때문이다(12-09 결정).
      */
     static CompJudgeService.Status suggestionOf(CheckItem item, CompJudgeService.Line line) {
         if (line.status() != CompJudgeService.Status.NEEDS_CHECK) return line.status();
-        if (item.judgeBy() == CheckItem.JudgeBy.DOC_RECORD && !line.tags().isEmpty()) return CompJudgeService.Status.APPLIES;
         return CompJudgeService.Status.NOT_APPLIES;
     }
 
-    private CaseTx toCaseTx(CompensationTransactionProjection projection) {
+    private CaseTx toCaseTx(CompensationTransactionProjection projection, AccessRecord access) {
         return new CaseTx(projection.getTransactionId(), projection.getCounterpartyAccount(), projection.getAmount(),
                 projection.getOccurredAt(), enumOrNull(TransactionChannel.class, projection.getChannel()),
-                enumOrNull(CounterpartyType.class, projection.getCounterpartyType()), AccessRecord.UNKNOWN, WarningRecord.UNKNOWN);
+                enumOrNull(CounterpartyType.class, projection.getCounterpartyType()), access, WarningRecord.UNKNOWN);
     }
 
     private <E extends Enum<E>> E enumOrNull(Class<E> type, String value) {

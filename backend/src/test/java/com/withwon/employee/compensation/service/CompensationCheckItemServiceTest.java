@@ -1,11 +1,14 @@
 package com.withwon.employee.compensation.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.withwon.domain.application.Application;
+import com.withwon.domain.bank.BankSecurityEvent;
+import com.withwon.domain.bank.BankSecurityEventRepository;
 import com.withwon.domain.application.ApplicationFormVersionRepository;
 import com.withwon.domain.application.ApplicationRepository;
 import com.withwon.domain.customer.Customer;
@@ -16,6 +19,7 @@ import com.withwon.domain.transaction.CompensationTransactionProjection;
 import com.withwon.domain.transaction.TransactionRepository;
 import com.withwon.employee.compensation.controller.CheckItemLineResponse;
 import com.withwon.employee.review.service.ReviewTestFixtures;
+import com.withwon.integration.ai.dto.TagItem;
 import com.withwon.integration.ai.service.AnalysisQueryService;
 import com.withwon.integration.ai.service.MaskLabelStore;
 import java.math.BigDecimal;
@@ -37,6 +41,7 @@ class CompensationCheckItemServiceTest {
     private final CompensationCheckItemService service;
     private final ApplicationRepository applications = mock(ApplicationRepository.class);
     private final AnalysisQueryService analysisQuery = mock(AnalysisQueryService.class);
+    private final BankSecurityEventRepository securityEvents = mock(BankSecurityEventRepository.class);
 
     CompensationCheckItemServiceTest() {
         ApplicationFormVersionRepository formVersions = mock(ApplicationFormVersionRepository.class);
@@ -69,7 +74,7 @@ class CompensationCheckItemServiceTest {
         when(transactions.findConfirmedForCompensation(INCIDENT)).thenReturn(List.of(tx));
 
         service = new CompensationCheckItemService(applications, formVersions, access, incidents, transactions,
-                analysisQuery, maskLabels, new CompJudgeService(), new ObjectMapper(), reviews.history);
+                analysisQuery, maskLabels, new CompJudgeService(), new ObjectMapper(), reviews.history, securityEvents);
     }
 
     private void save(String targetId, String status) {
@@ -126,9 +131,9 @@ class CompensationCheckItemServiceTest {
                 .isEqualTo(CompJudgeService.Status.NOT_APPLIES);
         assertThat(CompensationCheckItemService.suggestionOf(docItem, line("FT_GAVE_ID", CompJudgeService.Status.APPLIES, List.of())))
                 .isEqualTo(CompJudgeService.Status.APPLIES);
-        // 접속 기록을 못 읽어 판정은 NEEDS_CHECK여도 검증된 서류 근거가 있으면 해당, 없으면 비해당이다.
+        // 직접 이체도 판정이 NEEDS_CHECK면 근거 태그가 있어도 비해당으로 시작한다(원격이거나 기록이 없는 거래).
         assertThat(CompensationCheckItemService.suggestionOf(selfOrder, line("EX_SELF_ORDER", CompJudgeService.Status.NEEDS_CHECK, List.of(tag))))
-                .isEqualTo(CompJudgeService.Status.APPLIES);
+                .isEqualTo(CompJudgeService.Status.NOT_APPLIES);
         assertThat(CompensationCheckItemService.suggestionOf(selfOrder, line("EX_SELF_ORDER", CompJudgeService.Status.NEEDS_CHECK, List.of())))
                 .isEqualTo(CompJudgeService.Status.NOT_APPLIES);
         assertThat(CompensationCheckItemService.suggestionOf(lawsuit, line("EX_LAWSUIT", CompJudgeService.Status.NEEDS_CHECK, List.of())))
@@ -142,6 +147,43 @@ class CompensationCheckItemServiceTest {
         var finding = new com.withwon.integration.ai.dto.FindingText("근거 있는 행위", "근거 있는 행위",
                 com.withwon.integration.ai.dto.EvidenceStatus.VERIFIED, List.of(), List.of(), List.of());
         return new com.withwon.integration.ai.dto.TagItem(itemCode, kind, finding);
+    }
+
+    private static TagItem selfOrderTag() {
+        var kind = com.withwon.integration.ai.dto.CheckItems.ALL.stream().filter(i -> i.code().equals("EX_SELF_ORDER")).findFirst().orElseThrow().kind();
+        var finding = new com.withwon.integration.ai.dto.FindingText("1,000,000원을 직접 이체함", "1,000,000원을 직접 이체함",
+                com.withwon.integration.ai.dto.EvidenceStatus.VERIFIED, List.of(), List.of(), List.of());
+        return new TagItem("EX_SELF_ORDER", kind, finding);
+    }
+
+    private String selfOrderSuggestion() {
+        return line(service.get(EMPLOYEE, APPLICATION).checkItems(), "EX_SELF_ORDER", true).suggestedStatus();
+    }
+
+    @Test
+    void 직접_이체_근거가_있고_일반_로그인_기록이면_해당으로_제안한다() {
+        when(analysisQuery.tags(INCIDENT)).thenReturn(List.of(selfOrderTag()));
+        when(securityEvents.findAllByCustomerIdOrderByOccurredAtAsc(any()))
+                .thenReturn(List.of(AccessRecordsTest.event(TRANSACTION, "LOGIN", AccessRecordsTest.data(false, false))));
+
+        assertThat(selfOrderSuggestion()).isEqualTo("APPLIES");
+    }
+
+    @Test
+    void 직접_이체_근거가_있어도_원격_접속_기록이면_비해당으로_제안한다() {
+        when(analysisQuery.tags(INCIDENT)).thenReturn(List.of(selfOrderTag()));
+        when(securityEvents.findAllByCustomerIdOrderByOccurredAtAsc(any()))
+                .thenReturn(List.of(AccessRecordsTest.event(TRANSACTION, "LOGIN", AccessRecordsTest.data(false, true))));
+
+        assertThat(selfOrderSuggestion()).isEqualTo("NOT_APPLIES");
+    }
+
+    @Test
+    void 직접_이체_근거가_있어도_접속_기록이_없으면_비해당으로_제안한다() {
+        when(analysisQuery.tags(INCIDENT)).thenReturn(List.of(selfOrderTag()));
+        when(securityEvents.findAllByCustomerIdOrderByOccurredAtAsc(any())).thenReturn(List.of());
+
+        assertThat(selfOrderSuggestion()).isEqualTo("NOT_APPLIES");
     }
 
     @Test
