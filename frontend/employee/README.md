@@ -29,6 +29,12 @@ LAW_OPEN_API_OC=
 
 직원 계정으로 로그인하면 사건 목록과 요약 건수가 직원 API에서 조회됩니다.
 
+## 운영 법령·판례 검색
+
+검색은 직원 웹의 `/support/legal-reference`에서 처리합니다. 직원 세션은 클러스터 내부 게이트웨이를 통해 확인합니다.
+`infra/scripts/backend-keys.sh`에서 `LAW_OPEN_API_OC`를 입력하고 플랫폼 설정을 반영한 후,
+배포용 manifest-repo의 직원 Deployment에 `employee.yaml`의 환경변수 설정을 적용합니다.
+
 ## 그 밖의 명령
 
 ```bash

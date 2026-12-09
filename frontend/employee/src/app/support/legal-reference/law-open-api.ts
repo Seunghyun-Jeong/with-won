@@ -1,4 +1,4 @@
-import { legalPageSize, splitLawQuery, type LegalDetail, type LegalKind, type LegalSearch, type LegalSection } from "../../support/legal-reference-types";
+import { legalPageSize, splitLawQuery, type LegalDetail, type LegalKind, type LegalSearch, type LegalSection } from "../legal-reference-types";
 
 const origin = "https://www.law.go.kr";
 type JsonRecord = Record<string, unknown>;

@@ -35,7 +35,18 @@ resource "kubernetes_secret_v1" "relief_backend_api" {
     namespace = kubernetes_namespace_v1.this["relief-app"].metadata[0].name
   }
 
-  data = { for k, v in local.backend_api : k => v if v != "" }
+  data = { for k, v in local.backend_api : k => v if v != "" && k != "LAW_OPEN_API_OC" }
+}
+
+resource "kubernetes_secret_v1" "relief_employee_law_api" {
+  metadata {
+    name      = "relief-employee-law-api"
+    namespace = kubernetes_namespace_v1.this["relief-app"].metadata[0].name
+  }
+
+  data = {
+    LAW_OPEN_API_OC = try(local.backend_api.LAW_OPEN_API_OC, "")
+  }
 }
 
 resource "kubernetes_config_map_v1" "relief_backend_env" {
