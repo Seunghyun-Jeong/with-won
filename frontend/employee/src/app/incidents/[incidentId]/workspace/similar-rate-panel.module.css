@@ -36,30 +36,7 @@
 
 .empty { color: #6b7280; font-size: 14px; }
 
-/* 핵심 숫자: 승인 사례 배상비율 범위를 가장 크게 보이고, 평균과 건수는 옆에 둔다. */
-.stat {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px 32px;
-  padding: 18px 22px;
-  border-radius: 12px;
-  /* AI 핵심 요약의 요약 카드(.summaryList li)와 같은 흰 배경·테두리 */
-  background: #fff;
-  border: 1px solid #e6e1f4;
-}
-
-.stat > div { display: grid; gap: 4px; }
-.stat > div span { color: #4b5563; font-size: 14px; font-weight: 600; }
-.stat > div strong { color: var(--blue); font-size: 24px; font-weight: 800; line-height: 1.2; }
-
-.stat dl { display: flex; gap: 28px; margin: 0; }
-.stat dl div { display: grid; gap: 2px; text-align: right; }
-.stat dt { color: #6b7280; font-size: 13px; }
-.stat dd { margin: 0; color: #1f2937; font-size: 18px; font-weight: 700; }
-
-/* 사례 목록: 위 숫자의 근거가 되는 사례라는 걸 소제목으로 알린다. */
+/* 사례 목록: 배상비율을 참고할 과거 사례라는 걸 소제목으로 알린다. */
 .listHead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-top: 4px; }
 /* "자율배상 적용 제외 항목" 같은 카드 안 소제목(.sectionTitle, 17px)과 같은 단계 */
 .listHead h4 { font-size: 17px; font-weight: 700; color: #1f2937; }

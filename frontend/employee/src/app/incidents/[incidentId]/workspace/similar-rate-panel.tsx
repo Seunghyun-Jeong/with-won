@@ -14,14 +14,14 @@ const won = (amount: number) => `${amount.toLocaleString("ko-KR")}원`;
 // 유사사례 화면의 "자율배상 심사로"가 이 칸으로 돌아오게 하는 앵커
 export const similarRateAnchor = "similar-rate";
 const rejectLabels = { EXCLUDED: "제외 사유", GROSS_NEGLIGENCE: "중과실" } as const;
-// AI가 고른 사례가 없을 때 유사도 순으로 보여 줄 개수
-const fallbackCount = 5;
+// 유사도 높은 순으로 보여 줄 최대 개수. AI가 고른 사례도 같은 수로 자른다.
+const maxRows = 3;
 // 유사도가 기준(similarMinScore) 이상인 사례만 참고로 보인다. AI가 대조용으로 고른 사례도 같은 기준을 적용한다.
 const minScore = similarMinScore;
 
 type Row = { key: string; incidentId: number; incidentNumber: string; score?: number; decision: SimilarDecision; reason?: string; contrast: boolean };
 
-// AI가 고른 사례(이유 포함)가 있으면 그것을, 없으면 유사도 상위 후보를 결정 값만으로 보여 준다.
+// AI가 고른 사례(이유 포함)가 있으면 그것을, 없으면 유사도 상위 후보를 결정 값만으로 보여 준다. 어느 쪽이든 기준 이상만 유사도 높은 순으로 maxRows건까지다.
 // 화면에서 AI 고르기를 새로 요청하지 않는다. 시연 중 기다림을 만들지 않고, 요청은 유사 사례 화면에서 한다.
 function rowsOf(data: SimilarCases): { rows: Row[]; picked: boolean } {
   const scoreOf = (caseNo: number) => data.cases.find((item) => item.caseNo === caseNo)?.score;
@@ -31,19 +31,11 @@ function rowsOf(data: SimilarCases): { rows: Row[]; picked: boolean } {
     return { picked: true, rows: picks.map((pick) => ({
       key: `p${pick.caseNo}`, incidentId: pick.incidentId, incidentNumber: pick.incidentNumber, score: scoreOf(pick.caseNo),
       decision: pick.decision, reason: pick.reason.displayText, contrast: pick.contrast,
-    })).filter((row) => row.score !== undefined && row.score >= minScore) };
+    })).filter((row) => row.score !== undefined && row.score >= minScore).sort((a, b) => b.score! - a.score!).slice(0, maxRows) };
   }
-  return { picked: false, rows: data.cases.filter((item) => item.score >= minScore).sort((a, b) => b.score - a.score).slice(0, fallbackCount).map((item) => ({
+  return { picked: false, rows: data.cases.filter((item) => item.score >= minScore).sort((a, b) => b.score - a.score).slice(0, maxRows).map((item) => ({
     key: `c${item.caseNo}`, incidentId: item.incidentId, incidentNumber: item.incidentNumber, score: item.score, decision: item.decision, contrast: false,
   })) };
-}
-
-// 승인 사례의 배상비율 범위·평균. 반려 사례와 비율이 없는 결정은 뺀다.
-function rateSummary(rows: Row[]) {
-  const rates = rows.flatMap(({ decision }) => decision.kind === "APPROVED" && decision.rate !== null ? [decision.rate] : []);
-  if (rates.length === 0) return undefined;
-  const average = Math.round(rates.reduce((sum, rate) => sum + rate, 0) / rates.length);
-  return { min: Math.min(...rates), max: Math.max(...rates), average, count: rates.length };
 }
 
 // 자율배상 배상비율을 정할 때 비슷한 과거 사건의 확정 결정을 참고로 보여 준다.
@@ -100,9 +92,8 @@ export function SimilarRatePanel({ incidentId, version, canApply, currentRate, o
   }, [loaded]);
 
   const { rows, picked } = data ? rowsOf(data) : { rows: [], picked: false };
-  const summary = rateSummary(rows);
 
-  // 위계: 칸 제목(카드 소제목과 같은 17px) → 핵심 숫자(승인 사례 비율 범위, 크게) → 사례 목록(사건번호·결정) → AI 설명(본문).
+  // 위계: 칸 제목(카드 소제목과 같은 17px) → 사례 목록(사건번호·결정) → AI 설명(본문).
   return <section ref={sectionRef} id={similarRateAnchor} className={styles.panel} aria-labelledby="similar-rate-title">
     <div className={styles.head}>
       <div>
@@ -122,19 +113,9 @@ export function SimilarRatePanel({ incidentId, version, canApply, currentRate, o
         : data.status === "NO_TAGGING" ? <p className={styles.empty}>AI 증빙 태깅 결과가 아직 없어 유사 사례를 찾을 수 없습니다.</p>
           : rows.length === 0 ? <p className={styles.empty}>유사도 {minScore}점 이상인 과거 결정 사례가 없습니다.</p>
             : <>
-              {summary ? <div className={styles.stat}>
-                <div>
-                  <span>승인 사례 배상비율</span>
-                  <strong>{summary.min === summary.max ? `${summary.min}%` : `${summary.min}% ~ ${summary.max}%`}</strong>
-                </div>
-                <dl>
-                  <div><dt>평균</dt><dd>{summary.average}%</dd></div>
-                  <div><dt>승인 사례</dt><dd>{summary.count}건</dd></div>
-                </dl>
-              </div> : <p className={styles.empty}>참고 사례 중 승인된 사례가 없습니다.</p>}
               <div className={styles.listHead}>
                 <h4>참고한 유사 사례</h4>
-                <span>유사도 {minScore}점 이상 · {picked ? "과거에 확정된 배상 결정과 AI가 이 사례를 고른 이유" : "과거에 확정된 배상 결정, 유사도 높은 순"}</span>
+                <span>유사도 {minScore}점 이상 상위 {maxRows}건 · {picked ? "과거에 확정된 배상 결정과 AI가 이 사례를 고른 이유" : "과거에 확정된 배상 결정, 유사도 높은 순"}</span>
               </div>
               <ul className={styles.list}>{rows.map((row) => {
                 const rate = row.decision.kind === "APPROVED" ? row.decision.rate : null;
