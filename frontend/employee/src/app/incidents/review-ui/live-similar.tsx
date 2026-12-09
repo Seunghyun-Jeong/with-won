@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { caseSectionHref } from "../[incidentId]/workspace/case-sections";
 import { similarRateAnchor } from "../[incidentId]/workspace/similar-rate-panel";
 import {
-  EmployeeApiError, employeeRequest, errorState, getAiJob, getSimilarCases, requestSimilarExplanation, similarMinScore,
+  EmployeeApiError, currentScoreOf, employeeRequest, errorState, getAiJob, getSimilarCases, requestSimilarExplanation, similarMinScore,
   type SimilarCases, type SimilarDecision, type SimilarFraud, type SimilarTag,
 } from "../../employee-service";
 import styles from "../../page.module.css";
@@ -123,8 +123,7 @@ export function LiveSimilarCases({ incidentId }: { incidentId: string }) {
   const { current, cases, explanation, explainBlockedReason, usesSuggestion } = data;
   // 화면에는 유사도 기준 이상만 보인다. AI 고르기 요청 가능 여부와 안내 문구의 후보 수는 서버가 준 전체 후보(cases) 기준이다.
   const shownCases = cases.filter((item) => item.score >= similarMinScore);
-  const scoreOf = (caseNo: number) => cases.find((item) => item.caseNo === caseNo)?.score;
-  const picks = explanation?.result?.picks.filter((pick) => (scoreOf(pick.caseNo) ?? 0) >= similarMinScore);
+  const picks = explanation?.result?.picks.filter((pick) => (currentScoreOf(cases, pick.incidentId) ?? 0) >= similarMinScore);
   const active = explanation !== null && isActive(explanation.status);
 
   return <main className={`${styles.main} ${work.compactPage}`}>

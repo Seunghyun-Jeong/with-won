@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { analysisHref } from "../../../analysis-routes";
-import { errorState, getEmployeeIncident, getSimilarCases, similarMinScore, type SimilarCases, type SimilarDecision } from "../../../employee-service";
+import { currentScoreOf, errorState, getEmployeeIncident, getSimilarCases, similarMinScore, type SimilarCases, type SimilarDecision } from "../../../employee-service";
 import { AccessRequestDialog } from "../../dashboard/access-request-dialog";
 import { AiBadge, Badge } from "./workspace-shared";
 import css from "./case-workspace.module.css";
@@ -24,12 +24,11 @@ type Row = { key: string; incidentId: number; incidentNumber: string; score?: nu
 // AI가 고른 사례(이유 포함)가 있으면 그것을, 없으면 유사도 상위 후보를 결정 값만으로 보여 준다. 어느 쪽이든 기준 이상만 유사도 높은 순으로 maxRows건까지다.
 // 화면에서 AI 고르기를 새로 요청하지 않는다. 시연 중 기다림을 만들지 않고, 요청은 유사 사례 화면에서 한다.
 function rowsOf(data: SimilarCases): { rows: Row[]; picked: boolean } {
-  const scoreOf = (caseNo: number) => data.cases.find((item) => item.caseNo === caseNo)?.score;
   const picks = data.explanation?.result?.picks ?? [];
   if (picks.length > 0) {
     // 점수를 모르는 사례(후보 목록에 없는 고르기 결과)는 기준을 확인할 수 없어 뺀다.
     return { picked: true, rows: picks.map((pick) => ({
-      key: `p${pick.caseNo}`, incidentId: pick.incidentId, incidentNumber: pick.incidentNumber, score: scoreOf(pick.caseNo),
+      key: `p${pick.caseNo}`, incidentId: pick.incidentId, incidentNumber: pick.incidentNumber, score: currentScoreOf(data.cases, pick.incidentId),
       decision: pick.decision, reason: pick.reason.displayText, contrast: pick.contrast,
     })).filter((row) => row.score !== undefined && row.score >= minScore).sort((a, b) => b.score! - a.score!).slice(0, maxRows) };
   }
