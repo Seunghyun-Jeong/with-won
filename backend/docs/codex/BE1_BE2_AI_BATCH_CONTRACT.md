@@ -6,7 +6,7 @@
 
 ## 확인된 현재 구조
 
-- BE-2는 증빙 버전별 `READ` 작업을 만들고, 읽기 완료 후 사건 단위로 `TIMELINE`, `SUMMARY`, `DOC_CHECK`, `TAGGING` 작업을 만든다.
+- BE-2는 증빙 버전별 `READ` 작업을 만들고, 읽기 완료 후 사건 단위로 `TIMELINE`, `SUMMARY`, `DOC_CHECK`, `TAGGING`, `FRAUD_TYPE` 작업을 만든다(목록은 `JobType.ANALYSIS_TYPES`).
 - 작업은 `ai_jobs`에 여러 행으로 저장되므로 고객 제출 한 건과 AI 작업 한 건은 1:1이 아니다.
 - 직원용 작업 API는 `/api/v1/employee/incidents/{incidentId}/jobs`와 `/api/v1/employee/jobs/{jobId}` 형태다.
 - BE-1의 CUS-17 응답 `analysisJobId`는 현재 `null`이며, AI 작업을 생성하지 않는다.

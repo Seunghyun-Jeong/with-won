@@ -24,7 +24,7 @@ WITH WON은 이러한 업무를 디지털화하고 AI를 활용해 증빙 검토
 | --- | --- |
 | 비대면 신청 및 임시저장 | 사건 배정 및 통합 검토 |
 | 거래 선택과 증빙 제출 | AI 요약·타임라인·근거 확인 |
-| 보완 요청 대응 및 정정 신청 | 보완 요청 및 정정 승인·반려 |
+| 보완 요청 대응 및 정정 신청 | 보완 요청 발송 및 처리 이력 관리 |
 | 진행 상황과 결과 조회 | 환급 결과 등록 및 자율배상 심사 |
 
 ## 2. 주요 기능
@@ -37,29 +37,40 @@ WITH WON은 이러한 업무를 디지털화하고 AI를 활용해 증빙 검토
 - 피해구제·자율배상 신청 초안 생성, 저장 및 제출
 - 개인정보·외부 AI 활용 동의, 거래 내역 선택
 - 증빙 단일·다건 업로드, 목록 조회, 원본 열람 및 미제출 파일 삭제
+- 신청서·사건사고사실확인원 업로드 사전 점검과 읽은 내용 확인·수정
+- 자율배상(책임분담) 신청서 PDF 작성
 - 보완자료 제출, 사건 정정·거래 추가·파일 교체·철회 요청
-- 사건 상세, 진행 상황, 결과 및 알림 조회
+- 사건 상세, 진행 상황, 결과 및 알림 조회, 프로필 수정
 
 ### 직원 심사 시스템
 
 - 직원 로그인, 사건 목록 및 담당자 배정
-- 고객 신청서·증빙·거래 내역 통합 검토
-- AI 분석 결과 조회, 재분석 및 실패 작업 재시도
-- 보완 요청 발송, 정정 요청 심사, 거래 확정
-- 모의 환급 결과 등록, 자율배상 점검 및 배상액 계산
-- 최종 결정 및 보고서 PDF 조회
+- 고객 신청서·증빙·거래 내역 통합 검토, 담당자 메모
+- 증빙은 개인정보를 가린 사본으로 열람하고, AI 근거가 된 원본 줄을 강조 표시
+- AI 분석 결과 조회와 승인, 재분석 및 실패 작업 재시도
+- 보완 요청 발송, 피해 거래 확정
+- 모의 환급 결과 등록, 지점 통지, 자율배상 점검 및 배상액 계산, 모의 지급
+- 유사 사례 비교와 배상률 참고
+- 법령·판례 검색(국가법령정보 Open API)
+- 환급·자율배상 최종 결정, 결과 통지 및 종결
+
+정정 요청 심사, 결정 정정, 심사 보고서는 백엔드 API(정정 결정, 결정 정정, 보고서 조회·수정·PDF)만 있습니다. 직원 웹에는 정정 요청 심사와 결정 정정 화면이 없고, 보고서를 만드는 기능이 없어 보고서 화면은 비어 있습니다.
 
 ### AI 심사 지원
 
 | 작업 | 역할 |
 | --- | --- |
-| READ | OCR·PDF 텍스트 추출·STT 및 마스킹 |
+| READ | PDF 텍스트 추출 또는 CLOVA OCR(PDF·PNG·JPG), LLM용 마스킹, 직원 열람용 마스킹 사본 |
 | CLASSIFY | 기타 증빙의 문서 종류 제안 |
 | PRECHECK | 신청서·사건사고사실확인원 사전 점검 |
 | TIMELINE | 사건 경위의 시간순 정리 |
 | SUMMARY | 핵심 요약 및 확인 필요 항목 도출 |
 | DOC_CHECK | 증빙별 보완 필요 사유 점검 |
 | TAGGING | 자율배상 점검 항목과 관련된 근거 태깅 |
+| FRAUD_TYPE | 사건 수법 분류(수단은 태깅 결과로 정함) |
+| SIMILAR | 코드가 추린 과거 결정 사건 후보 중 비슷한 3~5건을 골라 이유와 차이점 작성(직원 요청 시) |
+
+READ·CLASSIFY·PRECHECK는 제출 전 임시저장 단계에서도 돌고, TIMELINE·SUMMARY·DOC_CHECK·TAGGING·FRAUD_TYPE은 정식 신청 뒤에 사건 단위로 돕니다. 녹음 STT(CLOVA Speech) 코드는 있지만 작업 큐에 연결하지 않았습니다.
 
 ## 3. 서비스 흐름
 
@@ -69,7 +80,8 @@ flowchart TD
     B --> C[거래 선택 및 증빙 제출]
     C --> D[정식 신청]
     D --> E[직원 배정 및 검토]
-    C -. 증빙 기반 분석 .-> AI[AI 작업 큐 및 분석]
+    C -. 읽기 · 분류 · 사전 점검 .-> AI[AI 작업 큐 및 분석]
+    D -. 사건 단위 분석 .-> AI
     AI -. 분석 결과 .-> E
     E --> F{보완 필요 여부}
     F -->|필요| G[보완 요청 및 고객 재제출]
@@ -80,7 +92,7 @@ flowchart TD
     I --> J
 ```
 
-환급과 자율배상은 선택한 신청 유형에 따라 별도 트랙으로 관리합니다. 실제 외부기관 제출과 실제 지급은 구현 범위가 아니며, 자율배상 입금은 모의 처리 범위입니다.
+환급과 자율배상은 선택한 신청 유형에 따라 별도 트랙으로 관리합니다. 실제 외부기관 제출과 실제 지급은 구현 범위가 아니며, 금감원 환급 결정 응답과 자율배상 입금은 모의 처리 범위입니다. 업무 흐름 그림은 [`backend/docs/process/with-won-business-process.png`](backend/docs/process/with-won-business-process.png)에 있습니다.
 
 ## 4. 시스템 아키텍처
 
@@ -105,7 +117,7 @@ flowchart LR
 - 고객과 직원 프론트엔드는 분리하고 공통 Spring Boot REST API를 사용합니다.
 - AI 분석은 Spring Boot 백엔드 내부 모듈에서 처리합니다.
 - `ai_jobs` 기반으로 증빙 버전별 읽기 작업과 사건 단위 후속 분석 작업을 관리합니다.
-- 증빙 원본은 로컬 실행 시 백엔드의 `./storage/evidence`, 배포 환경에서는 S3(KMS 암호화)에 저장합니다 (`WITHWON_EVIDENCE_STORAGE=s3`).
+- 증빙 원본과 개인정보를 가린 사본은 로컬 실행 시 백엔드의 `./storage/evidence`, 배포 환경에서는 S3(KMS 암호화)에 저장합니다 (`WITHWON_EVIDENCE_STORAGE=s3`).
 
 ![System Architecture](infra/docs/architecture-system.png)
 
@@ -183,23 +195,24 @@ GitHub 머지만으로는 배포되지 않습니다. 배포 시점을 인프라 
 ## 7. 금융 데이터 보안 및 정합성
 
 - **인증·인가:** JWT와 서버 세션을 결합하고 BCrypt 비밀번호 검증, 토큰 SHA-256 해시 저장, 역할 및 고객 소유권 검증을 적용합니다.
-- **세션:** JWT 만료 및 유휴 시간 기본 설정은 각각 3,600초입니다. 세부 재발급 정책은 별도 계약을 따릅니다.
+- **로그인 제한:** 같은 아이디로 15분 안에 5번 실패하면 15분 동안 로그인을 막습니다.
+- **세션:** JWT 만료 및 유휴 시간 기본 설정은 각각 3,600초입니다. 토큰 재발급(refresh)은 없고 만료되면 다시 로그인합니다.
 - **동의:** 개인정보 및 외부 AI 활용 동의와 정책 버전·문구를 기록합니다.
 - **정합성:** 신청 제출 및 보완 처리에 트랜잭션, 멱등성 키, 사건 버전 검증을 적용하는 구조입니다.
 - **이력 관리:** 신청서 제출본과 증빙 버전을 구분하고 기존 제출 이력을 보존합니다.
-- **AI 안전:** 외부 LLM 호출 전에 텍스트 마스킹을 수행합니다. 고객 이름·계좌 정보 조회 연동을 완료하기 전까지 자동 분석 폴러는 기본 비활성화 상태입니다.
+- **AI 안전:** 외부 AI 활용 동의가 있는 증빙만 읽습니다. 외부 LLM 호출 전에 고유식별정보는 마스킹하고 이름·전화번호·계좌는 사건별 가명 라벨로 바꾸며, 마스킹에 실패하면 보내지 않습니다. 신분증은 LLM에 보내지 않습니다. 직원 화면은 주민번호 뒷자리, 계좌, 휴대전화, 주소를 가린 사본을 기본으로 보여 줍니다.
 - **최종 판단:** AI 결과는 참고 자료이며 직원이 최종 검토와 결정을 수행합니다.
 - **인프라 보안:** 네트워크 · 메시 · 데이터 · 공급망 단의 통제는 [5. 인프라 및 배포](#5-인프라-및-배포)의 인프라 보안 표를 참고합니다.
 
 ## 8. 데이터베이스 설계
 
-Flyway V4까지 적용한 스키마는 **28개 테이블, 314개 컬럼, 65개 외래키**로 구성됩니다. V2는 `amendment_request_applications`를 추가해 정정 요청에 복수 신청을 연결하고, V4는 고객 연락처 컬럼 3개를 추가합니다.
+Flyway V15까지 적용한 스키마는 **31개 테이블, 325개 컬럼, 67개 외래키**로 구성됩니다(`flyway_schema_history` 제외).
 
 | 영역 | 대표 테이블 |
 | --- | --- |
-| 사용자·인증 | customers, employees, auth_sessions |
+| 사용자·인증 | customers, employees, auth_sessions, auth_login_attempts, customer_saved_drafts |
 | 모의 금융 기록 | accounts, transactions, bank_security_events |
-| 사건·신청 | incidents, incident_transactions, applications, application_form_versions, application_consents |
+| 사건·신청 | incidents, incident_number_lock, incident_transactions, applications, application_form_versions, application_consents |
 | 증빙·AI | evidence_files, evidence_versions, ai_jobs, ai_analysis_versions, timeline_events |
 | 심사·보완·정정 | application_reviews, supplement_requests, supplement_responses, amendment_requests, amendment_request_applications, check_items |
 | 결과·이력 | refund_result_records, compensation_calculations, decisions, notifications, status_history, audit_logs |
@@ -218,12 +231,20 @@ flowchart LR
     M --> A
 ```
 
-화살표는 외래키를 가진 테이블에서 참조 대상 테이블로 향합니다. 전체 컬럼과 제약 조건은 Flyway 마이그레이션에서 확인할 수 있습니다.
+화살표는 외래키를 가진 테이블에서 참조 대상 테이블로 향합니다. 주요 테이블 ERD 그림은 [`backend/docs/erd/00-major-tables.png`](backend/docs/erd/00-major-tables.png)에 있고, 전체 컬럼과 제약 조건은 Flyway 마이그레이션에서 확인할 수 있습니다.
 
-- [V1 초기 스키마](backend/src/main/resources/db/migration/V1__init.sql)
-- [V2 정정 요청과 복수 신청 연결](backend/src/main/resources/db/migration/V2__support_multiple_amendment_applications.sql)
-- [V3 고객 신청 질문 초기 데이터](backend/src/main/resources/db/migration/V3__seed_customer_application_questions.sql)
-- [V4 고객 연락처 컬럼 추가](backend/src/main/resources/db/migration/V4__customer_contact_details.sql)
+| 버전 | 내용 |
+| --- | --- |
+| [V1](backend/src/main/resources/db/migration/V1__init.sql) | 초기 스키마(27개 테이블) |
+| [V2](backend/src/main/resources/db/migration/V2__support_multiple_amendment_applications.sql) | 정정 요청에 복수 신청 연결(`amendment_request_applications`) |
+| [V3](backend/src/main/resources/db/migration/V3__seed_customer_application_questions.sql) | 고객 신청 질문 초기 데이터 |
+| [V4](backend/src/main/resources/db/migration/V4__customer_contact_details.sql), [V5](backend/src/main/resources/db/migration/V5__customer_birth_date.sql) | 고객 연락처, 생년월일 컬럼 |
+| [V6](backend/src/main/resources/db/migration/V6__keep_fss_refunds_open.sql) ~ [V10](backend/src/main/resources/db/migration/V10__require_manual_refund_completion.sql) | 환급·신청 상태 값 정리(데이터만 바꿈) |
+| [V11](backend/src/main/resources/db/migration/V11__login_attempt_limits.sql) | 로그인 실패 횟수(`auth_login_attempts`) |
+| [V12](backend/src/main/resources/db/migration/V12__customer_saved_drafts.sql) | 고객별 임시저장 사건(`customer_saved_drafts`) |
+| [V13](backend/src/main/resources/db/migration/V13__evidence_customer_confirmation.sql) | 고객이 확인한 서류 내용 |
+| [V14](backend/src/main/resources/db/migration/V14__assign_incident_number_on_submit.sql) | 사건번호를 제출 때 매김(`incident_number_lock`) |
+| [V15](backend/src/main/resources/db/migration/V15__evidence_masked_copy.sql) | 개인정보를 가린 증빙 사본 위치 |
 
 
 ## 9. 저장소 구조
@@ -236,7 +257,7 @@ with-won/
 │   ├── Dockerfile
 │   ├── build.gradle
 │   ├── .env.example
-│   ├── docs/codex/
+│   ├── docs/           # codex(연동 계약), erd, process(업무 흐름) 그림
 │   └── src/
 │       ├── main/
 │       │   ├── java/com/withwon/
@@ -244,6 +265,7 @@ with-won/
 │       │   │   ├── customer/
 │       │   │   ├── employee/
 │       │   │   ├── domain/
+│       │   │   ├── global/          # 설정(DB, Swagger), 공용 유틸
 │       │   │   └── integration/ai/
 │       │   └── resources/
 │       │       └── db/migration/
@@ -266,7 +288,7 @@ with-won/
 
 ### 사전 준비
 
-Java 21, Node.js(각 프론트엔드 의존성 지원 버전), pnpm, npm, 접근 가능한 MySQL 데이터베이스가 필요합니다. MySQL과 애플리케이션이 사용할 데이터베이스를 먼저 준비합니다.
+Java 21, Node.js 22(Dockerfile과 CI 기준), pnpm, npm, 접근 가능한 MySQL 8.4 데이터베이스가 필요합니다. MySQL과 애플리케이션이 사용할 데이터베이스를 먼저 준비합니다. 백엔드가 뜰 때 Flyway 마이그레이션을 바로 적용합니다.
 
 ### Backend
 
@@ -286,7 +308,12 @@ DB_PASSWORD=your_db_password
 WITHWON_JWT_SECRET=replace_with_a_random_secret_at_least_32_bytes
 ```
 
-기본 JDBC 설정은 SSL을 요구합니다. 로컬 DB 환경에 맞는 JDBC URL이 필요하면 `WITHWON_DB_URL`을 별도로 설정합니다. 공유 DB에는 임의로 마이그레이션을 적용하지 말고 팀의 스키마 버전을 먼저 확인합니다.
+DB 접속은 `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD` 다섯 값으로만 정하며 기본값이 없어 모두 넣어야 합니다(`global/config/DataSourceConfig`). JDBC URL은 `sslMode=REQUIRED`로 고정이라 SSL을 켠 MySQL이 필요합니다(MySQL 8.4 기본 설치는 SSL이 켜져 있습니다). 공유 DB에는 임의로 마이그레이션을 적용하지 말고 팀의 스키마 버전을 먼저 확인합니다.
+
+| 변수 | 기본값 | 설명 |
+| --- | --- | --- |
+| `WITHWON_EVIDENCE_STORAGE` | `local` | 증빙 저장소. `s3`이면 `WITHWON_EVIDENCE_S3_BUCKET`, `AWS_REGION`도 필요 |
+| `WITHWON_CUSTOMER_PRECHECK_ENABLED` | `false` | AI 작업 큐를 끈 상태에서도 임시저장 사건의 업로드 사전 점검만 돌림(OCR·Claude 사용) |
 
 ```bash
 ./gradlew bootRun
@@ -327,7 +354,11 @@ cd frontend/employee
 ```dotenv
 NEXT_PUBLIC_EMPLOYEE_API_ENABLED=true
 EMPLOYEE_API_ORIGIN=http://localhost:8080
+# 법령·판례 검색에 쓰는 국가법령정보 Open API 인증값(OC). 없으면 검색만 503으로 막힘
+LAW_OPEN_API_OC=
 ```
+
+`NEXT_PUBLIC_EMPLOYEE_API_ENABLED`가 `true`가 아니면 백엔드 없이 시연용 데모 데이터(사건 125)로 뜹니다.
 
 ```bash
 npm ci
@@ -350,7 +381,7 @@ SPEECH_API_KEY=
 ANTHROPIC_API_KEY=
 ```
 
-외부 호출에는 비용이 발생할 수 있습니다. API 키 설정과 별개로 자동 폴러 설정(`withwon.ai.job-queue.enabled`)의 기본값은 `false`입니다. 현재 일시적 실패 재시도 간격 설정은 `2s,10s,30s`입니다.
+외부 호출에는 비용이 발생할 수 있습니다. AI 작업 폴러(`withwon.ai.job-queue.enabled`)는 기본으로 켜져 있어, 키를 넣고 띄우면 동의한 증빙을 바로 CLOVA와 Claude로 보냅니다. 로컬에서 끄려면 `./gradlew bootRun --args='--withwon.ai.job-queue.enabled=false'`로 띄웁니다. 키가 없으면 앱은 뜨고 해당 작업만 실패합니다. 일시적 실패(시간 초과, 429, 5xx)는 `2s,10s,30s` 간격으로 3번까지 다시 시도합니다.
 
 ## 11. 대표 API
 
@@ -377,11 +408,20 @@ cd backend
 ./gradlew test
 ```
 
-일반 테스트는 실제 CLOVA·LLM 호출 태그를 제외합니다. 외부 서비스 테스트는 모의 데이터와 승인된 키를 준비한 뒤 별도로 실행합니다.
+애플리케이션 컨텍스트 테스트가 Flyway 마이그레이션까지 돌리므로 실행 방법의 Backend와 같은 MySQL 접속 값(DB_*)과 `WITHWON_JWT_SECRET`이 필요합니다. 값이 없으면 3개가 실패합니다. CI도 `mysql:8.4` 서비스 컨테이너를 띄워 같은 값으로 돌립니다. 2026-12-09 `dev` 기준 빈 MySQL 8.4에서 945개가 모두 통과했습니다.
+
+일반 테스트는 실제 CLOVA·LLM 호출 태그를 제외합니다. 아래 테스트는 실제 키와 가상 피해자 서류(`backend/src/test/resources/ai/samples/`, 저장소에 올리지 않음)가 있어야 돕니다.
 
 ```bash
 ./gradlew clovaTest
 ./gradlew llmTest
+```
+
+고객 앱은 라우트 테스트가 있습니다.
+
+```bash
+cd frontend/customer
+pnpm test
 ```
 
 검증 대상: 인증·인가, 고객 소유권, 증빙 처리, 신청 및 보완, 상태 전이, AI 추출·마스킹·분석, 직원 심사, DB 스키마 및 애플리케이션 컨텍스트.
@@ -402,11 +442,11 @@ cd backend
 | 12.07 ~ 12.09 | 통합 테스트, 안정화, 시연 준비 |
 | 12.10 | 최종 발표 예정 |
 
-MVP 제외 범위: 실제 은행·외부기관 연동 및 실제 지급, 연관사건 분석, 사후관리, 법령·판례 추천. 고객 AI 신청서 작성 보조(CUS-26·CUS-27)는 현재 코드의 연동 계약 문서에서 구현 대상 제외로 기록되어 있습니다.
+MVP 제외 범위: 실제 은행·외부기관 연동 및 실제 지급, 연관사건 분석, 사후관리, 사건에 맞는 법령·판례 자동 추천(직원이 직접 찾는 법령·판례 검색은 있음). 고객 AI 신청서 작성 보조(CUS-26·CUS-27)는 현재 코드의 연동 계약 문서에서 구현 대상 제외로 기록되어 있습니다.
 
 ## 15. 개발 문서 및 협업
 
-- [AI 배치 연동 계약 초안](backend/docs/codex/BE1_BE2_AI_BATCH_CONTRACT.md)
+- [AI 배치 연동 계약 초안](backend/docs/codex/BE1_BE2_AI_BATCH_CONTRACT.md) (작업 종류의 최신 목록은 `domain/ai/JobType`)
 - [직원 프론트엔드 실행 안내](frontend/employee/README.md)
 - [인프라 운영 안내](infra/README.md) · [인프라 명세](infra/docs/infra-spec.md) · [WAF](infra/docs/waf/README.md) · [GuardDuty](infra/docs/guardduty/README.md)
 - 아키텍처 원본(draw.io): `infra/docs/architecture-system` · `-summary` · `-detail` · `-cicd`
