@@ -130,18 +130,26 @@ function reached(status: string, step: string) {
 
 type ReportLine = { label: string; value: ReactNode };
 
-function RefundReport({ title, recipient, state, lines, kind = "환급 업무 보고서", children }: {
-  title: string; recipient: string; state: string; lines: ReportLine[]; kind?: string; children?: ReactNode;
+// waiting이면 결과가 아직 오지 않은 수신 보고서다. 칸 이름만 흐리게 두고 값은 그리지 않아, 오지 않은 결과를 보고서처럼 보이지 않게 한다.
+function RefundReport({ title, recipient, state, lines, kind = "환급 업무 보고서", waiting, children }: {
+  title: string; recipient: string; state: string; lines: ReportLine[]; kind?: string; waiting?: string; children?: ReactNode;
 }) {
   return <section className={css.refundReport} aria-label={title}>
     <header className={css.refundReportHead}>
       <div><p>{kind}</p><h3>{title}</h3></div>
       <Badge tone={state.endsWith("완료") ? "green" : "blue"}>{state}</Badge>
     </header>
-    <dl className={css.refundReportLines}>
-      <div><dt>수신처</dt><dd>{recipient}</dd></div>
-      {lines.map(({ label, value }) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
-    </dl>
+    {waiting ? <div className={css.refundReportWaiting}>
+      <dl className={css.refundReportLines} aria-hidden="true">
+        <div><dt>수신처</dt><dd /></div>
+        {lines.map(({ label }) => <div key={label}><dt>{label}</dt><dd /></div>)}
+      </dl>
+      <p role="status">{waiting}</p>
+    </div>
+      : <dl className={css.refundReportLines}>
+        <div><dt>수신처</dt><dd>{recipient}</dd></div>
+        {lines.map(({ label, value }) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+      </dl>}
     {children && <div className={css.refundReportFooter}>{children}</div>}
   </section>;
 }
@@ -356,9 +364,8 @@ function RefundPanel({ data, review, accounts }: { data: CaseData; review?: Tran
           <DecisionForm busy={busy} disabled={false} options={[{ value: "REJECT", label: "반려" }]} onSubmit={decide} />
         </details>}
       </>
-      : status === "FSS_SUBMITTED" ? <RefundReport title="금융감독원 환급 결정 수신 보고서" recipient="담당 직원" state="수신 대기" lines={receivedLines}>
-        <p>금융감독원의 환급 결정 통지를 기다리고 있습니다.</p>
-      </RefundReport>
+      : status === "FSS_SUBMITTED" ? <RefundReport title="금융감독원 환급 결정 수신 보고서" recipient="담당 직원" state="수신 대기" lines={receivedLines}
+        waiting="금융감독원의 환급 결정을 기다리고 있습니다." />
       : status === "REFUND_CONFIRMED" && !branchNotified ? <>
         <RefundReport title="금융감독원 환급 결정 수신 보고서" recipient="담당 직원" state="수신 완료" lines={receivedLines} />
         <RefundReport title="영업점 지급 통지 보고서" recipient="담당 영업점" state="전송 전" lines={branchLines}>
@@ -366,9 +373,8 @@ function RefundPanel({ data, review, accounts }: { data: CaseData; review?: Tran
           {canEdit && <button type="button" className={css.primary} disabled={busy || !review || accounts.length === 0} onClick={() => void notifyBranch()}>영업점에 통지 보내기</button>}
         </RefundReport>
       </>
-      : status === "REFUND_CONFIRMED" ? <RefundReport title="영업점 지급 결과 수신 보고서" recipient="담당 직원" state="수신 대기" lines={paymentLines}>
-        <p>영업점의 지급 완료 결과를 기다리고 있습니다.</p>
-      </RefundReport>
+      : status === "REFUND_CONFIRMED" ? <RefundReport title="영업점 지급 결과 수신 보고서" recipient="담당 직원" state="수신 대기" lines={paymentLines}
+        waiting="영업점의 지급 완료 결과를 기다리고 있습니다." />
       : status === "BRANCH_PAID" ? <RefundReport title="영업점 지급 결과 수신 보고서" recipient="담당 직원" state="수신 완료" lines={paymentLines}>
         <p>지급 결과를 확인한 뒤 환급 절차를 종료해 주세요.</p>
         {canEdit && <button type="button" className={css.primary} disabled={busy} onClick={() => void finishRefund()}>절차 종료</button>}
@@ -616,9 +622,8 @@ function CompensationPanel({ data, review, accounts }: { data: CaseData; review?
         <p>승인된 자율배상금을 고객 계좌로 지급하도록 영업점에 요청합니다.</p>
         {canEdit && <button type="button" className={css.primary} disabled={busy} onClick={() => void notifyBranch()}>영업점에 통지 보내기</button>}
       </RefundReport>
-      : status === "PAYOUT_PENDING" && !paid ? <RefundReport kind="자율배상 업무 보고서" title="영업점 지급 결과 수신 보고서" recipient="담당 직원" state="수신 대기" lines={paymentLines}>
-        <p>영업점의 지급 완료 결과를 기다리고 있습니다.</p>
-      </RefundReport>
+      : status === "PAYOUT_PENDING" && !paid ? <RefundReport kind="자율배상 업무 보고서" title="영업점 지급 결과 수신 보고서" recipient="담당 직원" state="수신 대기" lines={paymentLines}
+        waiting="영업점의 지급 완료 결과를 기다리고 있습니다." />
       : status === "PAYOUT_PENDING" ? <RefundReport kind="자율배상 업무 보고서" title="영업점 지급 결과 수신 보고서" recipient="담당 직원" state="수신 완료" lines={paymentLines}>
         <p>지급 결과를 확인한 뒤 자율배상 절차를 종료해 주세요.</p>
         {canEdit && <button type="button" className={css.primary} disabled={busy} onClick={() => void finishCompensation()}>절차 종료</button>}
