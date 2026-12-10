@@ -20,6 +20,56 @@ function dateAfter(days: number) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
+const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
+
+function dueText(value: string) {
+  const [y, m, d] = value.split("-").map(Number);
+  return `${y}년 ${m}월 ${d}일(${WEEKDAYS[new Date(y, m - 1, d).getDay()]}) 23:59 까지`;
+}
+
+const ITEMS_HEADING = "1. 필요 사항";
+const DUE_HEADING = "3. 제출 기한";
+const ITEMS_EXAMPLE = "예: 사고 경위서, 신분증 사본, 경찰 신고 접수 확인서(사건사고사실확인원) 등";
+
+const itemsText = (items: string) => items.split(",").map((item) => item.trim()).filter(Boolean).join(", ") || ITEMS_EXAMPLE;
+
+// 요청 자료와 기한 칸을 바꾸면 안내문에서 그 제목 바로 아래 한 줄만 바꾼다. 직원이 고친 나머지 글은 그대로 두고,
+// 제목 줄을 지웠으면 아무것도 바꾸지 않는다(그때는 아래 기한 불일치 안내가 뜬다). 남은 빈칸(○, 예:)은 발송 전에 막는다.
+function withSection(message: string, heading: string, line: string) {
+  const start = message.indexOf(`${heading}\n`);
+  if (start < 0) return message;
+  const lineStart = start + heading.length + 1;
+  const lineEnd = message.indexOf("\n", lineStart);
+  return message.slice(0, lineStart) + line + (lineEnd < 0 ? "" : message.slice(lineEnd));
+}
+
+function messageTemplate(customerName: string | undefined, dueDate: string) {
+  return `안녕하십니까, ${customerName || "○○○"} 고객님.
+우리은행입니다.
+우선 금융사고로 큰 심려와 불편을 겪고 계신 점 진심으로 위로의 말씀을 드립니다.
+
+원활한 환급 및 자율배상 심사를 위해 아래 자료가 필요하여 안내드립니다.
+
+${ITEMS_HEADING}
+${ITEMS_EXAMPLE}
+
+2. 사유
+예: 사고 사실 및 피해 금액 확인을 위해 필요합니다.
+
+${DUE_HEADING}
+${dueText(dueDate)}
+
+기한 내 보완 서류가 접수되지 않으면 환급 및 자율배상 심사가 반려될 수 있으니 기한을 준수하여 주시기 바랍니다.
+
+문의사항은 우리은행 홈페이지(www.wooribank.com) 또는 상담 전화(1588-5000)로 연락해 주시면 친절히 안내해 드리겠습니다.
+
+우리은행은 고객님의 빠른 일상 회복을 위해 최선을 다하겠습니다.
+
+감사합니다.`;
+}
+
+const unfilledMarks = (text: string) => ["○", "예:"].filter((mark) => text.includes(mark));
+
 function daysUntil(value: string) {
   const [y, m, d] = value.split("-").map(Number);
   const today = new Date();
@@ -35,8 +85,8 @@ export function SupplementDialog({ data, onClose, onSent }: { data: CaseData; on
   const [targets, setTargets] = useState(() => new Set(requestable.map((app) => app.applicationId)));
   const [title, setTitle] = useState("");
   const [items, setItems] = useState("");
-  const [message, setMessageText] = useState("");
   const [dueDate, setDueDate] = useState(() => dateAfter(DEFAULT_DAYS));
+  const [message, setMessageText] = useState(() => messageTemplate(summary.customerProfile?.name, dueDate));
   const mutation = useMutation(data.reload);
 
   // 추천은 AI가 찾은 열린 불일치와 읽기에 실패한 서류다. 고객에게 무엇을 요구할지는 직원이 정한다(직원-8).
@@ -74,7 +124,9 @@ export function SupplementDialog({ data, onClose, onSent }: { data: CaseData; on
     else idempotencyKey.current = undefined;
   }
 
-  const ready = targets.size > 0 && title.trim() && message.trim() && dueDate && daysUntil(dueDate) >= 0;
+  const unfilled = unfilledMarks(message);
+  const dueMismatch = dueDate !== "" && !message.includes(dueText(dueDate));
+  const ready = targets.size > 0 && title.trim() && message.trim() && unfilled.length === 0 && dueDate && daysUntil(dueDate) >= 0;
 
   return <dialog ref={ref} className={css.dialog} aria-labelledby="supplement-title" onCancel={(event) => { event.preventDefault(); onClose(); }}>
     <form onSubmit={(event) => void submit(event)}>
@@ -102,14 +154,22 @@ export function SupplementDialog({ data, onClose, onSent }: { data: CaseData; on
         <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="예: 피해 금액 확인을 위한 추가 자료 요청" required />
       </label>
       <label className={css.field}>요청 자료 (쉼표로 구분)
-        <input value={items} onChange={(event) => setItems(event.target.value)} placeholder="예: 이체확인증 원본, 통화 녹음" />
+        <input value={items} onChange={(event) => {
+          setItems(event.target.value);
+          setMessageText((current) => withSection(current, ITEMS_HEADING, itemsText(event.target.value)));
+        }} placeholder="예: 이체확인증 원본, 통화 녹음" />
       </label>
       <label className={css.field}>고객에게 전달할 내용
-        <textarea rows={4} value={message} onChange={(event) => setMessageText(event.target.value)} required
+        <textarea rows={18} value={message} onChange={(event) => setMessageText(event.target.value)} required
           placeholder="고객 화면에 그대로 보이는 안내문입니다." />
+        {unfilled.length > 0 && <small role="alert">채우지 않은 칸({unfilled.join(", ")})이 남아 있어 발송할 수 없습니다.</small>}
+        {dueMismatch && <small>안내문의 제출 기한이 아래 보완 요청 기한({dueText(dueDate)})과 다릅니다.</small>}
       </label>
       <label className={css.field}>보완 요청 기한
-        <input type="date" value={dueDate} min={dateAfter(0)} onChange={(event) => setDueDate(event.target.value)} required />
+        <input type="date" value={dueDate} min={dateAfter(0)} onChange={(event) => {
+          setDueDate(event.target.value);
+          if (event.target.value) setMessageText((current) => withSection(current, DUE_HEADING, dueText(event.target.value)));
+        }} required />
         {dueDate && <small>{dueDate.replaceAll("-", ".")} ({daysUntil(dueDate)}일)</small>}
       </label>
       <div className={css.actions}>
