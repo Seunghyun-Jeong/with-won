@@ -57,4 +57,7 @@
 
 .score { color: #6b7280; font-size: 13px; }
 
+/* 이유는 한 줄만 보이고 길면 말줄임. 전체 문장은 title로 본다.
+   nowrap 말줄임은 글 길이만큼 칸 최소 너비를 늘려 가로로 넘치므로, 줄바꿈은 두고 줄 수로 자른다. */
 .reason { display: flex; gap: 8px; color: #374151; font-size: 14px; line-height: 1.65; }
+.reason span:last-child { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
