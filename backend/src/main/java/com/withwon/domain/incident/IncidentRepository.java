@@ -88,13 +88,12 @@ public interface IncidentRepository extends JpaRepository<Incident, Long> {
 
     // EMP-02: 직원 사건 목록·검색. DRAFT는 직원에게 항상 비공개라 고정 필터로 건다(직원-12).
     // applicationType은 Incident -> Application이 단방향 연관관계라 EXISTS 서브쿼리로 확인한다.
+    // 검색어는 사건번호만 본다. 목록은 담당이 아닌 직원도 보므로 고객 이름으로 찾게 하면 누가 신청했는지 알 수 있다(직원-14).
     @Query("""
             SELECT i FROM Incident i
-            JOIN i.customer c
             WHERE i.status <> 'DRAFT'
               AND (:status IS NULL OR i.status = :status)
-              AND (:keyword IS NULL OR i.incidentNumber LIKE CONCAT('%', :keyword, '%')
-                   OR c.name LIKE CONCAT('%', :keyword, '%'))
+              AND (:keyword IS NULL OR i.incidentNumber LIKE CONCAT('%', :keyword, '%'))
               AND (:fraudType IS NULL OR EXISTS (
                       SELECT 1 FROM AiAnalysisVersion a
                       WHERE a.incidentId = i.id
