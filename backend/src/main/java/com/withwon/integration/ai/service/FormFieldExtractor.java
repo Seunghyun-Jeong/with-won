@@ -68,8 +68,9 @@ public final class FormFieldExtractor {
     static final Pattern POLICE_NARRATIVE = Pattern.compile("^\\s*\\(?\\s*(?:신\\s*고\\s*내\\s*용|사\\s*고\\s*개\\s*요)\\s*\\)?\\s*[:：]?\\s*");
     private static final Pattern VICTIM_ACCOUNT = Pattern.compile("계좌\\((\\d[\\d-]+\\d)\\)");
     // OCR이 "예금주" 앞 "(" 를 빠뜨리기도 해서 선택으로 둔다.
+    // 금액 앞 "금"은 확인원마다 쓰기도 하고 안 쓰기도 한다("로 금 5,000,000원", "로 3,000,000원").
     private static final Pattern TRANSFER = Pattern.compile(
-            "(?:(?<=에서)|(?<=원[,.，。]))\\s*([A-Za-z가-힣]+?)\\s*(\\d[\\d-]+\\d)\\(?예금주\\s*([가-힣]+)\\)로\\s*(?:(\\d+)회\\s*합계\\s*)?([\\d,]+원)");
+            "(?:(?<=에서)|(?<=원[,.，。]))\\s*([A-Za-z가-힣]+?)\\s*(\\d[\\d-]+\\d)\\(?예금주\\s*([가-힣]+)\\)로\\s*(?:금\\s*)?(?:(\\d+)회\\s*합계\\s*)?([\\d,]+원)");
 
     private FormFieldExtractor() {
     }

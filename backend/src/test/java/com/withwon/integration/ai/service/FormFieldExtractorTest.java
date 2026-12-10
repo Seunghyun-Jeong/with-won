@@ -3,10 +3,12 @@ package com.withwon.integration.ai.service;
 import static com.withwon.integration.ai.service.FormLines.formPage;
 import static com.withwon.integration.ai.service.FormLines.police;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.withwon.integration.ai.dto.Bbox;
 import com.withwon.integration.ai.dto.Found;
 import com.withwon.integration.ai.dto.PoliceReportFields;
+import com.withwon.integration.ai.dto.PoliceReportFields.PoliceTransfer;
 import com.withwon.integration.ai.dto.ReadLine;
 import com.withwon.integration.ai.dto.ReliefFormFields;
 import java.time.LocalDateTime;
@@ -176,6 +178,20 @@ class FormFieldExtractorTest {
         assertThat(second.count()).isEqualTo(1);
         assertThat(second.amount()).isEqualTo(1_200_000L);
         assertThat(second.seq()).isEqualTo(4);
+    }
+
+    @Test
+    void 금액_앞에_금이_붙은_이체도_줄이_끊겨도_뽑는다() {
+        List<ReadLine> lines = police("(신고내용)",
+                "피해자 명의 우리은행 계좌(1002-347-652918)",
+                "에서 신한은행 110-482-730915(예금주 곽민재)로 금 5,000,000원, 농협은행 302-1184-5527-61(예금주",
+                "편승호)로 금 8,800,000원, 카카오뱅크 3333-18-4402957(예금주 육현아)로 금 6,200,000원을 각 이체하여 편취하였다는 신고임.");
+
+        PoliceReportFields r = FormFieldExtractor.policeReport(lines);
+
+        assertThat(r.transfers()).extracting(PoliceTransfer::bank, PoliceTransfer::holder, PoliceTransfer::amount)
+                .containsExactly(tuple("신한은행", "곽민재", 5_000_000L), tuple("농협은행", "편승호", 8_800_000L),
+                        tuple("카카오뱅크", "육현아", 6_200_000L));
     }
 
     @Test
