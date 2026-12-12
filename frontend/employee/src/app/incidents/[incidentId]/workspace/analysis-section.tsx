@@ -11,7 +11,7 @@ import { jobLabels } from "../../review-ui/live-analysis";
 import { caseSectionHref, type CaseSection } from "./case-sections";
 import { ReanalysisDialog } from "./reanalysis-dialog";
 import { TimelineSection } from "./timeline-section";
-import { Message, PageTitle, shortWon, type CaseData } from "./workspace-shared";
+import { AiBadge, Message, PageTitle, shortWon, type CaseData } from "./workspace-shared";
 import css from "./case-workspace.module.css";
 import styles from "./analysis-section.module.css";
 
@@ -61,6 +61,7 @@ export function AnalysisSection({ data }: { data: CaseData }) {
   const pendingChanges = analysis?.changes.length ?? 0;
   const damage = summary.damageSummary;
   const sentences = analysis?.summary?.data.sentences ?? [];
+  // 요약의 checks는 진술끼리 맞지 않는 점만 담는다(summary-v2). 근거가 확인된 것만 이 칸에, 나머지는 직원 확인 필요로 간다.
   const verified = (analysis?.summary?.data.checks ?? []).filter((check) => check.status === "VERIFIED");
   const needs: CheckLine[] = analysis ? [
     ...[...sentences, ...(analysis.summary?.data.checks ?? [])]
@@ -103,10 +104,10 @@ export function AnalysisSection({ data }: { data: CaseData }) {
       </section>
       <section className={styles.panel} aria-labelledby="analysis-verified-title">
         <header className={styles.panelHead}>
-          <div><span className={styles.eyebrow}>근거 확인 완료</span><h2 id="analysis-verified-title">주요 발견 사항</h2></div>
+          <div><span className={styles.eyebrow}>근거 확인 완료</span><h2 id="analysis-verified-title">진술 불일치</h2></div>
           {verified.length > 0 && <span className={styles.count} data-tone="green">{verified.length}건</span>}
         </header>
-        {verified.length === 0 ? <p className={styles.empty}>근거가 확인된 발견 사항이 아직 없습니다.</p>
+        {verified.length === 0 ? <p className={styles.empty}>근거로 확인된 진술 불일치가 없습니다.</p>
           : <ul className={styles.verifiedList}>{verified.map((check, index) => <li key={index}>
             <CheckedText text={check.displayText} check={check} incidentId={incidentId} />
           </li>)}</ul>}
@@ -115,7 +116,7 @@ export function AnalysisSection({ data }: { data: CaseData }) {
 
     <section className={`${styles.panel} ${styles.summaryPanel}`} aria-labelledby="analysis-summary-title">
       <header className={styles.panelHead}>
-        <div><span className={styles.eyebrow}>사건 맥락</span><h2 id="analysis-summary-title">AI 핵심 요약</h2></div>
+        <div><span className={styles.eyebrow}>사건 맥락</span><h2 id="analysis-summary-title"><AiBadge heading />핵심 요약</h2></div>
       </header>
       {analysis && <FraudTypeLine fraudType={analysis.fraudType} incidentId={incidentId} />}
       {analysisError ? <p role="alert">{analysisError}</p>

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   confirmTransactions, errorState, getTransactionReviewData, type AvailableTransaction, type TransactionReviewData,
 } from "../../../employee-service";
+import { maskAccountNumber } from "../../account-number";
 import { Badge, Message, PageTitle, formatDateTime, shortWon, useMutation, won, type CaseData, type Tone } from "./workspace-shared";
 import css from "./case-workspace.module.css";
 
@@ -93,7 +94,7 @@ export function TransactionSection({ data }: { data: CaseData }) {
                   <td><input type="checkbox" aria-label={`거래 ${transaction.transactionId} 선택`} checked={selected.has(transaction.transactionId)}
                     disabled={transaction.reservedByOtherIncident || !canEdit} onChange={() => toggle(transaction)} /></td>
                   <td>{formatDateTime(transaction.occurredAt)}</td>
-                  <td className={css.transactionAccount}>{[transaction.counterpartyBank, transaction.counterpartyAccount].filter(Boolean).join(" ") || "—"}</td>
+                  <td className={css.transactionAccount}>{[transaction.counterpartyBank, maskAccountNumber(transaction.counterpartyAccount)].filter(Boolean).join(" ") || "—"}</td>
                   <td>{won(transaction.amount)}</td>
                   <td><Badge tone={state.tone}>{state.label}</Badge></td>
                 </tr>;

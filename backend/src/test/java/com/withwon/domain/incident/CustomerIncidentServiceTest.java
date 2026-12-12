@@ -7,7 +7,6 @@ import com.withwon.domain.application.ApplicationFormVersionRepository;
 import com.withwon.domain.supplement.SupplementRequestRepository;
 import com.withwon.domain.amendment.AmendmentRequestRepository;
 import com.withwon.domain.refund.RefundResultRecordRepository;
-import com.withwon.domain.refund.RefundCompletionService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.PageImpl;
@@ -34,7 +33,6 @@ class CustomerIncidentServiceTest {
     private IncidentTransactionRepository incidentTransactionRepository;
     private ApplicationFormVersionRepository applicationFormVersionRepository;
     private CustomerIncidentService customerIncidentService;
-    private RefundCompletionService refundCompletionService;
 
     @BeforeEach
     void setUp() {
@@ -46,15 +44,15 @@ class CustomerIncidentServiceTest {
         refundResultRecordRepository = mock(RefundResultRecordRepository.class);
         incidentTransactionRepository = mock(IncidentTransactionRepository.class);
         applicationFormVersionRepository = mock(ApplicationFormVersionRepository.class);
-        refundCompletionService = mock(RefundCompletionService.class);
         customerIncidentService = new CustomerIncidentService(
                 incidentRepository, applicationRepository, applicationConsentRepository,
                 supplementRequestRepository, amendmentRequestRepository, refundResultRecordRepository,
-                incidentTransactionRepository, applicationFormVersionRepository, refundCompletionService);
+                incidentTransactionRepository, applicationFormVersionRepository);
     }
 
+    // 금감원 제출 직후에는 제출 상태 그대로, 환급 결정을 받은 뒤에만 환급금 확정으로 보여야 직원 웹과 순서가 맞는다.
     @Test
-    void customerStatusKeepsRefundConfirmationSeparateFromPayment() {
+    void customerSeesRefundConfirmedOnlyAfterFssDecisionIsReceived() {
         var incident = mock(Incident.class);
         when(incident.getId()).thenReturn(12L);
         var refund = new Application(incident, "REFUND", "FSS_SUBMITTED");
@@ -64,11 +62,12 @@ class CustomerIncidentServiceTest {
 
         assertEquals(Map.of("REFUND", "FSS_SUBMITTED", "COMPENSATION", "PAYOUT_PENDING"),
                 customerIncidentService.findCustomerApplicationStatuses(7L, List.of(12L)).get(12L));
-        when(refundCompletionService.isCompleted(12L)).thenReturn(true);
+        assertEquals(Map.of("REFUND", "FSS_SUBMITTED", "COMPENSATION", "PAYOUT_PENDING"),
+                customerIncidentService.customerApplicationStatuses(List.of(refund, compensation)));
+
+        refund.receiveFssRefundDecision();
         assertEquals(Map.of("REFUND", "REFUND_CONFIRMED", "COMPENSATION", "PAYOUT_PENDING"),
-                customerIncidentService.customerApplicationStatuses(12L, List.of(refund, compensation)));
-        assertEquals(Map.of("REFUND", "REFUNDED"), customerIncidentService.customerApplicationStatuses(12L,
-                List.of(new Application(incident, "REFUND", "REFUNDED"))));
+                customerIncidentService.customerApplicationStatuses(List.of(refund, compensation)));
     }
 
     @Test

@@ -12,6 +12,7 @@ import {
 import { applicationStatusLabel, compensationClosedStatuses } from "../../incident-data";
 import styles from "../../page.module.css";
 import { refundReviewHref } from "../../refund-review-routes";
+import { maskAccountNumber } from "../account-number";
 import { formatOccurredAt, formatWon } from "../damage-review-ui/damage-transactions";
 import { ActionLink, InfoCard, WorkspaceTitle } from "../workspace";
 import work from "../workspace.module.css";
@@ -280,7 +281,7 @@ export function CompensationConfirm({ incidentId }: { incidentId: string }) {
           {incidentLines.map(renderLine)}
         </div>
         {txGroups.map(({ transaction, lines: groupLines }) => <div key={transaction.transactionId} className={css.group}>
-          <h3>{formatOccurredAt(transaction.occurredAt)} · {transaction.counterpartyBank} {transaction.counterpartyAccount} · {formatWon(transaction.amount)}</h3>
+          <h3>{formatOccurredAt(transaction.occurredAt)} · {transaction.counterpartyBank} {maskAccountNumber(transaction.counterpartyAccount)} · {formatWon(transaction.amount)}</h3>
           {groupLines.map(renderLine)}
         </div>)}
         {!locked && <>
@@ -307,7 +308,7 @@ export function CompensationConfirm({ incidentId }: { incidentId: string }) {
         <tbody>{accounts.map((item) => {
           const row = registeredOf(item);
           return <tr key={item.key}>
-            <td>{item.bank}</td><td>{item.account}</td>
+            <td>{item.bank}</td><td>{maskAccountNumber(item.account)}</td>
             <td className={css.amount}>{row ? formatWon(row.refundAmount) : "미등록"}</td>
           </tr>;
         })}</tbody>
@@ -339,7 +340,7 @@ export function CompensationConfirm({ incidentId }: { incidentId: string }) {
             <th className={css.amount}>환급금</th><th className={css.amount}>차감액</th><th className={css.amount}>기준액</th>
           </tr></thead>
           <tbody>{calculation.accountCalculations.map((row) => <tr key={`${row.fraudBankCode}/${row.fraudAccountNumber}`}>
-            <td>{row.fraudBankCode}</td><td>{row.fraudAccountNumber}</td>
+            <td>{row.fraudBankCode}</td><td>{maskAccountNumber(row.fraudAccountNumber)}</td>
             <td className={css.amount}>{formatWon(row.damageAmount)}</td>
             <td className={css.amount}>{formatWon(row.targetAmount)}</td>
             <td className={css.amount}>{formatWon(row.refundAmount)}</td>

@@ -17,7 +17,9 @@ import com.withwon.domain.audit.AuditLogRepository;
 import com.withwon.domain.customer.Customer;
 import com.withwon.domain.employee.Employee;
 import com.withwon.domain.employee.EmployeeRepository;
+import com.withwon.domain.incident.EmployeeIncidentAccessService;
 import com.withwon.domain.incident.Incident;
+import com.withwon.domain.incident.IncidentViewGrant;
 import com.withwon.domain.incident.IncidentRepository;
 import com.withwon.domain.refund.RefundResultRecordRepository;
 import com.withwon.domain.review.ApplicationReviewRepository;
@@ -57,11 +59,13 @@ class EmployeeIncidentServiceDetailTest {
     private StatusHistoryRepository histories;
     private Incident incident;
     private Employee assignee;
+    private EmployeeIncidentAccessService incidentAccess;
     private EmployeeIncidentService service;
 
     @BeforeEach
     void setUp() {
         IncidentRepository incidents = mock(IncidentRepository.class);
+        incidentAccess = mock(EmployeeIncidentAccessService.class);
         transactions = mock(TransactionRepository.class);
         supplementRequests = mock(SupplementRequestRepository.class);
         supplementResponses = mock(SupplementResponseRepository.class);
@@ -77,7 +81,7 @@ class EmployeeIncidentServiceDetailTest {
                 transactions, mock(AnalysisQueryService.class),
                 supplementResponses, evidenceVersions, decisions,
                 histories,
-                new com.fasterxml.jackson.databind.ObjectMapper());
+                new com.fasterxml.jackson.databind.ObjectMapper(), incidentAccess);
         incident = mock(Incident.class);
         assignee = mock(Employee.class);
         when(incident.getAssignedEmployee()).thenReturn(assignee);
@@ -93,6 +97,51 @@ class EmployeeIncidentServiceDetailTest {
 
     private EmployeeIncidentDetailResponse detail() {
         return service.getDetail(INCIDENT_ID, ME, Set.of(), null, null, null);
+    }
+
+    @Test
+    void 담당자는_모든_권한을_갖고_열람_종료일은_없다() {
+        when(assignee.getId()).thenReturn(ME);
+
+        var response = detail();
+
+        assertThat(response.permissions().assignedToMe()).isTrue();
+        assertThat(response.permissions().canView()).isTrue();
+        assertThat(response.permissions().canEdit()).isTrue();
+        assertThat(response.permissions().canApprove()).isTrue();
+        assertThat(response.viewUntil()).isNull();
+    }
+
+    @Test
+    void 열람_권한자는_읽기만_되고_열람_종료일을_받는다() {
+        when(assignee.getId()).thenReturn(8L);
+        var grant = mock(IncidentViewGrant.class);
+        when(grant.getViewUntil()).thenReturn(java.time.LocalDate.of(2026, 12, 31));
+        when(incidentAccess.findActiveGrant(ME, INCIDENT_ID)).thenReturn(Optional.of(grant));
+
+        var response = detail();
+
+        assertThat(response.permissions().assignedToMe()).isFalse();
+        assertThat(response.permissions().canView()).isTrue();
+        assertThat(response.permissions().canEdit()).isFalse();
+        assertThat(response.permissions().canApprove()).isFalse();
+        assertThat(response.viewUntil()).isEqualTo(java.time.LocalDate.of(2026, 12, 31));
+        assertThat(response.customerProfile()).isNotNull();
+    }
+
+    @Test
+    void 담당자도_열람_권한자도_아니면_모든_권한이_없고_내용을_비운다() {
+        when(assignee.getId()).thenReturn(8L);
+        when(incidentAccess.findActiveGrant(ME, INCIDENT_ID)).thenReturn(Optional.empty());
+
+        var response = detail();
+
+        assertThat(response.permissions().assignedToMe()).isFalse();
+        assertThat(response.permissions().canView()).isFalse();
+        assertThat(response.permissions().canEdit()).isFalse();
+        assertThat(response.permissions().canApprove()).isFalse();
+        assertThat(response.viewUntil()).isNull();
+        assertThat(response.customerProfile()).isNull();
     }
 
     @Test

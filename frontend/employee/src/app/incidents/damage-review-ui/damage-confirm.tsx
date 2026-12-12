@@ -7,6 +7,7 @@ import {
   type AvailableTransaction, type IncidentSummary, type TransactionReviewData,
 } from "../../employee-service";
 import styles from "../../page.module.css";
+import { maskAccountNumber } from "../account-number";
 import { ActionLink, InfoCard, WorkspaceTitle } from "../workspace";
 import work from "../workspace.module.css";
 import css from "./damage-confirm.module.css";
@@ -105,7 +106,7 @@ export function DamageConfirm({ incidentId }: { incidentId: string }) {
               disabled={locked || submitting} onChange={(event) => toggle(transaction.transactionId, event.target.checked)} /></td>
             <td><time dateTime={transaction.occurredAt}>{formatOccurredAt(transaction.occurredAt)}</time></td>
             <td>{transaction.counterpartyBank}</td>
-            <td>{transaction.counterpartyAccount}</td>
+            <td>{maskAccountNumber(transaction.counterpartyAccount)}</td>
             <td>{formatWon(transaction.amount)}</td>
             <td>{statusLabel(transaction)}</td>
           </tr>;

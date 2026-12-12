@@ -4,11 +4,17 @@ import static com.withwon.employee.review.service.ReviewTestFixtures.version;
 import static com.withwon.employee.review.service.ReviewTestFixtures.withId;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.withwon.domain.ai.AiEvidenceRepository;
+import com.withwon.domain.ai.AiJob;
+import com.withwon.domain.ai.AiJobRepository;
+import com.withwon.domain.ai.JobType;
+import com.withwon.domain.ai.MaskingStatus;
+import com.withwon.domain.ai.PrecheckStatus;
 import com.withwon.domain.evidence.EvidenceFile;
 import com.withwon.domain.evidence.EvidenceVersion;
 import com.withwon.domain.incident.EmployeeIncidentAccessService;
@@ -23,15 +29,19 @@ import com.withwon.employee.review.controller.ReviewDataResponse;
 import com.withwon.integration.ai.dto.ClassifySuggestion;
 import com.withwon.integration.ai.dto.CustomerConfirmation;
 import com.withwon.integration.ai.dto.DocumentCheck;
+import com.withwon.integration.ai.dto.FoundTransfer;
+import com.withwon.integration.ai.dto.PrecheckVerdict;
 import com.withwon.integration.ai.service.AnalysisQueryService;
 import com.withwon.integration.ai.service.AnalysisQueryService.Classified;
 import com.withwon.integration.ai.service.AnalysisQueryService.DocChecked;
+import com.withwon.integration.ai.service.UploadPrecheckQueryService;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
 
 // 검수 자료 조회(EMP-11)의 서류 구역. 담당자 확인, section 검사, 서류와 AI 분류 제안 묶기
 class ReviewDataServiceTest {
@@ -42,7 +52,9 @@ class ReviewDataServiceTest {
     private final AiEvidenceRepository evidences = mock(AiEvidenceRepository.class);
     private final AnalysisQueryService queries = mock(AnalysisQueryService.class);
     private final TransactionRepository transactions = mock(TransactionRepository.class);
-    private final ReviewDataService service = new ReviewDataService(access, evidences, queries, transactions);
+    private final AiJobRepository jobs = mock(AiJobRepository.class);
+    private final ReviewDataService service = new ReviewDataService(access, evidences, queries, transactions,
+            new UploadPrecheckQueryService(null, null, evidences, jobs, transactions, null));
 
     private EvidenceVersion latestVersion(long fileId, long versionId, String documentType, String source) {
         EvidenceFile file = withId(new EvidenceFile(mock(Incident.class), documentType, true, true, "UPLOADED", source), fileId);
@@ -51,7 +63,7 @@ class ReviewDataServiceTest {
 
     @Test
     void 담당자가_아니면_거절하고_자료를_읽지_않는다() {
-        when(access.getAssignedIncident(7L, INCIDENT)).thenThrow(new IncidentNotAssignedException());
+        when(access.getViewableIncident(7L, INCIDENT)).thenThrow(new IncidentNotAssignedException());
 
         assertThatThrownBy(() -> service.get(7L, INCIDENT, "EVIDENCE")).isInstanceOf(IncidentNotAssignedException.class);
         verifyNoInteractions(evidences, queries, transactions);
@@ -114,6 +126,28 @@ class ReviewDataServiceTest {
                 new ReviewDataResponse.ConfirmedField("name", "성명", "김우리", false, "김우리"),
                 new ReviewDataResponse.ConfirmedField("birthDate", "생년월일", "1990-05-13", true, "1990-05-12"),
                 new ReviewDataResponse.ConfirmedField("issueDate", "발급일", "2015-03-02", true, null));
+    }
+
+    @Test
+    void 확인_내용의_서류_원본_값은_PRECHECK_결과의_LLM_이체_칸도_포함한다() {
+        EvidenceVersion police = latestVersion(8, 14, "INCIDENT_CONFIRMATION", "CUSTOMER");
+        police.completeExtraction("{\"kind\":\"LINE\",\"reader\":\"PDF_TEXT\",\"fragments\":[{\"seq\":1,\"page\":1,"
+                + "\"bbox\":{\"x\":0.1,\"y\":0.3,\"w\":0.8,\"h\":0.02},\"text\":\"(신고내용) 피해자 명의 우리은행 계좌(1002-829-146375)에서 "
+                + "국민은행 941802-00-275816(예금주 변상철)로 6,700,000원, 하나은행 620-308815-27507(예금주 주예린)로 5,000,000원을 이체하게 하여 편취하였다는 신고임.\"}]}", "{}");
+        police.confirmByCustomer(new CustomerConfirmation(LocalDateTime.of(2026, 12, 7, 10, 0), List.of(
+                new CustomerConfirmation.Field("transfer3Amount", "이체 3 금액", "3000000", false))).toJson());
+        AiJob precheck = new AiJob(INCIDENT, JobType.PRECHECK, "fp", "key", "{}", "h");
+        precheck.complete(MaskingStatus.DONE, null,
+                JsonMapper.shared().writeValueAsString(new PrecheckVerdict(PrecheckStatus.PASSED, List.of(), List.of(),
+                        List.of(new FoundTransfer("카카오뱅크", "3333-27-9014462", 3_000_000L, 1)))), LocalDateTime.now());
+        when(jobs.findByRequestKey(any())).thenReturn(Optional.of(precheck));
+        when(evidences.findLatestVersions(INCIDENT)).thenReturn(List.of(police));
+        when(queries.classifications(INCIDENT)).thenReturn(Map.of());
+
+        var confirmation = service.get(7L, INCIDENT, "EVIDENCE").evidenceFiles().getFirst().customerConfirmation();
+
+        assertThat(confirmation.fields()).containsExactly(
+                new ReviewDataResponse.ConfirmedField("transfer3Amount", "이체 3 금액", "3000000", false, "3000000"));
     }
 
     private static final String ISSUE_EVIDENCE = "[{\"evidenceVersionId\":10,\"seq\":3,\"quote\":\"빈 칸\",\"verified\":true}]";
@@ -203,7 +237,7 @@ class ReviewDataServiceTest {
         Customer customer = mock(Customer.class);
         when(customer.getId()).thenReturn(CUSTOMER);
         when(incident.getCustomer()).thenReturn(customer);
-        when(access.getAssignedIncident(7L, INCIDENT)).thenReturn(incident);
+        when(access.getViewableIncident(7L, INCIDENT)).thenReturn(incident);
     }
 
     private static TransactionReviewProjection candidate(long id, String amount, String reviewStatus, int reservedByOther) {

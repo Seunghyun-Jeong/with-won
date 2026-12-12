@@ -8,7 +8,7 @@ import type { ApplicationApplicant } from '@/customerProfile'
 import { useNavigation } from '@/navigation'
 import { CustomerEvidencePreview } from '../cases/CustomerCaseDocuments'
 import { ApplicationStepLayout, applicationButton } from './ApplicationStepLayout'
-import { BlockedNotice, blockedDocuments, DocumentNotices, documentsConfirmed, documentsPendingNotice, useDocumentConfirmations, usePrecheck } from './DocumentConfirmation'
+import { BlockedNotice, blockedDocuments, DocumentNotices, mismatchedDocuments, documentsConfirmed, documentsPendingNotice, useDocumentConfirmations, usePrecheck } from './DocumentConfirmation'
 import { documentRowLayout, secondaryButton } from './DocumentAttachments'
 import { ReviewedPdfActions } from './DocumentSubmissionFlow'
 import { evidenceCompensationRows, evidenceNarrative, evidenceOccurrenceDate, evidencePacket, evidenceTotalSteps,
@@ -186,6 +186,7 @@ export function EvidenceApplicationFlow({ draft, applicant, api, update, save, o
     if (needsPreview && attempted.current !== attachmentKey && !working && !busy) readFiles()
   })
   const blocked = blockedDocuments(precheck)
+  const mismatched = mismatchedDocuments(precheck)
   const transfers = requestsRefund ? rows.map(({ transfer }) => transfer) : compensationTransfers
   const total = transfers.reduce((sum, item) => sum + item.amount, 0)
   const canSubmit = reviewing && documentsReady && confirmed && Boolean(consent)
@@ -273,7 +274,7 @@ export function EvidenceApplicationFlow({ draft, applicant, api, update, save, o
                     }
                   })}>삭제</button>}
               </div>
-              {blocked.filter(({ evidenceFileId }) => evidenceFileId === file.evidenceFileId)
+              {[...blocked, ...mismatched].filter(({ evidenceFileId }) => evidenceFileId === file.evidenceFileId)
                 .map((item) => <BlockedNotice key={item.evidenceFileId} blocked={item} className="basis-full" />)}
             </li>
           )
@@ -335,7 +336,7 @@ export function EvidenceApplicationFlow({ draft, applicant, api, update, save, o
             {groups.map((group) => {
               const uploaded = files.filter((file) => belongsToGroup(file, group))
               const issues = documentIssues.filter(({ documentType }) => documentType === group.type)
-              const needsCheck = issues.length > 0 || blocked.some(({ documentType }) => documentType === group.type)
+              const needsCheck = issues.length > 0 || [...blocked, ...mismatched].some(({ documentType }) => documentType === group.type)
               const status = needsCheck ? '확인 필요' : uploaded.length ? `첨부 ${uploaded.length}개` : group.required ? '필수' : '선택'
               const statusClass = needsCheck ? 'bg-[#fff1d2] text-[#8d321d]' : uploaded.length ? 'bg-[#e0f5ee] text-[#146450]'
                 : group.required ? 'bg-[#fff1d2] text-[#7d5005]' : 'bg-[#f4f7fa] text-[#586572]'

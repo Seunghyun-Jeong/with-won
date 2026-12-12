@@ -1,6 +1,7 @@
 package com.withwon.integration.ai.service;
 
 import com.withwon.customer.evidence.service.ApplicationDocumentCheck;
+import com.withwon.global.util.AccountNumbers;
 import com.withwon.integration.ai.dto.Bbox;
 import com.withwon.integration.ai.dto.Found;
 import com.withwon.integration.ai.dto.IdCardFields;
@@ -20,6 +21,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * 피해구제신청서와 사건사고사실확인원의 OCR 줄에서 값을 코드(위치와 정규식)만으로 뽑는다. LLM을 부르지 않는다.
@@ -66,8 +68,9 @@ public final class FormFieldExtractor {
     static final Pattern POLICE_NARRATIVE = Pattern.compile("^\\s*\\(?\\s*(?:신\\s*고\\s*내\\s*용|사\\s*고\\s*개\\s*요)\\s*\\)?\\s*[:：]?\\s*");
     private static final Pattern VICTIM_ACCOUNT = Pattern.compile("계좌\\((\\d[\\d-]+\\d)\\)");
     // OCR이 "예금주" 앞 "(" 를 빠뜨리기도 해서 선택으로 둔다.
+    // 금액 앞 "금"은 확인원마다 쓰기도 하고 안 쓰기도 한다("로 금 5,000,000원", "로 3,000,000원").
     private static final Pattern TRANSFER = Pattern.compile(
-            "(?:(?<=에서)|(?<=원[,.，。]))\\s*([A-Za-z가-힣]+?)\\s*(\\d[\\d-]+\\d)\\(?예금주\\s*([가-힣]+)\\)로\\s*(?:(\\d+)회\\s*합계\\s*)?([\\d,]+원)");
+            "(?:(?<=에서)|(?<=원[,.，。]))\\s*([A-Za-z가-힣]+?)\\s*(\\d[\\d-]+\\d)\\(?예금주\\s*([가-힣]+)\\)로\\s*(?:금\\s*)?(?:(\\d+)회\\s*합계\\s*)?([\\d,]+원)");
 
     private FormFieldExtractor() {
     }
@@ -200,6 +203,14 @@ public final class FormFieldExtractor {
                 damage.find() ? new Found<>(won(damage.group(1)), flat.seqAt(damage.start(1))) : null,
                 victimAccount.find() ? new Found<>(victimAccount.group(1), body.seqAt(victimAccount.start(1))) : null,
                 List.copyOf(transfers));
+    }
+
+    /**
+     * 서류 글에 적힌 계좌번호(숫자만). 줄을 구분자 없이 이어 붙여 찾는다. OCR이 계좌를 줄 가운데서 끊기도 해서다.
+     */
+    static Set<String> accountsIn(List<ReadLine> lines) {
+        return ACCOUNT.matcher(join(indexed(lines), "").text()).results()
+                .map(m -> AccountNumbers.digits(m.group())).collect(Collectors.toSet());
     }
 
     private static List<Indexed> overview(List<Indexed> all) {

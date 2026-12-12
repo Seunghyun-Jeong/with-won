@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { customerApiCode, customerApiMessage, type CustomerApi, type Precheck, type PrecheckEvidence } from '@/customerApi'
 import { mutedText, inputStyle, secondaryButton } from './DocumentAttachments'
 import { bottomSheet } from '@/components/ui'
+import { WibiReading } from '@/components/WibiReading'
 import { evidenceDocumentNames } from './submissionDocuments'
 
 const confirmDocuments = ['ID_CARD', 'RELIEF_APPLICATION', 'INCIDENT_CONFIRMATION']
@@ -53,6 +54,12 @@ export function blockedDocuments(precheck?: Precheck): BlockedDocument[] {
     return [{ evidenceFileId: item.evidenceFileId, documentType: item.documentType,
       title: blockedTitles[code] ?? '잘못된 서류예요' }]
   })
+}
+
+// 확인한 값도 고객 정보나 고른 거래와 다른 서류. 점검 상태는 그대로라 막힌 서류와 달리 확인 창에서 값을 고칠 수 있다.
+export function mismatchedDocuments(precheck?: Precheck): BlockedDocument[] {
+  return (precheck?.evidences ?? []).filter((item) => item.reasons.some(({ code }) => code === 'CONFIRMED_MISMATCH'))
+    .map(({ evidenceFileId, documentType }) => ({ evidenceFileId, documentType, title: '서류 내용이 달라요' }))
 }
 
 export function BlockedNotice({ blocked, className = '' }: { blocked: BlockedDocument; className?: string }) {
@@ -167,10 +174,15 @@ export function DocumentConfirmations({ api, incidentId, precheck, onChange, dis
   disabled?: boolean
 }) {
   const { sheet, controls, items } = useDocumentConfirmations({ api, incidentId, precheck, onChange, disabled })
+  const mismatched = mismatchedDocuments(precheck)
   return <section aria-label="서류 내용 확인" className="space-y-3">
-    {items.map((item) => <div key={item.evidenceFileId} className="flex items-center justify-between gap-2 rounded-2xl border border-[#e0e8ef] bg-white p-3">
-      <h3 className="min-w-0 font-bold text-[#203b57]">{documentLabel(item.documentType)}</h3>
-      {controls(item.evidenceFileId)}
+    {items.map((item) => <div key={item.evidenceFileId} className="space-y-2 rounded-2xl border border-[#e0e8ef] bg-white p-3">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="min-w-0 font-bold text-[#203b57]">{documentLabel(item.documentType)}</h3>
+        {controls(item.evidenceFileId)}
+      </div>
+      {mismatched.filter(({ evidenceFileId }) => evidenceFileId === item.evidenceFileId)
+        .map((notice) => <BlockedNotice key={notice.evidenceFileId} blocked={notice} />)}
     </div>)}
     <DocumentNotices precheck={precheck} />
     {sheet}
@@ -287,7 +299,7 @@ function ConfirmationForm({ api, incidentId, item, label, startEditing, onChange
     </div>
     {/* 배포 서버에서 읽기가 CHECKING에 오래 머문 적이 있어, 기다리지 않고 직접 입력할 길을 남긴다. */}
     {reading ? <div role="status" className="flex flex-col items-center gap-4 py-8 text-center">
-      <span aria-hidden="true" className="size-10 animate-spin rounded-full border-4 border-[#dbe7f3] border-t-[#1975ce]" />
+      <WibiReading />
       <div className="space-y-1">
         <p className="font-bold text-[#203b57]">서류를 읽고 있어요</p>
         <p className={mutedText}>잠시만 기다려 주세요. 다 읽으면 내용을 보여 드릴게요.</p>

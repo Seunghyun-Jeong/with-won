@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { analysisHref } from "../../../analysis-routes";
 import { errorState, getEmployeeIncident, getSimilarCases, similarMinScore, type SimilarCases, type SimilarDecision } from "../../../employee-service";
 import { AccessRequestDialog } from "../../dashboard/access-request-dialog";
-import { Badge } from "./workspace-shared";
+import { AiBadge, Badge } from "./workspace-shared";
 import css from "./case-workspace.module.css";
 import styles from "./similar-rate-panel.module.css";
 
@@ -14,24 +14,23 @@ const won = (amount: number) => `${amount.toLocaleString("ko-KR")}원`;
 // 유사사례 화면의 "자율배상 심사로"가 이 칸으로 돌아오게 하는 앵커
 export const similarRateAnchor = "similar-rate";
 const rejectLabels = { EXCLUDED: "제외 사유", GROSS_NEGLIGENCE: "중과실" } as const;
-// 유사도 높은 순으로 보여 줄 최대 개수. AI가 고른 사례도 같은 수로 자른다.
+// 보여 줄 최대 개수. AI가 고른 사례도 같은 수로 자른다.
 const maxRows = 3;
-// 유사도가 기준(similarMinScore) 이상인 사례만 참고로 보인다. AI가 대조용으로 고른 사례도 같은 기준을 적용한다.
+// AI 고르기 결과가 없을 때만 이 점수 기준을 건다.
 const minScore = similarMinScore;
 
 type Row = { key: string; incidentId: number; incidentNumber: string; score?: number; decision: SimilarDecision; reason?: string; contrast: boolean };
 
-// AI가 고른 사례(이유 포함)가 있으면 그것을, 없으면 유사도 상위 후보를 결정 값만으로 보여 준다. 어느 쪽이든 기준 이상만 유사도 높은 순으로 maxRows건까지다.
+// AI가 고른 사례(이유 포함)가 있으면 그것을 AI가 낸 순서대로, 없으면 유사도 상위 후보를 결정 값만으로 보여 준다.
+// AI는 같은 수법 사례를 점수가 낮아도 고르므로 AI 사례에는 점수 기준을 걸지 않는다. 점수 상세는 유사 사례 전체 보기 화면에 있다.
 // 화면에서 AI 고르기를 새로 요청하지 않는다. 시연 중 기다림을 만들지 않고, 요청은 유사 사례 화면에서 한다.
 function rowsOf(data: SimilarCases): { rows: Row[]; picked: boolean } {
-  const scoreOf = (caseNo: number) => data.cases.find((item) => item.caseNo === caseNo)?.score;
   const picks = data.explanation?.result?.picks ?? [];
   if (picks.length > 0) {
-    // 점수를 모르는 사례(후보 목록에 없는 고르기 결과)는 기준을 확인할 수 없어 뺀다.
-    return { picked: true, rows: picks.map((pick) => ({
-      key: `p${pick.caseNo}`, incidentId: pick.incidentId, incidentNumber: pick.incidentNumber, score: scoreOf(pick.caseNo),
+    return { picked: true, rows: picks.slice(0, maxRows).map((pick) => ({
+      key: `p${pick.caseNo}`, incidentId: pick.incidentId, incidentNumber: pick.incidentNumber,
       decision: pick.decision, reason: pick.reason.displayText, contrast: pick.contrast,
-    })).filter((row) => row.score !== undefined && row.score >= minScore).sort((a, b) => b.score! - a.score!).slice(0, maxRows) };
+    })) };
   }
   return { picked: false, rows: data.cases.filter((item) => item.score >= minScore).sort((a, b) => b.score - a.score).slice(0, maxRows).map((item) => ({
     key: `c${item.caseNo}`, incidentId: item.incidentId, incidentNumber: item.incidentNumber, score: item.score, decision: item.decision, contrast: false,
@@ -47,11 +46,11 @@ export function SimilarRatePanel({ incidentId, version, canApply, currentRate, o
   const [data, setData] = useState<SimilarCases>();
   const [error, setError] = useState("");
   const sectionRef = useRef<HTMLElement>(null);
-  // 담당이 아닌 과거 사건을 누르면 사건 상세로 넘어가지 않고 여기서 열람 제한 팝업을 띄운다.
+  // 열람할 수 없는 과거 사건을 누르면 사건 상세로 넘어가지 않고 여기서 열람 제한 팝업을 띄운다.
   const [restricted, setRestricted] = useState<{ incidentId: number; number: string; assignee: string }>();
   const [checking, setChecking] = useState<number>();
 
-  // 누른 사건의 담당 여부를 먼저 묻는다. 내 담당이면 사건 상세로 가고, 다른 직원 담당이면 팝업으로 안내한다.
+  // 누른 사건을 열 수 있는지 서버 응답(permissions.canView)으로 먼저 묻는다. 담당자이거나 승인된 열람 권한이 있으면 사건 상세로 가고, 아니면 팝업으로 안내한다.
   // 담당자가 없는 사건은 사건 상세의 "담당하기" 흐름을 쓰도록 그대로 이동한다.
   async function openCase(row: Row) {
     if (checking !== undefined) return;
@@ -59,7 +58,7 @@ export function SimilarRatePanel({ incidentId, version, canApply, currentRate, o
     try {
       const target = await getEmployeeIncident(String(row.incidentId), new AbortController().signal, []);
       const assignee = target.assignment?.assignedEmployeeName;
-      if (target.permissions.assignedToMe || !assignee) router.push(`/incidents/${row.incidentId}`);
+      if (target.permissions.canView || !assignee) router.push(`/incidents/${row.incidentId}`);
       else setRestricted({ incidentId: row.incidentId, number: target.incident.incidentNumber, assignee });
     } catch (problem) {
       // 담당 여부를 못 읽었으면 사건 상세로 보낸다. 그 화면이 권한에 맞는 안내를 다시 한다.
@@ -97,13 +96,13 @@ export function SimilarRatePanel({ incidentId, version, canApply, currentRate, o
   return <section ref={sectionRef} id={similarRateAnchor} className={styles.panel} aria-labelledby="similar-rate-title">
     <div className={styles.head}>
       <div>
-        {/* AI가 사례를 고른 경우에만 AI 표시를 붙인다. 고르기 결과가 없을 때 보이는 목록은 규칙 점수 순이라 AI 결과가 아니다.
+        {/* 심사 화면에서 사건마다 제목 모양이 달라지지 않게 AI 표시를 항상 붙이고, AI 고르기 결과가 아직 없으면 유사도 순 목록을 보여 준다.
             숫자는 AI가 만든 값이 아니라 AI가 고른 과거 사례의 확정 결정이므로 "추천"이 아니라 "참고"로 부른다. */}
-        <h3 id="similar-rate-title">{picked && <span className={styles.aiLabel}>AI</span>}{picked ? "AI 참고 배상비율" : "유사 사례 참고 배상비율"}
+        <h3 id="similar-rate-title"><AiBadge heading />유사 사례 참고 배상비율
           <span className={styles.refLabel}>참고용</span></h3>
         {data && rows.length > 0 && <p>
           {picked ? "AI가 이 사건과 흐름이 비슷한 과거 사례를 골라, 그 사례들에서 실제로 정해진 배상비율을 모았습니다."
-            : "이 사건과 점수가 비슷한 과거 사례들에서 실제로 정해진 배상비율을 모았습니다."} 최종 비율은 담당자가 정합니다.
+            : "AI 사례 고르기 결과가 아직 없어, 점수 순으로 유사도가 높은 과거 사례들에서 실제로 정해진 배상비율을 모았습니다."} 최종 비율은 담당자가 정합니다.
         </p>}
       </div>
       <Link href={analysisHref(incidentId, "similar")} className={styles.more}>유사 사례 전체 보기 <span aria-hidden="true">↗</span></Link>
@@ -115,7 +114,8 @@ export function SimilarRatePanel({ incidentId, version, canApply, currentRate, o
             : <>
               <div className={styles.listHead}>
                 <h4>참고한 유사 사례</h4>
-                <span>유사도 {minScore}점 이상 상위 {maxRows}건 · {picked ? "과거에 확정된 배상 결정과 AI가 이 사례를 고른 이유" : "과거에 확정된 배상 결정, 유사도 높은 순"}</span>
+                <span>{picked ? `AI가 고른 사례 최대 ${maxRows}건 · 과거에 확정된 배상 결정과 고른 이유`
+                  : `점수 순 · 유사도 ${minScore}점 이상 상위 ${maxRows}건 · 과거에 확정된 배상 결정`}</span>
               </div>
               <ul className={styles.list}>{rows.map((row) => {
                 const rate = row.decision.kind === "APPROVED" ? row.decision.rate : null;
@@ -134,10 +134,10 @@ export function SimilarRatePanel({ incidentId, version, canApply, currentRate, o
                     {rate !== null && canApply && <button type="button" className={`${css.secondary} ${css.small}`}
                       disabled={rate === currentRate} onClick={() => onApply(rate)}>{rate === currentRate ? "적용됨" : "이 비율 적용"}</button>}
                   </div>
-                  {row.reason && <p className={styles.reason}><span className={styles.aiLabel}>AI</span>{row.reason}</p>}
+                  {row.reason && <p className={styles.reason}><AiBadge /><span title={row.reason}>{row.reason}</span></p>}
                 </li>;
               })}</ul>
             </>}
-    {restricted && <AccessRequestDialog key={restricted.incidentId} {...restricted} onClose={() => setRestricted(undefined)} />}
+    {restricted && <AccessRequestDialog key={restricted.incidentId} {...restricted} onApproved={() => setRestricted(undefined)} onClose={() => setRestricted(undefined)} />}
   </section>;
 }

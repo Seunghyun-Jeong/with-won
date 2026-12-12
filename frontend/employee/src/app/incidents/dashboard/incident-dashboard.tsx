@@ -154,7 +154,7 @@ export function IncidentDashboard() {
       setKeyword("");
       setFraudType("");
     }}>
-      <input name="keyword" type="search" placeholder="🔍 사건번호, 고객명 검색" aria-label="사건번호, 고객명 검색" defaultValue={keyword} />
+      <input name="keyword" type="search" placeholder="🔍 사건번호 검색" aria-label="사건번호 검색" defaultValue={keyword} />
       <select name="fraudType" aria-label="사기 수법" defaultValue={fraudType}>
         <option value="">사기 수법 전체</option>
         {fraudTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -180,7 +180,7 @@ export function IncidentDashboard() {
                     const badge = deadlineBadge(item.deadline);
                     const fraudLabel = fraudTypes.find(([value]) => value === item.fraudType)?.[1];
                     const assignee = item.assignment.assignedEmployeeName;
-                    return <tr key={item.incidentId}>
+                    return <tr key={item.incidentId} className={css.incidentRow}>
                       <th scope="row">
                         <span className={css.incidentNumber}>
                           {item.incidentNumber}

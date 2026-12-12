@@ -9,6 +9,7 @@ import {
 } from "../../employee-service";
 import { applicationStatusLabel, refundAfterSubmissionStatuses, refundClosedStatuses } from "../../incident-data";
 import styles from "../../page.module.css";
+import { maskAccountNumber } from "../account-number";
 import { formatOccurredAt, formatWon } from "../damage-review-ui/damage-transactions";
 import { ActionLink, InfoCard, WorkspaceTitle } from "../workspace";
 import work from "../workspace.module.css";
@@ -224,7 +225,7 @@ export function RefundConfirm({ incidentId }: { incidentId: string }) {
           <tbody>{confirmedTransactions.map((transaction) => <tr key={transaction.transactionId}>
             <td><time dateTime={transaction.occurredAt}>{formatOccurredAt(transaction.occurredAt)}</time></td>
             <td>{transaction.counterpartyBank}</td>
-            <td>{transaction.counterpartyAccount}</td>
+            <td>{maskAccountNumber(transaction.counterpartyAccount)}</td>
             <td className={css.amount}>{formatWon(transaction.amount)}</td>
           </tr>)}</tbody>
         </table>}
@@ -276,10 +277,11 @@ export function RefundConfirm({ incidentId }: { incidentId: string }) {
         {accounts.map((item) => {
           const input = inputOf(item);
           const error = showRowErrors ? rowError(input, item.damage) : "";
-          const label = `${item.bank} ${item.account}`;
+          const maskedAccount = maskAccountNumber(item.account);
+          const label = `${item.bank} ${maskedAccount}`;
           return <tr key={item.key}>
             <td>{item.bank}</td>
-            <td>{item.account}{registeredOf(item) && <b> 등록됨</b>}</td>
+            <td>{maskedAccount}{registeredOf(item) && <b> 등록됨</b>}</td>
             <td className={css.amount}>{formatWon(item.damage)}</td>
             <td><input className={css.input} type="number" min={0} step={1} aria-label={`${label} 환급액`} value={input.amount}
               disabled={busy || !canEditResults} onChange={(event) => setInput(item, { amount: event.target.value })} />

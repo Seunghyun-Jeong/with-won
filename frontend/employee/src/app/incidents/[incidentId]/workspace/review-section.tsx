@@ -8,6 +8,7 @@ import {
   type CheckItemLine, type CheckStatus, type CompensationCalculation, type DecisionSummary, type TransactionReviewData,
 } from "../../../employee-service";
 import { applicationStatusLabel } from "../../../incident-data";
+import { maskAccountNumber } from "../../account-number";
 import { CheckedText } from "../../review-ui/checked-text";
 import { caseSectionHref } from "./case-sections";
 import { SimilarRatePanel } from "./similar-rate-panel";
@@ -129,18 +130,26 @@ function reached(status: string, step: string) {
 
 type ReportLine = { label: string; value: ReactNode };
 
-function RefundReport({ title, recipient, state, lines, kind = "환급 업무 보고서", children }: {
-  title: string; recipient: string; state: string; lines: ReportLine[]; kind?: string; children?: ReactNode;
+// waiting이면 결과가 아직 오지 않은 수신 보고서다. 칸 이름만 흐리게 두고 값은 그리지 않아, 오지 않은 결과를 보고서처럼 보이지 않게 한다.
+function RefundReport({ title, recipient, state, lines, kind = "환급 업무 보고서", waiting, children }: {
+  title: string; recipient: string; state: string; lines: ReportLine[]; kind?: string; waiting?: string; children?: ReactNode;
 }) {
   return <section className={css.refundReport} aria-label={title}>
     <header className={css.refundReportHead}>
       <div><p>{kind}</p><h3>{title}</h3></div>
       <Badge tone={state.endsWith("완료") ? "green" : "blue"}>{state}</Badge>
     </header>
-    <dl className={css.refundReportLines}>
-      <div><dt>수신처</dt><dd>{recipient}</dd></div>
-      {lines.map(({ label, value }) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
-    </dl>
+    {waiting ? <div className={css.refundReportWaiting}>
+      <dl className={css.refundReportLines} aria-hidden="true">
+        <div><dt>수신처</dt><dd /></div>
+        {lines.map(({ label }) => <div key={label}><dt>{label}</dt><dd /></div>)}
+      </dl>
+      <p role="status">{waiting}</p>
+    </div>
+      : <dl className={css.refundReportLines}>
+        <div><dt>수신처</dt><dd>{recipient}</dd></div>
+        {lines.map(({ label, value }) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+      </dl>}
     {children && <div className={css.refundReportFooter}>{children}</div>}
   </section>;
 }
@@ -258,10 +267,13 @@ function RefundPanel({ data, review, accounts }: { data: CaseData; review?: Tran
   // 모의 금융감독원 결정은 계좌별 확정 피해액의 30%(원 미만 버림)로 고정되어 있다. DB 저장값을 우선 쓰되,
   // 외부에서 DB를 보정해 사건 API에 아직 반영되지 않은 경우에도 결정 수신 뒤에는 같은 정책 금액을 보여 준다.
   const mockRefundTotal = accounts.reduce((sum, account) => sum + Math.floor(account.inflow * 0.3), 0);
-  const displayedRefundTotal = refundAmountsAvailable
-    ? recordedRefundTotal
-    : reached(status, "REFUND_CONFIRMED") && accounts.length > 0 ? mockRefundTotal : undefined;
-  const refundAmountText = displayedRefundTotal === undefined ? "금액 자료 미수신" : won(displayedRefundTotal);
+  // 환급금은 금융감독원 결정을 받은 뒤에만 보여 준다. 서버는 시연용 모의 환급액(30%)을 제출할 때 미리 저장해 두므로(RefundProgressService.recordMockRefundAmounts)
+  // 기록 유무로만 가리면 결정 전에도 금액이 보여 이미 정해진 것으로 읽힌다.
+  const decisionReceived = reached(status, "REFUND_CONFIRMED");
+  const displayedRefundTotal = !decisionReceived ? undefined
+    : refundAmountsAvailable ? recordedRefundTotal : accounts.length > 0 ? mockRefundTotal : undefined;
+  const refundAmountText = !decisionReceived ? "금융감독원 결정 전"
+    : displayedRefundTotal === undefined ? "금액 자료 미수신" : won(displayedRefundTotal);
   const submittedDecision = (summary.decisions ?? []).find((decision) => decision.applicationId === application.applicationId && decision.decisionType === "SUBMIT_TO_FSS");
   const reportBase: ReportLine[] = [
     { label: "사건번호", value: summary.incident.incidentNumber },
@@ -269,7 +281,7 @@ function RefundPanel({ data, review, accounts }: { data: CaseData; review?: Tran
     { label: "확정 피해 거래", value: review || summary.damageSummary
       ? `${review?.confirmedTransactions.length ?? summary.damageSummary?.confirmedCount ?? 0}건 · ${won(review?.confirmedDamageAmount ?? summary.damageSummary?.confirmedAmount ?? 0)}`
       : "불러오는 중" },
-    { label: "사기이용계좌", value: accounts.length ? accounts.map((account) => `${account.fraudBankCode} ${account.fraudAccountNumber}`).join(" · ") : "확인 중" },
+    { label: "사기이용계좌", value: accounts.length ? accounts.map((account) => `${account.fraudBankCode} ${maskAccountNumber(account.fraudAccountNumber)}`).join(" · ") : "확인 중" },
   ];
   const submissionLines: ReportLine[] = [
     ...reportBase,
@@ -352,9 +364,8 @@ function RefundPanel({ data, review, accounts }: { data: CaseData; review?: Tran
           <DecisionForm busy={busy} disabled={false} options={[{ value: "REJECT", label: "반려" }]} onSubmit={decide} />
         </details>}
       </>
-      : status === "FSS_SUBMITTED" ? <RefundReport title="금융감독원 환급 결정 수신 보고서" recipient="담당 직원" state="수신 대기" lines={receivedLines}>
-        <p>금융감독원의 환급 결정 통지를 기다리고 있습니다.</p>
-      </RefundReport>
+      : status === "FSS_SUBMITTED" ? <RefundReport title="금융감독원 환급 결정 수신 보고서" recipient="담당 직원" state="수신 대기" lines={receivedLines}
+        waiting="금융감독원의 환급 결정을 기다리고 있습니다." />
       : status === "REFUND_CONFIRMED" && !branchNotified ? <>
         <RefundReport title="금융감독원 환급 결정 수신 보고서" recipient="담당 직원" state="수신 완료" lines={receivedLines} />
         <RefundReport title="영업점 지급 통지 보고서" recipient="담당 영업점" state="전송 전" lines={branchLines}>
@@ -362,9 +373,8 @@ function RefundPanel({ data, review, accounts }: { data: CaseData; review?: Tran
           {canEdit && <button type="button" className={css.primary} disabled={busy || !review || accounts.length === 0} onClick={() => void notifyBranch()}>영업점에 통지 보내기</button>}
         </RefundReport>
       </>
-      : status === "REFUND_CONFIRMED" ? <RefundReport title="영업점 지급 결과 수신 보고서" recipient="담당 직원" state="수신 대기" lines={paymentLines}>
-        <p>영업점의 지급 완료 결과를 기다리고 있습니다.</p>
-      </RefundReport>
+      : status === "REFUND_CONFIRMED" ? <RefundReport title="영업점 지급 결과 수신 보고서" recipient="담당 직원" state="수신 대기" lines={paymentLines}
+        waiting="영업점의 지급 완료 결과를 기다리고 있습니다." />
       : status === "BRANCH_PAID" ? <RefundReport title="영업점 지급 결과 수신 보고서" recipient="담당 직원" state="수신 완료" lines={paymentLines}>
         <p>지급 결과를 확인한 뒤 환급 절차를 종료해 주세요.</p>
         {canEdit && <button type="button" className={css.primary} disabled={busy} onClick={() => void finishRefund()}>절차 종료</button>}
@@ -466,8 +476,9 @@ function CompensationPanel({ data, review, accounts }: { data: CaseData; review?
   // 화면에 보이는 판단과 서버에 저장된 판단이 다른 항목. AI 제안을 그대로 둔 항목도 여기 들어가 처음 저장된다.
   const changedChecks = (items ?? []).filter((item) => judged(item) !== item.employeeStatus);
 
-  // 점검 결과(해당/비해당)와 배상액 계산은 서로 영향을 주지 않는다(12-08 결정). 판단은 점검 결과 저장 버튼으로만 저장하고,
-  // 계산은 확정 피해액·환급금·배상비율로만 한다. 담당자가 점검 결과를 보고 배상비율로 직접 반영한다.
+  // 배상액 계산에는 저장한 적용 제외 항목의 "해당"만 반영된다(12-09 결정). 해당이면 그 거래(사건 범위 항목이면 모든 거래)가 배상 대상에서 빠진다.
+  // 화면에만 보이는 AI 제안과 과실 항목은 계산에 영향이 없고, 과실은 담당자가 배상비율로 반영한다.
+  // 저장하면 사건 version이 올라가고 계산 효과가 summary.version을 보므로 계산이 다시 불린다.
   async function saveChecks() {
     const saved = await run(() => saveCompensationReview(application!.applicationId, {
       items: changedChecks.map((item) => ({ itemCode: item.itemCode, incidentTransactionId: item.incidentTransactionId, employeeResult: judged(item) })),
@@ -611,9 +622,8 @@ function CompensationPanel({ data, review, accounts }: { data: CaseData; review?
         <p>승인된 자율배상금을 고객 계좌로 지급하도록 영업점에 요청합니다.</p>
         {canEdit && <button type="button" className={css.primary} disabled={busy} onClick={() => void notifyBranch()}>영업점에 통지 보내기</button>}
       </RefundReport>
-      : status === "PAYOUT_PENDING" && !paid ? <RefundReport kind="자율배상 업무 보고서" title="영업점 지급 결과 수신 보고서" recipient="담당 직원" state="수신 대기" lines={paymentLines}>
-        <p>영업점의 지급 완료 결과를 기다리고 있습니다.</p>
-      </RefundReport>
+      : status === "PAYOUT_PENDING" && !paid ? <RefundReport kind="자율배상 업무 보고서" title="영업점 지급 결과 수신 보고서" recipient="담당 직원" state="수신 대기" lines={paymentLines}
+        waiting="영업점의 지급 완료 결과를 기다리고 있습니다." />
       : status === "PAYOUT_PENDING" ? <RefundReport kind="자율배상 업무 보고서" title="영업점 지급 결과 수신 보고서" recipient="담당 직원" state="수신 완료" lines={paymentLines}>
         <p>지급 결과를 확인한 뒤 자율배상 절차를 종료해 주세요.</p>
         {canEdit && <button type="button" className={css.primary} disabled={busy} onClick={() => void finishCompensation()}>절차 종료</button>}
@@ -667,7 +677,7 @@ function CompensationPanel({ data, review, accounts }: { data: CaseData; review?
       {calculation && calculation.accountCalculations.length > 0 && <table className={css.table}>
         <thead><tr><th>사기이용계좌</th><th className={css.right}>피해 거래 합</th><th className={css.right}>배상 대상 합</th><th className={css.right}>계좌 환급금</th><th className={css.right}>차감 환급금</th><th className={css.right}>배상 기준</th></tr></thead>
         <tbody>{calculation.accountCalculations.map((account) => <tr key={accountKey(account)}>
-          <th scope="row">{account.fraudBankCode} {account.fraudAccountNumber}</th>
+          <th scope="row">{account.fraudBankCode} {maskAccountNumber(account.fraudAccountNumber)}</th>
           <td className={css.right}>{won(account.damageAmount)}</td><td className={css.right}>{won(account.targetAmount)}</td>
           <td className={css.right}>{won(account.refundAmount)}</td><td className={css.right}>− {won(account.allocatedRefund)}</td>
           <td className={css.right}>{won(account.baseAmount)}</td>

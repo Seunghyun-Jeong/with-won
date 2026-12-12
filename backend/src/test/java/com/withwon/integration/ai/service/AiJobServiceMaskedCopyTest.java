@@ -69,7 +69,7 @@ class AiJobServiceMaskedCopyTest {
         when(incidents.findById(INCIDENT)).thenReturn(Optional.of(incident));
         service = new AiJobService(jobs, evidences, versions, incidents, mock(AiAnalysisVersionRepository.class),
                 mock(TimelineEventRepository.class), storage, reader, documentMasker, masker, knownReader, labelStore,
-                null, null, null, null, null, null, null, null, null, mock(TransactionRepository.class),
+                null, null, null, null, null, null, null, null, null, null, mock(TransactionRepository.class),
                 new TransactionTemplate(tm), mock(LlmClient.class), List.of(Duration.ofSeconds(1)));
 
         when(job.getId()).thenReturn(1L);

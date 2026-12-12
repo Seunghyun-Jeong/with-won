@@ -52,4 +52,19 @@ public interface AiJobRepository extends JpaRepository<AiJob, Long> {
     @Query("update AiJob j set j.status = com.withwon.domain.ai.JobStatus.QUEUED, j.startedAt = null "
             + "where j.id in :ids and j.status = com.withwon.domain.ai.JobStatus.RUNNING")
     int requeueRunning(@Param("ids") Collection<Long> ids);
+
+    /**
+     * 비슷한 사례 고르기(SIMILAR)를 자동으로 만들 사건. 자율배상 신청이 있고, 필요한 분석 종류(neededTypes)마다 성공(DONE)한 작업이 있고,
+     * SIMILAR 작업이 상태와 상관없이 하나도 없는 사건이다. 판정 계산 없이 쿼리 하나로 좁혀야 폴러가 1초마다 불러도 부담이 없다.
+     * neededCount는 neededTypes의 개수다.
+     */
+    @Query("select distinct a.incident.id from Application a "
+            + "where a.applicationType = 'COMPENSATION' and "
+            + "(select count(distinct j.jobType) from AiJob j where j.incidentId = a.incident.id "
+            + "and j.jobType in :neededTypes and j.status = com.withwon.domain.ai.JobStatus.DONE) = :neededCount and "
+            + "not exists (select 1 from AiJob s where s.incidentId = a.incident.id "
+            + "and s.jobType = com.withwon.domain.ai.JobType.SIMILAR) "
+            + "order by a.incident.id")
+    List<Long> findIncidentsReadyForSimilar(@Param("neededTypes") Collection<JobType> neededTypes,
+            @Param("neededCount") long neededCount);
 }

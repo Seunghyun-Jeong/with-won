@@ -157,18 +157,11 @@ public class CompensationReviewService {
     private record Amounts(long eligible, long excluded) {
     }
 
-    /** 사건 범위 제외 항목이 해당이면 모든 대상 거래가 제외다. 그 외는 거래별 제외 항목이 해당인지로 가른다. */
     private Amounts eligibleAndExcluded(List<CompensationTargetTransaction> targets, Map<String, CompJudgeService.Status> latest) {
-        boolean incidentExcluded = CheckItems.ALL.stream()
-                .filter(item -> item.kind() == CheckItem.Kind.EXCLUSION && item.scope() == CheckItem.Scope.INCIDENT)
-                .anyMatch(item -> latest.get(CompensationCheckResults.targetId(item.code(), null)) == CompJudgeService.Status.APPLIES);
-
         BigDecimal eligible = BigDecimal.ZERO;
         BigDecimal excluded = BigDecimal.ZERO;
         for (CompensationTargetTransaction tx : targets) {
-            boolean txExcluded = incidentExcluded || CheckItems.ALL.stream()
-                    .filter(item -> item.kind() == CheckItem.Kind.EXCLUSION && item.scope() == CheckItem.Scope.TX)
-                    .anyMatch(item -> latest.get(CompensationCheckResults.targetId(item.code(), tx.getIncidentTransactionId())) == CompJudgeService.Status.APPLIES);
+            boolean txExcluded = CompensationCheckResults.isExcluded(latest, tx.getIncidentTransactionId());
             if (txExcluded) {
                 excluded = excluded.add(tx.getAmount());
             } else {

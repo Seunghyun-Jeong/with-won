@@ -182,6 +182,24 @@
   font-weight: 700;
 }
 
+.incidentRow:has(:focus-visible) {
+  background-color: #eaf3fb;
+}
+
+.incidentRow:has(:focus-visible) > th {
+  box-shadow: inset 3px 0 var(--blue);
+}
+
+@media (hover: hover) {
+  .incidentRow:hover {
+    background-color: #eaf3fb;
+  }
+
+  .incidentRow:hover > th {
+    box-shadow: inset 3px 0 var(--blue);
+  }
+}
+
 .incidentNumber {
   display: inline-flex;
   align-items: center;

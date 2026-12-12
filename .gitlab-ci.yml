@@ -167,10 +167,14 @@ sonarqube:
       fi
     # --pull: 베이스 이미지를 매번 새로 받는다 → OS 보안 패치 반영
     - docker build --pull -t "$IMAGE" "$CONTEXT"
+    # Trivy 캐시와 이미지를 풀어 놓는 임시 공간은 러너 서버 /data(98GB)에 둔다 (2026-12-10)
+    #   루트 디스크(29GB)에 두면 빌드 3개가 동시에 돌 때 "no space left on device" 로 검사 전에 실패했다
+    #   docker.sock 으로 서버 도커를 쓰므로 /data/... 는 러너 서버의 실제 경로. 없으면 도커가 만든다
     - >
       docker run --rm
       -v /var/run/docker.sock:/var/run/docker.sock
-      -v trivy-cache:/root/.cache/
+      -v /data/trivy/cache:/root/.cache/
+      -v /data/trivy/tmp:/tmp
       $TRIVY_IMAGE image
       --exit-code 1
       --severity CRITICAL
@@ -182,7 +186,8 @@ sonarqube:
     - >
       docker run --rm
       -v /var/run/docker.sock:/var/run/docker.sock
-      -v trivy-cache:/root/.cache/
+      -v /data/trivy/cache:/root/.cache/
+      -v /data/trivy/tmp:/tmp
       $TRIVY_IMAGE image
       --quiet
       --format cyclonedx

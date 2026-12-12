@@ -17,3 +17,6 @@ llm:
   enabled: false
   services: []      # 예: [llm-main, llm-sub]
   clients: []       # 예: [secops/sbom-agent]  (네임스페이스/서비스계정)
+
+# 게이트웨이 → 앱 쉬는 연결을 닫는 시간. 앱(Next.js 5초)보다 짧게 (keepalive.yaml). 끄려면 ""
+upstreamIdleTimeout: 4s
